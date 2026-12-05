@@ -203,6 +203,17 @@ start's label. The start is recorded in
 Without `start`, the first pass starts from the object's starting values
 (or, for a fitted object, its stored optimum), as before.
 
+The optimisation record `assessment$fit$diagnostics$optimisation` holds
+`n_passes`, the [`nlminb()`](https://rdrr.io/r/stats/nlminb.html) result
+of each pass (`passes`), the supplied start (`start`) and the Newton
+record (`newton`) when they apply, and, at the final point, the gradient
+named like `assessment$fit$opt$par` (`gradient`), its maximum absolute
+value (`max_gradient`), the maximum over parameters not held at a bound
+(`max_gradient_kkt`) and the names of the held parameters
+(`kkt_masked`), as in
+[`opal_check()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_check.md)'s
+metrics. Objects fitted with older versions of opal lack the last four.
+
 ## See also
 
 Other assessment workflow:
@@ -246,7 +257,13 @@ assessment$validation$fit
 #> [1] 0
 #> 
 #> $metrics$max_gradient
-#> [1] 0.001700365
+#> [1] 0.005092769
+#> 
+#> $metrics$max_gradient_kkt
+#> [1] 0.005092769
+#> 
+#> $metrics$kkt_masked
+#> character(0)
 #> 
 #> $metrics$positive_hessian
 #> [1] TRUE
@@ -284,10 +301,10 @@ assessment$validation$fit
 #> [1] 0
 #> 
 #> $metrics$biology$metrics$max_harvest
-#> [1] 0.09746106
+#> [1] 0.09746117
 #> 
 #> $metrics$biology$metrics$max_relative_catch_error
-#> [1] 6.704799e-10
+#> [1] 6.704807e-10
 #> 
 #> 
 #> 
@@ -300,7 +317,7 @@ assessment$validation$fit
 #> [1] "d6522bc5e1f25dd96827f4b97f46aabe"
 #> 
 #> $identity$fit
-#> [1] "2285177b8c676f79af109ab2140b069c"
+#> [1] "0e05981934eb0d6a6ecd2fc37bcc36f2"
 #> 
 #> 
 #> $version
@@ -324,10 +341,10 @@ assessment$validation$fit
 #> 
 #> 
 #> $checked_at
-#> [1] "2026-12-05 05:29:54 UTC"
+#> [1] "2026-12-05 05:59:28 UTC"
 #> 
 #> $payload_id
-#> [1] "905fccaa6b1167655a64d68e17e38cda"
+#> [1] "6dbb73a3c61660074c00aa9259c166f5"
 #> 
 # }
 ```
