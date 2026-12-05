@@ -1,0 +1,104 @@
+# Temporary (#191): rerun of data-raw/generate-io-yft-fits.R's AGE-SF-NP
+# multi-start (keeping every fit), one thread, then the assembly with LEN
+# and AGE from run 47491069844, arm-b from run 47500842141 and AGE-SF from
+# run 47504125290, and the vignette cache. Never part of a pull request.
+on:
+  push:
+    branches: [tmp-191-io-yft-run]
+
+name: tmp-191-io-yft-run
+
+permissions: read-all
+
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  OPAL_IO_YFT_CHECKPOINTS: checkpoints
+
+jobs:
+  stage2:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [AGE-SF-NP]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-opal-env
+      - name: Machine
+        run: |
+          lscpu | head -20
+          Rscript -e 'sessionInfo(); print(extSoftVersion()); print(La_library())'
+        shell: bash
+      - uses: actions/download-artifact@v4
+        with:
+          name: checkpoint-AGE
+          run-id: 47491069844
+          github-token: ${{ github.token }}
+      - name: Multi-start ${{ matrix.model }}
+        env:
+          OPAL_IO_YFT_MODELS: ${{ matrix.model }}
+        run: |
+          rm -f log-*.txt
+          Rscript data-raw/generate-io-yft-fits.R 2>&1 | tee log-${{ matrix.model }}.txt
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: checkpoint-${{ matrix.model }}
+          path: |
+            checkpoints/${{ matrix.model }}.rds
+            log-*.txt
+
+  stage3:
+    needs: stage2
+    runs-on: ubuntu-22.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-opal-env
+      - name: Machine
+        run: lscpu | head -20
+        shell: bash
+      - uses: actions/download-artifact@v4
+        with:
+          name: checkpoint-LEN
+          run-id: 47491069844
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: checkpoint-AGE
+          run-id: 47491069844
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: checkpoint-arm-b
+          run-id: 47500842141
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: checkpoint-AGE-SF
+          run-id: 47504125290
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: checkpoint-AGE-SF-NP
+      - name: Assemble, AGE-SF-NP refit, save
+        run: |
+          rm -f log-*.txt
+          ls -la checkpoints
+          Rscript data-raw/generate-io-yft-fits.R 2>&1 | tee log-assemble.txt
+        shell: bash
+      - name: Vignette cache
+        run: Rscript data-raw/generate-io-yft-vignette-cache.R 2>&1 | tee log-cache.txt
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: io-yft-results
+          path: |
+            inst/extdata/io_yft_*.rds
+            checkpoints/
+            log-*.txt
