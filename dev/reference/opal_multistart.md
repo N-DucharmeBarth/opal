@@ -137,6 +137,7 @@ Other assessment workflow:
 [`opal_jitter()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_jitter.md),
 [`opal_mcmc()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_mcmc.md),
 [`opal_obj()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_obj.md),
+[`opal_phases()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_phases.md),
 [`opal_posterior()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_posterior.md),
 [`opal_project()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_project.md),
 [`opal_report()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_report.md),
@@ -167,9 +168,9 @@ result
 #>  jitter_1   1832.41           0  2.46127e-12             TRUE         TRUE
 #>  jitter_2   1832.41           0  7.48535e-12             TRUE         TRUE
 #>  elapsed minimum  log_B0
-#>    2.422       1 8.41163
-#>    2.429       1 8.41163
-#>    2.429       1 8.41163
+#>    1.834       1 8.41163
+#>    1.874       1 8.41163
+#>    1.860       1 8.41163
 #> 
 #> Selected fit: start jitter_2 (passes opal_check()) 
 summary(result$fit)
