@@ -82,7 +82,7 @@ fit_phased <- opal_fit(phased, newton_steps = 5L, verbose = 1)
 #> opal_fit: pass 2/2: objective 1832.412128, convergence 0, max gradient 1.11e-03, 24 iterations, 0.0 s
 #> opal_fit: Newton polish: 2 steps, max gradient 1.11e-03 -> 6.24e-12, stopped: gradient below target
 #> All parameters are estimable
-#> opal_fit: done in 2.7 s; check passed (max gradient 6.24e-12)
+#> opal_fit: done in 3.3 s; check passed (max gradient 6.24e-12)
 ```
 
 The same model fitted in one phase, from the same starting values:
