@@ -126,7 +126,7 @@ records
 #>      1                  log_B0, log_cpue_q, init_rdev_a     47   2062.07
 #>      2 log_B0, log_cpue_q, par_sel, rdev_y, init_rdev_a    127   1832.41
 #>  max_gradient max_gradient_kkt n_passes elapsed
-#>    0.00149260       0.00149260        2   0.544
+#>    0.00149260       0.00149260        2   0.534
 #>    0.00172703       0.00172703        2   0.115
 #> (list columns not shown: par, active)
 ```
