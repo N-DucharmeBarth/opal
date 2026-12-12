@@ -15,8 +15,9 @@ setting up the model converts them to the engine's scale.
 \code{"growth"}), \code{parameter} (e.g. \code{"catchability"}, \code{"growth_k"}),
 \code{version} (the version of a quantity that has versions, such as the
 catchability of one index or the selectivity of one fleet; \code{NA}
-otherwise), \code{target} (the fleet of a per-fleet parameter of a quantity
-without versions, such as \code{length_comp_theta}; \code{NA} otherwise), \code{group}
+otherwise), \code{target} (the fleet or index of a per-target parameter of a
+quantity without versions, such as \code{length_comp_theta} or \code{index_creep};
+\code{NA} otherwise), \code{group}
 (the partition group, \code{"all"} unless the population is split by sex or
 area) and \code{index} (the element: age class, length bin, step, or slot).
 The other columns are \code{init} (the value), \code{transform} (the scale the
@@ -27,8 +28,9 @@ parameter are estimated as one), \code{phase} (the first estimation phase in
 which the element is free; \code{NA} is phase 1), \code{random} (integrated out as a
 random effect), \code{prior} (\code{"none"}, \code{"normal"}, \code{"lognormal"}, \code{"student"}
 or \code{"beta"}), \code{prior_par1} and \code{prior_par2} (normal: mean and SD;
-lognormal: median and SD of the log) and \code{prior_lambda} (the weight of
-the prior).
+lognormal: median and SD of the log; student: location and scale, 3
+degrees of freedom; beta: mean and precision) and \code{prior_lambda} (the
+weight of the prior).
 
 \strong{Units.} Natural mortality, growth rates and initial fishing mortality
 are annual; reference ages are in years; catchability is relative to the
@@ -38,17 +40,19 @@ A log-transformed parameter takes a \code{"lognormal"} prior on its value
 
 \strong{Defaults.} \code{\link[=opal_config]{opal_config()}} writes, from the data:
 \itemize{
-\item for each index series, \code{catchability} 1 (estimated), \code{index_creep} 0,
-\code{index_extra_sd} 0 and \code{index_hyperstability} 1 (fixed), with the index
-name as \code{version};
-\item for each fleet with length (weight) compositions, \code{length_comp_theta}
-(\code{weight_comp_theta}) 1, fixed (used only by the Dirichlet likelihoods);
+\item for each index series, \code{catchability} 1 (estimated, with the index name
+as \code{version}), and the index's observation terms \code{index_creep} 0,
+\code{index_extra_sd} 0 and \code{index_hyperstability} 1 (fixed, with the index
+name as \code{target}). \code{index_extra_sd} 0 is no added variance; give it a
+positive \code{init} before estimating it;
 \item one recruitment deviation per step (0, estimated, bounds -5 to 5) and its
 bias adjustment (1, fixed).
 }
 
 Bounds are opal 0.2.0's defaults (those of \code{\link[=get_bounds]{get_bounds()}}) converted to
-table units, else unbounded. Biological inputs, selectivity and
+table units, else unbounded. Composition dispersion parameters
+(\code{length_comp_theta}, \code{weight_comp_theta}, per fleet) are needed only by
+the Dirichlet likelihoods and are not written by default. Biological inputs, selectivity and
 stock-recruitment parameters are added by later versions (biological
 inputs and starting values derived from the data).
 

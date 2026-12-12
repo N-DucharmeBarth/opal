@@ -585,13 +585,17 @@ fixed biology vectors (fixed inputs belong in the configuration, invariant 8).
 | `phase` | int | | yes | NA (= 1) | First phase in which the element is free (cumulative form) |
 | `random` | lgl | | no | FALSE | Integrated out as a random effect |
 | `prior` | chr | | no | `"none"` | `"none"`, `"normal"`, `"lognormal"`, `"student"`, `"beta"` |
-| `prior_par1`, `prior_par2` | dbl | | yes | NA | Prior parameters in the table unit (normal: mean, SD; lognormal: median, SD of log) |
+| `prior_par1`, `prior_par2` | dbl | | yes | NA | Prior parameters in the table unit (normal: mean, SD; lognormal: median, SD of log; student: location, scale, 3 df, as 0.2.0's `dt2()`; beta: mean, precision, as 0.2.0's `dbeta2()`) |
 | `prior_lambda` | dbl | | no | 1 | Prior weight |
 
 Keying rule: rows of a versioned quantity (selectivity, catchability,
 growth, stock-recruit, ...) carry `version` and `target = NA`, so mirrored
 targets share the rows of one version; `target` is used only by
-`initial_f` and the composition dispersion parameters (unversioned in 1a).
+`initial_f` (fleet), the index observation terms (`index_creep`,
+`index_extra_sd`, `index_hyperstability`; index) and the composition
+dispersion parameters (fleet), all unversioned. The index observation terms
+describe the series, not q, so varying catchability (e.g. by season) does
+not multiply them (#240).
 
 Setup converts `init`, bounds and priors to the engine scale with the
 parameter's conversion (section 5.12). For a log-transformed parameter, a
@@ -613,13 +617,17 @@ for group `"all"`:
 | Rows | `quantity` / `parameter` | Key | `init` | `estimate` |
 |---|---|---|---|---|
 | per index series | `catchability` / `catchability` | version = index | 1 | TRUE |
-| | `index_creep`, `index_extra_sd`, `index_hyperstability` | version = index | 0, 0, 1 | FALSE |
-| per fleet with length (weight) compositions | `composition_dispersion` / `length_comp_theta` (`weight_comp_theta`) | target = fleet | 1 | FALSE |
+| | `index_observation` / `index_creep`, `index_extra_sd`, `index_hyperstability` | target = index | 0, 0, 1 | FALSE |
 | per step | `recruitment_deviation` / `recruitment_deviation` | index = step | 0 | TRUE |
 | | `recruitment_deviation` / `recruitment_bias_adjustment` | index = step | 1 | FALSE |
 
-Bounds as above (catchability 0.001-10, dispersion `exp(-9)`-`exp(9)`,
-deviations -5 to 5). Stock-recruitment, biology, growth and selectivity rows
+Bounds as above (catchability 0.001-10, deviations -5 to 5).
+`index_extra_sd` 0 (no added variance) is its lower bound and `-Inf` on the
+engine scale: an estimated element needs a positive `init` (`opal_setup()`
+rejects a non-finite engine start, #243). Composition dispersion rows
+(`length_comp_theta`, `weight_comp_theta`, per fleet) exist only where the
+fleet's distribution uses them (Dirichlet, Dirichlet-multinomial): none by
+default; `weights(distribution = )` adds or removes them (#244). Stock-recruitment, biology, growth and selectivity rows
 are written by `biology()` and the data-derived defaults (#246), with
 selectivity's forms from `versions` (#241); `initial_f` and
 `initial_deviation` by `initial_state()` (#244).
@@ -698,7 +706,7 @@ element's `index` is the model length bin.
 | | `initial_bias_adjustment` | proportion | unchanged (`init_bias_adj_a`) |
 | | `initial_depletion` | proportion of unfished | `log` (stage 9) |
 | `catchability` | `catchability` | q relative to the index's centred prediction (0.2.0 centres log predictions per index; this unit changes when the engine stops centring) | `log` (`log_cpue_q`) |
-| | `index_creep` | increment of the multiplier per row of the index, in time order (0.2.0) | unchanged (`cpue_creep`) |
+| `index_observation` | `index_creep` | increment of the multiplier per row of the index, in time order (0.2.0) | unchanged (`cpue_creep`) |
 | | `index_extra_sd` | SD added in quadrature to `sd_log` (0 = none) | `log` (`log_cpue_tau`; 0 -> `-Inf`) |
 | | `index_hyperstability` | exponent on vulnerable numbers | `log` (`log_cpue_omega`) |
 | `composition_dispersion` | `length_comp_theta`, `weight_comp_theta` | Dirichlet(-multinomial) dispersion | `log` (`log_lf_tau`, `log_wf_tau`) |
@@ -866,7 +874,7 @@ opal_from_legacy(data, calendar, parameters = NULL, map = NULL,
 | `partition()` | `partition(cfg, sex = NULL, areas = NULL, morphs = NULL)` | `partitions` (product of the levels), `partition_groups` (one group per level) |
 | `move()` | `move(cfg, from, to, fraction = 1, by = NULL)` | `timing` (`process = "movement"`), `versions`/`version_map` (`quantity = "movement"`), `parameters` (movement rates) |
 | `spawning()` | `spawning(cfg, pool = "stock", group = "all", fraction = NULL, output = "spawning_potential", share = 1)` | `spawning` rows of (`group`, `pool`); `timing` spawning row if `fraction` given |
-| `weights()` | `weights(object, component, target = NULL, lambda = NULL, var_adjust = NULL, n_cap = NULL, distribution = NULL, use = NULL)` | `likelihood` columns given, for (`component`, `target`) |
+| `weights()` | `weights(object, component, target = NULL, group = "all", lambda = NULL, var_adjust = NULL, n_cap = NULL, distribution = NULL, use = NULL)` | `likelihood` columns given, for (`component`, `target`, `group`); a composition `distribution` that needs dispersion (Dirichlet, Dirichlet-multinomial) adds the fleet's `length_comp_theta`/`weight_comp_theta` row (`init` 1, fixed) if absent, and one that does not removes it |
 | `priors()` | `priors(cfg, parameter, target = NULL, version = NULL, prior, par1, par2, lambda = 1, index = NULL)` | `parameters` prior columns of the matched rows |
 
 `weights()` is the S3 method `weights.opal_config()` of `stats::weights()`,
@@ -926,6 +934,7 @@ Versioned quantities have `versions`/`version_map` rows and their
 | `stock_recruit` | yes (per pool) | `"beverton_holt"` | |
 | `recruitment_deviation` | no | `"vector"` | |
 | `initial_state` | no | `"vector"` | |
+| `index_observation` | no | `"vector"` | |
 | `composition_dispersion` | no | `"vector"` | |
 | `survival` | yes | `"none"`, deviations only (not scheduled) | |
 | `movement` | yes | `"matrix"` (stage 11b) | |
@@ -997,7 +1006,8 @@ the only place positions exist). Element order is R's vector order
 | 0.2.0 parameter | Models | `parameter` | `version` / `target` | `index` |
 |---|---|---|---|---|
 | `log_B0`, `log_h`, `log_sigma_r` | B O W Y | `B0`, `steepness`, `sigma_r` | version `"stock"` | 1 |
-| `log_cpue_q`, `cpue_creep`, `log_cpue_tau`, `log_cpue_omega` | B O W Y | `catchability`, `index_creep`, `index_extra_sd`, `index_hyperstability` | version = index | 1 (a single value recycled over indices is written per index; the record restores the length) |
+| `log_cpue_q` | B O W Y | `catchability` | version = index | 1 (a single value recycled over indices is written per index; the record restores the length) |
+| `cpue_creep`, `log_cpue_tau`, `log_cpue_omega` | B O W Y | `index_creep`, `index_extra_sd`, `index_hyperstability` (quantity `index_observation`) | target = index | 1 (recycled as `log_cpue_q`) |
 | `log_lf_tau`, `log_wf_tau` | B O Y; B | `length_comp_theta`, `weight_comp_theta` | target = fleet | 1 |
 | `rdev_y` | B O W Y | `recruitment_deviation` | | step |
 | `init_rdev_a` | O Y | `initial_deviation` | | age class |
@@ -1311,6 +1321,10 @@ All E, text "{what} is not available on this engine until stage {n}
    computed from `first_year`, `dt` and `year_start_month`. Should setup
    check each split row's step against its `year`, `month` and `season`
    after those settings change, and rebuild or reject the stale rows?
+5. **Unit of `index_creep`** (#240). As in 0.2.0, creep is an increment per
+   row of the index in time order, so its meaning changes with the series'
+   row frequency (quarterly or annual). A fishery-term unit (per year) is a
+   question for a later stage.
 
 ## 11. Issues implementing this specification
 

@@ -43,11 +43,14 @@ legacy_layout <- function(name, value, data, parameters) {
   p <- spec$parameter
   if (p %in% c("B0", "steepness", "sigma_r")) {
     out$version <- rep("stock", n)
-  } else if (spec$quantity[1] == "catchability") {
+  } else if (spec$quantity[1] %in% c("catchability", "index_observation")) {
+    # q per index (version = index); observation terms per index (target).
     k <- legacy_index_count(data, parameters)
-    out <- list(quantity = rep("catchability", k), version = legacy_index_names(k),
-                target = rep(NA_character_, k), index = rep(1L, k),
-                value = rep(as.vector(value), length.out = k))
+    q <- spec$quantity[1] == "catchability"
+    out <- list(quantity = rep(spec$quantity[1], k),
+                version = if (q) legacy_index_names(k) else rep(NA_character_, k),
+                target = if (q) rep(NA_character_, k) else legacy_index_names(k),
+                index = rep(1L, k), value = rep(as.vector(value), length.out = k))
   } else if (p %in% c("length_comp_theta", "weight_comp_theta", "initial_f")) {
     out$target <- fleets[seq_len(n)]
   } else if (p %in% c("recruitment_deviation", "initial_deviation",
@@ -113,7 +116,7 @@ legacy_parameter_rows <- function(model) {
   for (name in names(parameters)) {
     m <- model$map[[name]]
     value <- parameters[[name]]
-    k <- if (legacy_spec(name)$quantity[1] == "catchability") {
+    k <- if (legacy_spec(name)$quantity[1] %in% c("catchability", "index_observation")) {
       legacy_index_count(data, parameters)
     } else length(value)
     if (is.null(m)) {
@@ -151,13 +154,17 @@ legacy_engine_value <- function(rows, name, model) {
   }
   key <- if (spec$quantity[1] == "catchability") {
     match(r$version, legacy_index_names(nrow(r)))
+  } else if (spec$quantity[1] == "index_observation") {
+    match(r$target, legacy_index_names(nrow(r)))
   } else if (all(!is.na(r$target))) {
     match(r$target, legacy_fleet_names(data$n_fishery))
   } else if (spec$parameter == "growth_k_multiplier") {
     match(r$index, as.integer(data$k_mult_ages - (data$min_age %||% 1L) + 1L))
   } else r$index
   out <- value[order(key)]
-  if (spec$quantity[1] == "catchability" && length(source) == 1L) out <- out[1]
+  if (spec$quantity[1] %in% c("catchability", "index_observation") && length(source) == 1L) {
+    out <- out[1]
+  }
   out
 }
 
@@ -187,6 +194,14 @@ legacy_likelihood_rows <- function(model) {
     if (!is.null(var_adjust)) r$var_adjust <- rep_len(as.numeric(var_adjust), data$n_fishery)[used]
     if (type == "lf" && !is.null(data$lf_addtocomp)) r$add_to_comp <- data$lf_addtocomp
     if (type == "lf" && !is.null(data$lf_tails)) r$tails <- data$lf_tails
+    # Bin numbers to sizes: the lower edge of the model bin (CONFIG-SPEC 5.10).
+    lower <- if (type == "lf") data$len_lower else data$wt_lower
+    for (end in c("min", "max")) {
+      bins <- data[[paste0(type, "_", end, "bin")]]
+      if (!is.null(bins)) {
+        r[[paste0(end, "_size")]] <- lower[rep_len(as.integer(bins), data$n_fishery)[used]]
+      }
+    }
     rows[[length(rows) + 1L]] <- r
   }
   for (component in c("recruitment", "initial_recruitment", "prior", "penalty")) {

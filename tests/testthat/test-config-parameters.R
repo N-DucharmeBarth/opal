@@ -28,12 +28,14 @@ test_that("opal_config() writes the default parameters rows", {
   expect_identical(opal_config(cfg), cfg)
   expect_false(anyDuplicated(config_table_key(p, "parameters")) > 0)
   expect_true(all(p$group == "all"))
-  # Catchability: one version per index series, q free, the others fixed.
-  q <- p[p$quantity == "catchability", ]
+  # Catchability: one version per index series, estimated; the index
+  # observation terms per series (target = index), fixed.
+  q <- p[p$quantity %in% c("catchability", "index_observation"), ]
+  expect_identical(q$quantity, rep(c("catchability", "index_observation"), c(2, 6)))
   expect_identical(q$parameter, rep(c("catchability", "index_creep", "index_extra_sd",
                                       "index_hyperstability"), each = 2))
-  expect_identical(q$version, rep(c("ll_cpue", "survey"), 4))
-  expect_true(all(is.na(q$target)))
+  expect_identical(q$version, c("ll_cpue", "survey", rep(NA, 6)))
+  expect_identical(q$target, c(NA, NA, rep(c("ll_cpue", "survey"), 3)))
   expect_identical(q$init, rep(c(1, 0, 0, 1), each = 2))
   expect_identical(q$estimate, rep(c(TRUE, FALSE, FALSE, FALSE), each = 2))
   expect_identical(q$transform, rep(c("log", "none", "log", "log"), each = 2))
@@ -45,15 +47,8 @@ test_that("opal_config() writes the default parameters rows", {
   # The fixed values switch each term off, as 0.2.0's defaults do.
   engine <- mapply(.opal_parameter_to_engine, q$init, q$parameter, MoreArgs = list(dt = 0.25))
   expect_identical(unname(engine), rep(c(0, 0, -Inf, 0), each = 2))
-  # Dispersion per fleet with compositions of each type, in fleet order.
-  theta <- p[p$quantity == "composition_dispersion", ]
-  expect_identical(theta$parameter, c("length_comp_theta", "length_comp_theta",
-                                      "weight_comp_theta"))
-  expect_identical(theta$target, c("ll", "ps", "ll"))
-  expect_true(all(is.na(theta$version)))
-  expect_identical(theta$init, c(1, 1, 1))
-  expect_false(any(theta$estimate))
-  expect_equal(theta$lower, rep(exp(-9), 3))
+  # No dispersion rows: the default multinomial does not use them.
+  expect_false(any(p$quantity == "composition_dispersion"))
   # One recruitment deviation per step, and its bias adjustment.
   rdev <- p[p$parameter == "recruitment_deviation", ]
   expect_identical(rdev$index, seq_len(nrow(cfg$calendar)))
@@ -134,10 +129,37 @@ test_that("each parameter converts to the engine scale and back (CONFIG-SPEC 5.1
   expect_error(.opal_parameter_to_engine(1, "not_a_parameter", 1), "Unknown parameter")
   # Every registry row names a quantity of CONFIG-SPEC section 7.2.
   quantities <- c(.opal_versioned_quantities, "recruitment_deviation", "initial_state",
-                  "composition_dispersion")
+                  "index_observation", "composition_dispersion")
   expect_true(all(unlist(spec$quantity) %in% quantities))
   expect_false(anyDuplicated(spec$parameter) > 0)
   expect_false(anyDuplicated(stats::na.omit(spec$engine)) > 0)
+})
+
+test_that("registry bounds are get_bounds()'s and time scales are CONFIG-SPEC 5.12's", {
+  spec <- .opal_parameter_spec
+  # Every engine parameter name in an obj: get_bounds() gives 0.2.0's bounds.
+  engine <- spec$engine[spec$source == "parameter" & !is.na(spec$engine)]
+  obj <- list(par = stats::setNames(rep(0, length(engine)), engine))
+  b <- get_bounds(obj, NULL)
+  i <- match(b$parameter, spec$engine)
+  expect_identical(spec$engine_lower[i], b$lower)
+  expect_identical(spec$engine_upper[i], b$upper)
+  # Time-scaled parameters, from CONFIG-SPEC 5.12 (dt = 0.25): annual rates
+  # are multiplied by dt, ages in years divided by it, then logged where the
+  # engine value is a log.
+  scaled <- list(initial_f = log(0.2), growth_k = log(0.2), growth_rmax = log(0.2),
+                 growth_k_cessation = log(0.2), natural_mortality = 0.2, movement = 0.2,
+                 growth_t50 = 6, growth_age_offset = 6, growth_ref_age_1 = 6,
+                 growth_ref_age_2 = 6)
+  expect_setequal(spec$parameter[spec$scale != "none"], names(scaled))
+  for (p in names(scaled)) {
+    x <- if (scaled[[p]] == 6) 1.5 else 0.8
+    expect_identical(.opal_parameter_to_engine(x, p, 0.25), scaled[[p]], info = p)
+    expect_identical(.opal_parameter_from_engine(scaled[[p]], p, 0.25), x, info = p)
+  }
+  # Unscaled parameters are unchanged or logged only.
+  expect_identical(.opal_parameter_to_engine(0.7, "steepness", 0.25), log(0.7))
+  expect_identical(.opal_parameter_to_engine(0.7, "selectivity", 0.25), 0.7)
 })
 
 test_that("priors convert between table and engine terms (CONFIG-SPEC 5.9, 8.2)", {
@@ -163,6 +185,38 @@ test_that("priors convert between table and engine terms (CONFIG-SPEC 5.9, 8.2)"
                    list(prior = "normal", par1 = 0.8, par2 = 0.4))
   expect_equal(.opal_prior_from_engine("lognormal", log(0.2), 0.1, "natural_mortality", 0.25),
                list(prior = "lognormal", par1 = 0.8, par2 = 0.1))
+  # Every accepted type on each scale, table to engine and back (dt = 0.25).
+  cases <- list(
+    # untransformed, unscaled
+    list("normal", 0.5, 2, "selectivity", list(type = "normal", par1 = 0.5, par2 = 2)),
+    list("student", 0.5, 2, "selectivity", list(type = "student", par1 = 0.5, par2 = 2)),
+    list("lognormal", 2, 0.3, "selectivity", list(type = "lognormal", par1 = log(2), par2 = 0.3)),
+    list("beta", 0.5, 10, "maturity", list(type = "beta", par1 = 0.5, par2 = 10)),
+    # untransformed, ages in years (engine = years / dt)
+    list("normal", 2, 0.4, "growth_t50", list(type = "normal", par1 = 8, par2 = 1.6)),
+    list("student", 2, 0.4, "growth_t50", list(type = "student", par1 = 8, par2 = 1.6)),
+    list("lognormal", 2, 0.3, "growth_t50", list(type = "lognormal", par1 = log(8), par2 = 0.3)),
+    # untransformed, annual rate (engine = rate x dt)
+    list("normal", 0.8, 0.4, "natural_mortality", list(type = "normal", par1 = 0.2, par2 = 0.1)),
+    list("lognormal", 0.8, 0.3, "natural_mortality",
+         list(type = "lognormal", par1 = log(0.2), par2 = 0.3)),
+    # log-transformed, annual rate
+    list("lognormal", 0.8, 0.3, "growth_k", list(type = "normal", par1 = log(0.2), par2 = 0.3)))
+  for (k in cases) {
+    e <- .opal_prior_to_engine(k[[1]], k[[2]], k[[3]], k[[4]], 0.25)
+    expect_identical(e, k[[5]], info = paste(k[[1]], k[[4]]))
+    # Back (exp(log(x)) may differ in the last bit; the bundled models' priors
+    # round-trip exactly, tested below).
+    expect_equal(.opal_prior_from_engine(e$type, e$par1, e$par2, k[[4]], 0.25),
+                 list(prior = k[[1]], par1 = k[[2]], par2 = k[[3]]),
+                 tolerance = 1e-15, info = paste(k[[1]], k[[4]]))
+  }
+  expect_null(.opal_prior_to_engine("beta", 2, 10, "growth_t50", 0.25))
+  # One type per call.
+  expect_error(.opal_prior_to_engine(c("normal", "normal"), 0, 1, "selectivity", 1))
+  # Bounds of the wrong length are an error, not recycled.
+  expect_error(.opal_parameter_rows("growth", "growth_k", c(0.2, 0.3), 1, lower = c(0, 0, 0)),
+               "length 1 or 2")
 })
 
 test_that("the tables hold every parameter, map, prior and lambda of the bundled models", {
@@ -195,10 +249,7 @@ test_that("the tables hold every parameter, map, prior and lambda of the bundled
       labels <- unique(stats::na.omit(share[ord]))
       if (all(grepl("^[0-9]+$", labels))) labels <- labels[order(as.numeric(labels))]
       rebuilt <- factor(share[ord], levels = labels)
-      if (length(rebuilt) == length(model$map[[field]])) {
-        expect_identical(levels(rebuilt), levels(model$map[[field]]),
-                         info = paste(name, field))
-      }
+      expect_identical(levels(rebuilt), levels(model$map[[field]]), info = paste(name, field))
     }
     # Priors: each entry converts back to the source's type and values.
     for (pr in model$data$priors) {
@@ -232,14 +283,44 @@ test_that("the tables hold every parameter, map, prior and lambda of the bundled
                                               model$data$n_fishery)[f], info = name)
       removal <- model$data$removal_switch_f %||% rep(0, model$data$n_fishery)
       expect_identical(as.numeric(!lc$use), as.numeric(removal[f]), info = name)
+      # Values 0.2.0 models set: add_to_comp (opakapaka 1e-10), tails, and
+      # min/max bins as the sizes of the bins' lower edges.
+      if (!is.null(model$data$lf_addtocomp)) {
+        expect_identical(unique(lc$add_to_comp), model$data$lf_addtocomp, info = name)
+      }
+      if (!is.null(model$data$lf_tails)) {
+        expect_identical(unique(lc$tails), model$data$lf_tails, info = name)
+      }
+      for (end in c("min", "max")) {
+        bins <- model$data[[paste0("lf_", end, "bin")]]
+        if (is.null(bins)) next
+        expect_identical(match(lc[[paste0(end, "_size")]], model$data$len_lower),
+                         as.integer(rep_len(bins, model$data$n_fishery)[f]),
+                         info = paste(name, end))
+      }
+    }
+    wc <- lik[lik$component == "weight_composition", ]
+    if (nrow(wc)) {
+      f <- match(wc$target, legacy_fleet_names(model$data$n_fishery))
+      expect_identical(match(unique(wc$distribution),
+                             c("multinomial", "dirichlet", "dirichlet_multinomial")),
+                       as.integer(model$data$wf_switch), info = name)
+      expect_identical(wc$var_adjust, rep_len(as.numeric(model$data$wf_var_adjust %||% 1),
+                                              model$data$n_fishery)[f], info = name)
     }
   }
+  # The fields the checks above read are set by these models.
+  models <- legacy_models()
+  expect_false(is.null(models$opakapaka$data$lf_addtocomp))
+  expect_false(is.null(models$opal_baseline$data$wf_var_adjust))
 })
 
 test_that("io_yft's quarterly catchability is one series with four versions", {
   # io_yft_data's four quarterly series are io_yft_obs's one series 'llcpue'
   # (#247); its quarterly q are catchability versions (versions and
-  # version_map rows from #241), one parameters row each.
+  # version_map rows from #241), one parameters row each. The index
+  # observation terms stay one row per series (io_yft_data's four series
+  # have equal values).
   cfg <- quiet_config(io_yft_obs, dt = 0.25)
   p <- cfg$parameters
   keep <- !(p$quantity == "catchability")
@@ -248,13 +329,14 @@ test_that("io_yft's quarterly catchability is one series with four versions", {
                             .opal_parameter_from_engine(io_yft_parameters$log_cpue_q,
                                                         "catchability", 0.25),
                             0.25, version = versions, estimate = TRUE)
-  fixed <- do.call(rbind, lapply(c("index_creep", "index_extra_sd", "index_hyperstability"),
-                                 function(x) {
-    .opal_parameter_rows("catchability", x,
-                         .opal_parameter_from_engine(io_yft_parameters[[
-                           .opal_parameter_spec$engine[.opal_parameter_spec$parameter == x]]], x, 0.25), 0.25, version = versions)
-  }))
-  cfg$parameters <- rbind(p[keep, ], q, fixed)
+  cfg$parameters <- rbind(p[keep, ], q)
+  obs <- cfg$parameters[cfg$parameters$quantity == "index_observation", ]
+  expect_identical(obs$target, rep("llcpue", 3))
+  for (x in c("index_creep", "index_extra_sd", "index_hyperstability")) {
+    engine <- io_yft_parameters[[.opal_parameter_spec$engine[.opal_parameter_spec$parameter == x]]]
+    expect_identical(rep(.opal_parameter_to_engine(obs$init[obs$parameter == x], x, 0.25), 4),
+                     engine)
+  }
   row.names(cfg$parameters) <- NULL
   expect_identical(opal_config(cfg), cfg)
   expect_false(anyDuplicated(config_table_key(cfg$parameters, "parameters")) > 0)

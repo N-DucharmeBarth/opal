@@ -4,8 +4,8 @@
 # element of every estimated or fixed numeric input, in table (fishery-term)
 # units; setup converts each value to the engine's per-step estimation scale
 # with the parameter's conversion below. opal_config() writes the rows whose
-# defaults are set by the data's structure (catchability per index, the
-# composition dispersions per fleet, recruitment deviations per step);
+# defaults are set by the data's structure (catchability and the index
+# observation terms per index, # composition dispersions per fleet, recruitment deviations per step);
 # biology(), the data-derived starting values and selectivity (#246), the
 # verbs (#244) and opal_from_legacy() (#242) write the others.
 
@@ -39,9 +39,9 @@
     row("initial_depletion", "initial_state", NA_character_, transform = "log"),
     row("catchability", "catchability", "log_cpue_q", transform = "log", lower = log(0.001),
         upper = log(10)),
-    row("index_creep", "catchability", "cpue_creep"),
-    row("index_extra_sd", "catchability", "log_cpue_tau", transform = "log"),
-    row("index_hyperstability", "catchability", "log_cpue_omega", transform = "log"),
+    row("index_creep", "index_observation", "cpue_creep"),
+    row("index_extra_sd", "index_observation", "log_cpue_tau", transform = "log"),
+    row("index_hyperstability", "index_observation", "log_cpue_omega", transform = "log"),
     row("length_comp_theta", "composition_dispersion", "log_lf_tau", transform = "log",
         lower = -9, upper = 9),
     row("weight_comp_theta", "composition_dispersion", "log_wf_tau", transform = "log",
@@ -144,8 +144,12 @@
 # "normal" and "student" (location, scale) convert linearly, and "lognormal"
 # (median, SD of log) and "beta" (proportions, unscaled parameters only) keep
 # their shape. Returns NULL for a combination the table cannot convert
-# (setup_prior, #243).
+# (setup_prior, #243). `prior` and `parameter` are one value each; `par1` and
+# `par2` may be vectors (the elements of one parameter). Student priors are
+# location and scale (3 df, 0.2.0's dt2()); beta priors mean and precision
+# (0.2.0's dbeta2()).
 .opal_prior_to_engine <- function(prior, par1, par2, parameter, dt) {
+  stopifnot(length(prior) == 1L, length(parameter) == 1L)
   spec <- .opal_parameter_spec_get(parameter)
   if (prior == "none") return(NULL)
   factor <- switch(spec$scale, rate = dt, age = 1 / dt, 1)
@@ -164,8 +168,10 @@
 # The inverse, for imports (opal_from_legacy(), #242; CONFIG-SPEC section
 # 8.2): a 0.2.0 prior on an engine value as table prior columns, or NULL when
 # the table cannot hold it (a type other than normal on a log-transformed
-# parameter, or beta on a time-scaled one).
+# parameter, or beta on a time-scaled one). `type` and `parameter` are one
+# value each.
 .opal_prior_from_engine <- function(type, par1, par2, parameter, dt) {
+  stopifnot(length(type) == 1L, length(parameter) == 1L)
   spec <- .opal_parameter_spec_get(parameter)
   factor <- switch(spec$scale, rate = dt, age = 1 / dt, 1)
   if (spec$transform == "log") {
@@ -188,7 +194,10 @@
                                  estimate = FALSE, lower = NULL, upper = NULL) {
   n <- length(init)
   spec <- .opal_parameter_spec_get(parameter)
-  bound <- function(x) rep_len(as.numeric(x), n)
+  bound <- function(x) {
+    if (!length(x) %in% c(1L, n)) stop("Bounds must have length 1 or ", n, ".", call. = FALSE)
+    rep_len(as.numeric(x), n)
+  }
   .opal_data_frame(list(
     quantity = rep_len(quantity, n), parameter = rep_len(parameter, n),
     version = rep_len(as.character(version), n), target = rep_len(as.character(target), n),
@@ -202,13 +211,14 @@
 }
 
 # Default rows from the data (CONFIG-SPEC section 5.9; opal_config()):
-# * catchability, per index series (version = the index name, as #241's
-#   default catchability versions): `catchability` 1, estimated;
-#   `index_creep` 0, `index_extra_sd` 0 and `index_hyperstability` 1, fixed
-#   (0.2.0's values that switch each off);
-# * composition dispersion per fleet with length (weight) compositions:
-#   `length_comp_theta` (`weight_comp_theta`) 1, fixed (used only by the
-#   Dirichlet likelihoods; the default likelihood is multinomial);
+# * per index series: `catchability` 1, estimated (version = the index
+#   name, as #241's default catchability versions); the index observation
+#   terms `index_creep` 0, `index_extra_sd` 0 and `index_hyperstability` 1,
+#   fixed (target = the index name: they describe the series, so varying
+#   catchability does not multiply them; 0.2.0's values that switch each
+#   off);
+# * no composition dispersion rows: only the Dirichlet likelihoods use them,
+#   and the default is multinomial (weights() adds them, #244);
 # * one recruitment deviation per step, 0 and estimated, and its bias
 #   adjustment, 1 and fixed (one deviation per settlement step, the
 #   `recruitment` default "per_step").
@@ -216,27 +226,16 @@
 .opal_config_parameters <- function(data, calendar) {
   dt <- calendar$dt[1]
   indices <- unique(data$indices$index)
-  comps <- data$compositions
-  comp_fleets <- function(type) {
-    used <- unique(comps$fleet[comps$type == type])
-    data$fleets$fleet[data$fleets$fleet %in% used]
-  }
   n_step <- nrow(calendar)
   rows <- list(
     .opal_parameter_rows("catchability", "catchability", rep(1, length(indices)), dt,
                          version = indices, estimate = TRUE),
-    .opal_parameter_rows("catchability", "index_creep", rep(0, length(indices)), dt,
-                         version = indices),
-    .opal_parameter_rows("catchability", "index_extra_sd", rep(0, length(indices)), dt,
-                         version = indices),
-    .opal_parameter_rows("catchability", "index_hyperstability", rep(1, length(indices)), dt,
-                         version = indices))
-  for (type in c("length", "weight")) {
-    fleets <- comp_fleets(type)
-    rows[[length(rows) + 1L]] <- .opal_parameter_rows(
-      "composition_dispersion", paste0(type, "_comp_theta"), rep(1, length(fleets)), dt,
-      target = fleets)
-  }
+    .opal_parameter_rows("index_observation", "index_creep", rep(0, length(indices)), dt,
+                         target = indices),
+    .opal_parameter_rows("index_observation", "index_extra_sd", rep(0, length(indices)), dt,
+                         target = indices),
+    .opal_parameter_rows("index_observation", "index_hyperstability",
+                         rep(1, length(indices)), dt, target = indices))
   rows[[length(rows) + 1L]] <- .opal_parameter_rows(
     "recruitment_deviation", "recruitment_deviation", rep(0, n_step), dt,
     index = seq_len(n_step), estimate = TRUE)
@@ -268,8 +267,9 @@
 #' `"growth"`), `parameter` (e.g. `"catchability"`, `"growth_k"`),
 #' `version` (the version of a quantity that has versions, such as the
 #' catchability of one index or the selectivity of one fleet; `NA`
-#' otherwise), `target` (the fleet of a per-fleet parameter of a quantity
-#' without versions, such as `length_comp_theta`; `NA` otherwise), `group`
+#' otherwise), `target` (the fleet or index of a per-target parameter of a
+#' quantity without versions, such as `length_comp_theta` or `index_creep`;
+#' `NA` otherwise), `group`
 #' (the partition group, `"all"` unless the population is split by sex or
 #' area) and `index` (the element: age class, length bin, step, or slot).
 #' The other columns are `init` (the value), `transform` (the scale the
@@ -280,8 +280,9 @@
 #' which the element is free; `NA` is phase 1), `random` (integrated out as a
 #' random effect), `prior` (`"none"`, `"normal"`, `"lognormal"`, `"student"`
 #' or `"beta"`), `prior_par1` and `prior_par2` (normal: mean and SD;
-#' lognormal: median and SD of the log) and `prior_lambda` (the weight of
-#' the prior).
+#' lognormal: median and SD of the log; student: location and scale, 3
+#' degrees of freedom; beta: mean and precision) and `prior_lambda` (the
+#' weight of the prior).
 #'
 #' **Units.** Natural mortality, growth rates and initial fishing mortality
 #' are annual; reference ages are in years; catchability is relative to the
@@ -290,16 +291,18 @@
 #' (a normal prior on the estimation scale).
 #'
 #' **Defaults.** [opal_config()] writes, from the data:
-#' * for each index series, `catchability` 1 (estimated), `index_creep` 0,
-#'   `index_extra_sd` 0 and `index_hyperstability` 1 (fixed), with the index
-#'   name as `version`;
-#' * for each fleet with length (weight) compositions, `length_comp_theta`
-#'   (`weight_comp_theta`) 1, fixed (used only by the Dirichlet likelihoods);
+#' * for each index series, `catchability` 1 (estimated, with the index name
+#'   as `version`), and the index's observation terms `index_creep` 0,
+#'   `index_extra_sd` 0 and `index_hyperstability` 1 (fixed, with the index
+#'   name as `target`). `index_extra_sd` 0 is no added variance; give it a
+#'   positive `init` before estimating it;
 #' * one recruitment deviation per step (0, estimated, bounds -5 to 5) and its
 #'   bias adjustment (1, fixed).
 #'
 #' Bounds are opal 0.2.0's defaults (those of [get_bounds()]) converted to
-#' table units, else unbounded. Biological inputs, selectivity and
+#' table units, else unbounded. Composition dispersion parameters
+#' (`length_comp_theta`, `weight_comp_theta`, per fleet) are needed only by
+#' the Dirichlet likelihoods and are not written by default. Biological inputs, selectivity and
 #' stock-recruitment parameters are added by later versions (biological
 #' inputs and starting values derived from the data).
 #'
