@@ -191,7 +191,8 @@
 # get_bounds() values in table units, and `transform` to the parameter's.
 .opal_parameter_rows <- function(quantity, parameter, init, dt, version = NA_character_,
                                  target = NA_character_, group = "all", index = 1L,
-                                 estimate = FALSE, lower = NULL, upper = NULL) {
+                                 estimate = FALSE, lower = NULL, upper = NULL,
+                                 origin = "default") {
   n <- length(init)
   spec <- .opal_parameter_spec_get(parameter)
   bound <- function(x) {
@@ -207,7 +208,8 @@
     upper = bound(upper %||% .opal_parameter_from_engine(spec$engine_upper, parameter, dt)),
     estimate = rep_len(as.logical(estimate), n), share = rep(NA_character_, n),
     phase = rep(NA_integer_, n), random = rep(FALSE, n), prior = rep("none", n),
-    prior_par1 = rep(NA_real_, n), prior_par2 = rep(NA_real_, n), prior_lambda = rep(1, n)), n)
+    prior_par1 = rep(NA_real_, n), prior_par2 = rep(NA_real_, n), prior_lambda = rep(1, n),
+    origin = rep_len(origin, n)), n)
 }
 
 # Default rows from the data (CONFIG-SPEC section 5.9; opal_config()):
@@ -222,7 +224,8 @@
 # * one recruitment deviation per step, 0 and estimated, and its bias
 #   adjustment, 1 and fixed (one deviation per settlement step, the
 #   `recruitment` default "per_step").
-# Every row is for partition group "all".
+# Every row is for partition group "all", with origin "default" (structural
+# defaults; no value is taken from the data's magnitudes).
 .opal_config_parameters <- function(data, calendar) {
   dt <- calendar$dt[1]
   indices <- unique(data$indices$index)
@@ -282,7 +285,8 @@
 #' or `"beta"`), `prior_par1` and `prior_par2` (normal: mean and SD;
 #' lognormal: median and SD of the log; student: location and scale, 3
 #' degrees of freedom; beta: mean and precision) and `prior_lambda` (the
-#' weight of the prior).
+#' weight of the prior), and `origin` (who wrote the row: `"default"`,
+#' `"data"`, `"preset"` or `"user"`; informational, as in `cfg$timing`).
 #'
 #' **Units.** Natural mortality, growth rates and initial fishing mortality
 #' are annual; reference ages are in years; catchability is relative to the

@@ -56,9 +56,10 @@ test_that("opal_config() writes the default parameters rows", {
   bias <- p[p$parameter == "recruitment_bias_adjustment", ]
   expect_identical(bias$index, seq_len(nrow(cfg$calendar)))
   expect_true(all(bias$init == 1 & !bias$estimate))
-  # Defaults of the other columns.
+  # Defaults of the other columns; every row a structural default.
   expect_true(all(is.na(p$share) & is.na(p$phase) & !p$random & p$prior == "none" &
                     is.na(p$prior_par1) & p$prior_lambda == 1))
+  expect_identical(unique(p$origin), "default")
   expect_identical(nrow(cfg$phases), 0L)
 })
 
@@ -71,6 +72,7 @@ test_that("opal_config() writes the default likelihood rows", {
                                   "prior", "penalty"))
   expect_identical(l$target, c("ll_cpue", "survey", "ll", "ps", "ll", NA, NA, NA, NA))
   expect_true(all(l$use & l$lambda == 1))
+  expect_identical(unique(l$origin), "default")
   expect_identical(l$distribution, c("lognormal", "lognormal", rep("multinomial", 3),
                                      rep(NA, 4)))
   comp <- l[3:5, ]
@@ -223,6 +225,7 @@ test_that("the tables hold every parameter, map, prior and lambda of the bundled
   for (name in names(models <- legacy_models())) {
     model <- models[[name]]
     rows <- legacy_parameter_rows(model)
+    expect_identical(unique(rows$origin), "preset")
     expect_silent(.opal_config_check_table(rows, "parameters"))
     expect_false(anyDuplicated(config_table_key(rows, "parameters")) > 0, info = name)
     # Values: every parameter and fixed data field rebuilds bit for bit.

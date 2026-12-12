@@ -24,7 +24,8 @@ compositions \code{"multinomial"}, \code{"dirichlet"} or
 lower edges of the first and last model bins kept; observations outside
 are pooled into them or dropped, as \code{tails} says: \code{"accumulate"} or
 \code{"truncate"}), \code{form} (\code{"auto"}, \code{"snapshot"} or \code{"catch_weighted"}) and
-\code{length_time} (\code{"observation"} or \code{"pulse"}).
+\code{length_time} (\code{"observation"} or \code{"pulse"}), and \code{origin} (who wrote
+the row: \code{"default"}, \code{"data"}, \code{"preset"} or \code{"user"}; informational).
 
 \strong{Defaults.} \code{\link[=opal_config]{opal_config()}} writes one row per index series, one per
 fleet with length compositions and one per fleet with weight compositions,

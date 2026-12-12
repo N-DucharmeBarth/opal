@@ -99,7 +99,7 @@ legacy_parameter_rows <- function(model) {
     r <- .opal_parameter_rows(lay$quantity, spec$parameter,
                               .opal_parameter_from_engine(lay$value, spec$parameter, dt), dt,
                               version = lay$version, target = lay$target, index = lay$index,
-                              estimate = rep_len(estimate, n))
+                              estimate = rep_len(estimate, n), origin = "preset")
     r$quantity <- lay$quantity
     r$share <- rep_len(share, n)
     if (!is.null(prior)) {
@@ -210,6 +210,7 @@ legacy_likelihood_rows <- function(model) {
     rows[[length(rows) + 1L]] <- .opal_likelihood_rows(component, lambda = lambdas[[name]])
   }
   out <- do.call(rbind, rows)
+  out$origin <- rep("preset", nrow(out))
   row.names(out) <- NULL
   out
 }

@@ -30,7 +30,8 @@ random effect), \code{prior} (\code{"none"}, \code{"normal"}, \code{"lognormal"}
 or \code{"beta"}), \code{prior_par1} and \code{prior_par2} (normal: mean and SD;
 lognormal: median and SD of the log; student: location and scale, 3
 degrees of freedom; beta: mean and precision) and \code{prior_lambda} (the
-weight of the prior).
+weight of the prior), and \code{origin} (who wrote the row: \code{"default"},
+\code{"data"}, \code{"preset"} or \code{"user"}; informational, as in \code{cfg$timing}).
 
 \strong{Units.} Natural mortality, growth rates and initial fishing mortality
 are annual; reference ages are in years; catchability is relative to the

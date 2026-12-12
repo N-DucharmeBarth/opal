@@ -388,7 +388,7 @@ One row per scalar setting. `target` is NA for a global setting.
 | `first_year`, `last_year` | int | data range | |
 | `first_catch_step` | int | 1 | a step (0.2.0 `first_yr_catch`) |
 | `catch_method` | chr | what the engine runs (section 5.13; `config_catch_method_default`) | `"harvest_rate"`, `"pope"`, `"continuous"` |
-| `newton_steps` | int | 3 | `>= 1` |
+| `catch_newton_steps` | int | 3 | `>= 1` (Newton steps of the continuous-F catch solver, stage 10) |
 | `f_cap` | dbl | 2 (prototype value; set at stage 10) | `> 0` |
 | `catch_penalty_cv` | dbl | 0.05 (prototype value; set at stage 10) | `> 0` |
 | `catch_spread_warning` | dbl | 1/6 | `> 0` |
@@ -587,6 +587,7 @@ fixed biology vectors (fixed inputs belong in the configuration, invariant 8).
 | `prior` | chr | | no | `"none"` | `"none"`, `"normal"`, `"lognormal"`, `"student"`, `"beta"` |
 | `prior_par1`, `prior_par2` | dbl | | yes | NA | Prior parameters in the table unit (normal: mean, SD; lognormal: median, SD of log; student: location, scale, 3 df, as 0.2.0's `dt2()`; beta: mean, precision, as 0.2.0's `dbeta2()`) |
 | `prior_lambda` | dbl | | no | 1 | Prior weight |
+| `origin` | chr | | no | | `"default"`, `"data"`, `"preset"`, `"user"` (informational, as in `timing`) |
 
 Keying rule: rows of a versioned quantity (selectivity, catchability,
 growth, stock-recruit, ...) carry `version` and `target = NA`, so mirrored
@@ -612,7 +613,8 @@ bundled models' values and priors convert to table units and back bit for
 bit (#240's tests).
 
 **Defaults from `opal_config()`** (#240; `R/config-parameters.R`), every row
-for group `"all"`:
+for group `"all"` with origin `"default"` (structural defaults; rows whose
+values #246 derives from the data take `"data"`):
 
 | Rows | `quantity` / `parameter` | Key | `init` | `estimate` |
 |---|---|---|---|---|
@@ -656,6 +658,7 @@ lambdas in `parameters`).
 | `tails` | chr | | yes | `"accumulate"` | `"accumulate"` or `"truncate"` |
 | `form` | chr | | yes | `"auto"` | Fishery compositions: `"auto"` (catch-weighted when several pulses or continuous F, else snapshot), `"snapshot"`, `"catch_weighted"` |
 | `length_time` | chr | | yes | `"observation"` | `"observation"` or `"pulse"` |
+| `origin` | chr | | no | | `"default"`, `"data"`, `"preset"`, `"user"` (informational, as in `timing`) |
 
 0.2.0 takes one value per composition component for `distribution`,
 `n_cap`, `add_to_comp` and `tails`; unequal values within a component are
@@ -671,7 +674,7 @@ one per fleet with weight compositions (fleets in `fleets` order;
 `min_size`/`max_size` NA, `"accumulate"`, `"auto"`, `"observation"`), and
 one row each for `"recruitment"`, `"initial_recruitment"`, `"prior"` and
 `"penalty"` (target NA, composition columns NA); every row group `"all"`,
-`use = TRUE`, `lambda = 1`. Columns that do not apply to a component (composition options
+`use = TRUE`, `lambda = 1`, origin `"default"`. Columns that do not apply to a component (composition options
 on index and scalar rows; `distribution` on scalar rows) are NA.
 
 ### 5.11 `outputs`
@@ -1140,7 +1143,11 @@ list and map have no recompute exception.
 
 ## 9. Setup-message catalogue
 
-Every message is triggered by a test (stage 1a key test). Kinds: E error,
+Every message is triggered by a test (stage 1a key test), except those
+marked "from stage n", which cannot fire on the 1a engine
+(`config_catch_pulse_month`, `config_catch_spread` from stage 6,
+`setup_biology_interpolated` from stage 5); they are tested with the stage
+that raises them. Kinds: E error,
 W warning, M message. Text uses `{...}` for values; messages name tables,
 rows, fleets and indices, never array positions.
 
@@ -1261,7 +1268,7 @@ Ids marked * were added by #239.
 | `setup_partition_group` | E | group empty or partition unknown | "Partition group '{group}' {problem}." |
 | `setup_pool_share` | E | L or W shares do not sum to 1 | "Shares of pool '{pool}' in `{table}` sum to {sum}, not 1." |
 | `setup_phases` | E | `phases` rows name unknown elements, skip a phase, or leave an estimated element free in no phase | "Phase {phase}: {problem}." |
-| `setup_biology_interpolated` | M | switch of section 4.5 | "{n} event times need biology; computing biology on the {grid} grid and interpolating (biology_timing = \"exact\" to keep exact versions)." |
+| `setup_biology_interpolated` | M | switch of section 4.5 (from stage 5) | "{n} event times need biology; computing biology on the {grid} grid and interpolating (biology_timing = \"exact\" to keep exact versions)." |
 | `setup_units_converted` | M | observations with named units differ from the model's units (section 5.12; reserved for #243) | "Observations converted to the model's units ({model units}): {list of 'catch of {fleets}: {from} to {to} (x {factor})', '{type} bins of {fleets}: {from} to {to} (x {factor})'}." |
 | `setup_legacy_recomputed` | M | parameter, composition or grid rows changed since `opal_from_legacy()` | "{what} changed since import: the engine's {what} inputs are recomputed from the tables." |
 

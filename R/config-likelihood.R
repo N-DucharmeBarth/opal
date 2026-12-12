@@ -38,7 +38,7 @@
 # tails, form "auto", lengths at the observation time); index rows the index
 # distribution (lognormal); the scalar components only `use` and `lambda`.
 .opal_likelihood_rows <- function(component, target = NA_character_, use = TRUE, lambda = 1,
-                                  group = "all") {
+                                  group = "all", origin = "default") {
   n <- length(target)
   spec <- .opal_likelihood_components[[component]]
   comp <- component %in% c("length_composition", "weight_composition")
@@ -50,7 +50,8 @@
     var_adjust = fill(1, NA_real_), n_cap = rep(NA_real_, n),
     add_to_comp = fill(1e-8, NA_real_), min_size = rep(NA_real_, n),
     max_size = rep(NA_real_, n), tails = fill("accumulate", NA_character_),
-    form = fill("auto", NA_character_), length_time = fill("observation", NA_character_)), n)
+    form = fill("auto", NA_character_), length_time = fill("observation", NA_character_),
+    origin = rep_len(origin, n)), n)
 }
 
 # Default rows from the data (CONFIG-SPEC section 5.10; opal_config()): one
@@ -98,7 +99,8 @@
 #' lower edges of the first and last model bins kept; observations outside
 #' are pooled into them or dropped, as `tails` says: `"accumulate"` or
 #' `"truncate"`), `form` (`"auto"`, `"snapshot"` or `"catch_weighted"`) and
-#' `length_time` (`"observation"` or `"pulse"`).
+#' `length_time` (`"observation"` or `"pulse"`), and `origin` (who wrote
+#' the row: `"default"`, `"data"`, `"preset"` or `"user"`; informational).
 #'
 #' **Defaults.** [opal_config()] writes one row per index series, one per
 #' fleet with length compositions and one per fleet with weight compositions,
