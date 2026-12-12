@@ -321,10 +321,10 @@ assessment$validation$fit
 #> [1] 0
 #> 
 #> $metrics$max_gradient
-#> [1] 0.005092769
+#> [1] 0.001700365
 #> 
 #> $metrics$max_gradient_kkt
-#> [1] 0.005092769
+#> [1] 0.001700365
 #> 
 #> $metrics$kkt_masked
 #> character(0)
@@ -365,10 +365,10 @@ assessment$validation$fit
 #> [1] 0
 #> 
 #> $metrics$biology$metrics$max_harvest
-#> [1] 0.09746117
+#> [1] 0.09746106
 #> 
 #> $metrics$biology$metrics$max_relative_catch_error
-#> [1] 6.704807e-10
+#> [1] 6.704799e-10
 #> 
 #> 
 #> 
@@ -381,7 +381,7 @@ assessment$validation$fit
 #> [1] "d6522bc5e1f25dd96827f4b97f46aabe"
 #> 
 #> $identity$fit
-#> [1] "0e05981934eb0d6a6ecd2fc37bcc36f2"
+#> [1] "2285177b8c676f79af109ab2140b069c"
 #> 
 #> 
 #> $version
@@ -405,10 +405,10 @@ assessment$validation$fit
 #> 
 #> 
 #> $checked_at
-#> [1] "2026-12-12 16:48:17 UTC"
+#> [1] "2026-12-12 16:57:18 UTC"
 #> 
 #> $payload_id
-#> [1] "7831ef63321508a4194a34f9efd0ac61"
+#> [1] "f23af1dbbc34d6558c9cd486ec29a991"
 #> 
 # }
 ```
