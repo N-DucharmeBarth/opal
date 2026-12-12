@@ -62,11 +62,15 @@ get_parameters <- function(data = NULL, model = NULL) {
     age_offset <- if (is.null(data$growth_age_offset)) 0 else data$growth_age_offset
     rmax <- (L2 - L1) / (data$A2 - data$A1)
     if (length(rmax) != 1L || !is.finite(rmax) || rmax <= 0) {
-      stop("Cessation growth needs `A2` > `A1` and `L2` > `L1` to initialise ",
-           "`log_rmax` = log((L2 - L1) / (A2 - A1)); got A1 = ",
+      ages_ok <- length(data$A1) == 1L && length(data$A2) == 1L &&
+        is.finite(data$A2 - data$A1) && data$A2 > data$A1
+      stop("Cessation growth needs ",
+           if (ages_ok) "`L2` > `L1`" else "`A2` > `A1`",
+           " to initialize `log_rmax` = log((L2 - L1) / (A2 - A1)); got A1 = ",
            .format_growth_input(data$A1), ", A2 = ", .format_growth_input(data$A2),
-           ", L1 = ", format(L1), ", L2 = ", format(L2), ". Correct `A1` and `A2`, ",
-           "or supply the parameter list with `log_rmax` set explicitly ",
+           ", L1 = ", format(L1), ", L2 = ", format(L2), ". ",
+           if (ages_ok) "Correct `log_L1` and `log_L2`" else "Correct `A1` and `A2`",
+           ", or supply the parameter list with `log_rmax` set explicitly ",
            "(e.g. `opal_obj(data, parameters)`).", call. = FALSE)
     }
     parameters$log_L0 <- parameters$log_L1
