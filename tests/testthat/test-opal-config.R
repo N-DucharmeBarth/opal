@@ -37,7 +37,7 @@ test_that("opal_config() builds every table with the spec's columns", {
     expect_identical(names(cfg[[table]]), names(.opal_config_schema[[table]]), info = table)
   }
   for (table in c("partitions", "partition_groups", "versions", "version_map", "recruitment",
-                  "spawning", "parameters", "likelihood", "outputs", "phases")) {
+                  "spawning", "outputs", "phases")) {
     expect_identical(nrow(cfg[[table]]), 0L, info = table)
   }
   expect_identical(.opal_setting(cfg, "dt"), 1)

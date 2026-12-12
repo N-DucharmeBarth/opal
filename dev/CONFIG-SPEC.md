@@ -579,7 +579,7 @@ fixed biology vectors (fixed inputs belong in the configuration, invariant 8).
 | `index` | int | yes | no | 1 | Element: age class, length bin, step, or form slot |
 | `init` | dbl | | no | | Value in the table unit (section 5.12) |
 | `transform` | chr | | no | from section 5.12 | Estimation transform: `"none"` or `"log"`; fixed per parameter in stage 1a (`setup_transform`) |
-| `lower`, `upper` | dbl | | no | 0.2.0's `get_bounds()` values, else `-Inf`, `Inf` | Bounds in the table unit |
+| `lower`, `upper` | dbl | | no | 0.2.0's `get_bounds()` values converted to table units, else unbounded (`-Inf`, `Inf`; `0`, `Inf` for a log-transformed parameter) | Bounds in the table unit |
 | `estimate` | lgl | | no | FALSE | Estimated? |
 | `share` | chr | | yes | NA | Elements with the same non-NA `share` within a (`quantity`, `parameter`) are one estimated parameter (0.2.0's map levels); NA = its own |
 | `phase` | int | | yes | NA (= 1) | First phase in which the element is free (cumulative form) |
@@ -603,7 +603,26 @@ log-transformed parameters are rejected (`setup_prior`).
 `opal_config()` and `opal_from_legacy()` write the bounds that run, so they
 are visible (principle 1): the source's bounds if given, else 0.2.0's
 `get_bounds()` rules; the adapter passes as `opal_obj(bounds)` only elements
-whose bounds are not `-Inf`/`Inf`.
+whose bounds are not `-Inf`/`Inf` on the engine scale. 0.2.0's bounds and the
+bundled models' values and priors convert to table units and back bit for
+bit (#240's tests).
+
+**Defaults from `opal_config()`** (#240; `R/config-parameters.R`), every row
+for group `"all"`:
+
+| Rows | `quantity` / `parameter` | Key | `init` | `estimate` |
+|---|---|---|---|---|
+| per index series | `catchability` / `catchability` | version = index | 1 | TRUE |
+| | `index_creep`, `index_extra_sd`, `index_hyperstability` | version = index | 0, 0, 1 | FALSE |
+| per fleet with length (weight) compositions | `composition_dispersion` / `length_comp_theta` (`weight_comp_theta`) | target = fleet | 1 | FALSE |
+| per step | `recruitment_deviation` / `recruitment_deviation` | index = step | 0 | TRUE |
+| | `recruitment_deviation` / `recruitment_bias_adjustment` | index = step | 1 | FALSE |
+
+Bounds as above (catchability 0.001-10, dispersion `exp(-9)`-`exp(9)`,
+deviations -5 to 5). Stock-recruitment, biology, growth and selectivity rows
+are written by `biology()` and the data-derived defaults (#246), with
+selectivity's forms from `versions` (#241); `initial_f` and
+`initial_deviation` by `initial_state()` (#244).
 
 **`share` and mirrors.** `share` exists for 0.2.0 map levels (imports keep
 them). From stage 1b, `share` is only for elements within one version;
@@ -611,13 +630,14 @@ mirrors between targets go through `version_map` (`mirror()`).
 
 ### 5.10 `likelihood`
 
-One row per data component and target (DESIGN.md §9: weights here, prior
+One row per data component, target and partition group (DESIGN.md §9: weights here, prior
 lambdas in `parameters`).
 
 | Column | Type | Key | NA | Default | Meaning |
 |---|---|---|---|---|---|
 | `component` | chr | yes | no | | `"index"`, `"length_composition"`, `"weight_composition"`, `"recruitment"`, `"initial_recruitment"`, `"prior"`, `"penalty"` (`"catch"` reserved for catch with error) |
 | `target` | chr | yes | yes | | Index (index), fleet (compositions); NA for scalar components |
+| `group` | chr | yes | no | `"all"` | Partition group whose data the row covers (e.g. one sex's compositions of a fleet; #240, so partitions need no layout change) |
 | `use` | lgl | | no | TRUE | FALSE leaves the target's data out of the likelihood |
 | `lambda` | dbl | | no | 1 | Likelihood weight, `>= 0` |
 | `distribution` | chr | | yes | index `"lognormal"`; compositions `"multinomial"` | Section 7.1 |
@@ -632,6 +652,19 @@ lambdas in `parameters`).
 0.2.0 takes one value per composition component for `distribution`,
 `n_cap`, `add_to_comp` and `tails`; unequal values within a component are
 rejected on this engine (`setup_likelihood`).
+
+`min_size` and `max_size` NA mean the ends of the model's grid (bins are
+not dropped or pooled), so a default row holds when the grid changes.
+
+**Defaults from `opal_config()`** (#240; `R/config-likelihood.R`): one row
+per index series (`"lognormal"`), one per fleet with length compositions and
+one per fleet with weight compositions (fleets in `fleets` order;
+`"multinomial"`, `var_adjust` 1, `n_cap` NA, `add_to_comp` `1e-8`,
+`min_size`/`max_size` NA, `"accumulate"`, `"auto"`, `"observation"`), and
+one row each for `"recruitment"`, `"initial_recruitment"`, `"prior"` and
+`"penalty"` (target NA, composition columns NA); every row group `"all"`,
+`use = TRUE`, `lambda = 1`. Columns that do not apply to a component (composition options
+on index and scalar rows; `distribution` on scalar rows) are NA.
 
 ### 5.11 `outputs`
 
@@ -797,8 +830,9 @@ opal_from_legacy(data, calendar, parameters = NULL, map = NULL,
   dimensions.
 * `opal_config()`: `dt = NULL` uses 1 with a message; `catch_method = NULL`
   uses the default the engine runs (section 5.13). Writes every table of
-  section 5 with defaults; the `parameters` defaults are #246's rules
-  (initial values derived from the data and `biology`). Given an
+  section 5 with defaults; the `parameters` and `likelihood` defaults from
+  the data's structure are #240's (sections 5.9, 5.10), the values derived
+  from the data and `biology` #246's rules. Given an
   `opal_config` as `data` (and no other arguments), it validates the
   structure and returns it unchanged (`identical()`), the round trip of
   #239.
@@ -976,7 +1010,9 @@ the only place positions exist). Element order is R's vector order
 **Map, bounds, random, phases**: from `estimate`, `share`, `lower`/`upper`,
 `random`, `phase` and `phases` (section 8.2). The adapter writes
 `map[[name]] <- factor(share_or_NA, levels = <recorded levels, else
-first-appearance order>)` for each parameter with a recorded map entry or
+numeric order when every label is a whole number, as in 0.2.0's maps, else
+first-appearance order>)` (first-appearance order would reorder `par_sel`'s
+levels in `opakapaka` and `io_yft`, and with them `obj$par`) for each parameter with a recorded map entry or
 any fixed or shared element.
 
 **Dimensions and time**
