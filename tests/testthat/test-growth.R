@@ -491,6 +491,60 @@ test_that("opal_model supports growth_sd_model with each growth curve", {
   expect_error(opal_obj(data, inputs$parameters, inputs$map), "growth_sd_model")
 })
 
+test_that("cessation growth with growth_sd_model = \"sd\" defaults to CV-implied SDs at A1 and A2", {
+  data <- opaka_inputs()$data
+  data$growth_model <- "cessation"
+  data$A1 <- 1L
+  data$growth_age_offset <- -1
+  data$growth_sd_model <- "sd"
+  p <- get_parameters(data, model = "opakapaka")
+  # The curve and reference lengths opal_model() uses
+  mu_a <- get_growth(data$n_age, data$A1, data$A2, growth_model = "cessation",
+                     L0 = exp(p$log_L0), log_rmax = p$log_rmax,
+                     log_k_gc = p$log_k_gc, t50 = p$t50_gc,
+                     age_offset = data$growth_age_offset)
+  L_ref <- mu_a[c(data$A1, data$A2)]
+  expect_false(isTRUE(all.equal(L_ref, exp(c(p$log_L1, p$log_L2)))))
+  sd_a <- get_sd_at_age(mu_a, L_ref[1], L_ref[2], sd_model = "sd",
+                        log_SD1 = p$log_SD1, log_SD2 = p$log_SD2,
+                        A1 = data$A1, A2 = data$A2)
+  expect_equal(sd_a[data$A1], exp(p$log_CV1) * L_ref[1])
+  expect_equal(sd_a[data$A2], exp(p$log_CV2) * L_ref[2])
+  # The same SDs as growth_sd_model = "cv" at the reference ages
+  sd_cv <- get_sd_at_age(mu_a, L_ref[1], L_ref[2], p$log_CV1, p$log_CV2)
+  expect_equal(sd_a[c(data$A1, data$A2)], sd_cv[c(data$A1, data$A2)])
+  expect_identical(get_priors(p, data)$log_SD1$par1, p$log_SD1)
+})
+
+test_that("cessation log_rmax start stops when A2 equals A1", {
+  data <- opaka_inputs()$data
+  data$growth_model <- "cessation"
+  data$A2 <- data$A1
+  expect_error(get_parameters(data, model = "opakapaka"),
+               "needs `A2` > `A1` and `L2` > `L1`.*supply the parameter list with `log_rmax`")
+})
+
+test_that("cessation log_rmax start stops when A2 is below A1", {
+  data <- opaka_inputs()$data
+  data$growth_model <- "cessation"
+  data[c("A1", "A2")] <- list(data$A2, data$A1)
+  expect_error(get_parameters(data, model = "opakapaka"),
+               "needs `A2` > `A1` and `L2` > `L1`.*supply the parameter list with `log_rmax`")
+})
+
+test_that("cessation log_rmax start stops when L2 is not above L1", {
+  data <- opaka_inputs()$data
+  data$growth_model <- "cessation"
+  bundled <- get_parameters(model = "opakapaka")
+  for (log_L2 in c(bundled$log_L1, bundled$log_L1 - 0.1)) {
+    swapped <- bundled
+    swapped$log_L2 <- log_L2
+    local_mocked_bindings(.load_bundled_parameters = function(model) swapped)
+    expect_error(get_parameters(data, model = "opakapaka"),
+                 "needs `A2` > `A1` and `L2` > `L1`.*supply the parameter list with `log_rmax`")
+  }
+})
+
 test_that("opal_globals includes the growth model helpers", {
   globals <- opal_globals()
   expect_true(all(c(".growth_vb", ".growth_richards", ".growth_cessation") %in%
