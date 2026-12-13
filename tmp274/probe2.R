@@ -13,7 +13,8 @@ variants <- list(
   default = list(maxit = 1000),
   tol10 = list(maxit = 1000, tol10 = -Inf),
   super_false = list(maxit = 1000, super = FALSE),
-  super_false_tol10 = list(maxit = 1000, super = FALSE, tol10 = -Inf))
+  super_false_tol10 = list(maxit = 1000, super = FALSE, tol10 = -Inf),
+  default_again = list(maxit = 1000))
 for (nm in names(variants)) {
   obj <- make(variants[[nm]])
   t0 <- proc.time()[[3]]
