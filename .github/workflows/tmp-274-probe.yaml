@@ -1,0 +1,27 @@
+# Temporary (#274 investigation): never merge.
+on:
+  push:
+    branches: [tmp-274-newton-probe]
+name: tmp-274-probe
+permissions: read-all
+jobs:
+  probe:
+    runs-on: ubuntu-22.04
+    name: probe rep ${{ matrix.rep }}
+    strategy:
+      fail-fast: false
+      matrix:
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Runner CPU
+        run: |
+          lscpu | grep -E "Model name|Vendor ID|CPU\(s\):" | head -4
+          lscpu | grep Flags | cut -c1-300
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-opal-env
+      - name: Install opal
+        run: R CMD INSTALL .
+      - name: Probe
+        run: Rscript tmp274/probe.R
