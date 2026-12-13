@@ -28,12 +28,12 @@ jobs:
       - name: Install opal
         if: steps.cpu.outputs.target == 'true'
         run: R CMD INSTALL .
-      - name: Probe 2 (default threads)
+      - name: Probe 3
         if: steps.cpu.outputs.target == 'true'
-        run: Rscript tmp274/probe2.R
-      - name: Probe 2 (1 thread)
-        if: steps.cpu.outputs.target == 'true'
-        run: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 Rscript tmp274/probe2.R
-      - name: Probe 2 (OpenBLAS Haswell kernels)
-        if: steps.cpu.outputs.target == 'true'
-        run: OPENBLAS_CORETYPE=Haswell Rscript tmp274/probe2.R
+        continue-on-error: true
+        run: |
+          for v in "" "OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1" "OPENBLAS_CORETYPE=Haswell" \
+                   "OPENBLAS_CORETYPE=SkylakeX" "OPENBLAS_CORETYPE=Cooperlake" "OPENBLAS_CORETYPE=Prescott"; do
+            echo "=== SETTING [$v]"
+            env $v OPENBLAS_VERBOSE=2 Rscript tmp274/probe3.R 2>&1 | grep -E "Core|core|BLAS|START|LAPACK" || true
+          done
