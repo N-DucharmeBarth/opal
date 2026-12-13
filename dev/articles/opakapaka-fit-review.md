@@ -182,7 +182,7 @@ ms$minima[, c("minimum", "objective", "n_starts", "delta", "check_passed",
 #> 2       2  1832.412        6 0.7431127         TRUE 8.411625       0.6815881
 ```
 
-The 8 starts (the default and seven jitters) end in 2 minima. The better
+The 8 starts (the default and 7 jitters) end in 2 minima. The better
 one, with objective 1831.669, is reached from 2 of them (jitter_1 and
 jitter_2); the other 6, including the default start, end at 1832.412.
 Both pass
