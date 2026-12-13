@@ -28,12 +28,11 @@ jobs:
       - name: Install opal
         if: steps.cpu.outputs.target == 'true'
         run: R CMD INSTALL .
-      - name: Probe 3
+      - name: Probe 4 (env from setup-opal-env)
         if: steps.cpu.outputs.target == 'true'
         continue-on-error: true
-        run: |
-          for v in "" "OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1" "OPENBLAS_CORETYPE=Haswell" \
-                   "OPENBLAS_CORETYPE=SkylakeX" "OPENBLAS_CORETYPE=Cooperlake" "OPENBLAS_CORETYPE=Prescott"; do
-            echo "=== SETTING [$v]"
-            env $v OPENBLAS_VERBOSE=2 Rscript tmp274/probe3.R 2>&1 | grep -E "Core|core|BLAS|START|LAPACK" || true
-          done
+        run: Rscript tmp274/probe4.R
+      - name: Probe 4 (OPENBLAS_CORETYPE unset)
+        if: steps.cpu.outputs.target == 'true'
+        continue-on-error: true
+        run: env -u OPENBLAS_CORETYPE Rscript tmp274/probe4.R
