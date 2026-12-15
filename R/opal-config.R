@@ -198,8 +198,11 @@
 #'   uses the method this version of the engine runs (`"harvest_rate"`), with
 #'   a message.
 #' @param preset `"default"` or `"legacy"` (opal 0.2.0's structure), recorded
-#'   as the `preset` setting. In this version both write the same tables
-#'   otherwise.
+#'   as the `preset` setting. Both write the same structure tables. The
+#'   default preset also writes the Dirichlet-multinomial for compositions,
+#'   with an estimated dispersion per fleet, and default priors; the legacy
+#'   preset keeps opal 0.2.0's multinomial without default priors, and gives
+#'   the rows written as defaults origin `"preset"`.
 #' @param biology The biological inputs of a new stock, from [biology()]:
 #'   written as rows (growth, natural mortality, maturity, length-weight,
 #'   stock-recruitment), with starting values derived from the data (see

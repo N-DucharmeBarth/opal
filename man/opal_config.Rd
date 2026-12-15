@@ -31,8 +31,11 @@ uses the method this version of the engine runs (\code{"harvest_rate"}), with
 a message.}
 
 \item{preset}{\code{"default"} or \code{"legacy"} (opal 0.2.0's structure), recorded
-as the \code{preset} setting. In this version both write the same tables
-otherwise.}
+as the \code{preset} setting. Both write the same structure tables. The
+default preset also writes the Dirichlet-multinomial for compositions,
+with an estimated dispersion per fleet, and default priors; the legacy
+preset keeps opal 0.2.0's multinomial without default priors, and gives
+the rows written as defaults origin \code{"preset"}.}
 
 \item{biology}{The biological inputs of a new stock, from \code{\link[=biology]{biology()}}:
 written as rows (growth, natural mortality, maturity, length-weight,
