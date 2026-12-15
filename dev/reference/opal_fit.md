@@ -335,7 +335,14 @@ assessment$validation$fit
 #> $metrics$kkt_masked
 #> character(0)
 #> 
+#> $metrics$at_bounds
+#> [1] parameter   value       bound       bound_value gradient   
+#> <0 rows> (or 0-length row.names)
+#> 
 #> $metrics$positive_hessian
+#> [1] TRUE
+#> 
+#> $metrics$positive_hessian_full
 #> [1] TRUE
 #> 
 #> $metrics$inside_bounds
@@ -378,6 +385,9 @@ assessment$validation$fit
 #> 
 #> 
 #> 
+#> $metrics$status
+#> [1] "not converged"
+#> 
 #> 
 #> $error
 #> NULL
@@ -411,10 +421,10 @@ assessment$validation$fit
 #> 
 #> 
 #> $checked_at
-#> [1] "2026-12-15 18:27:44 UTC"
+#> [1] "2026-12-15 23:10:54 UTC"
 #> 
 #> $payload_id
-#> [1] "6307fd7a305da5c823252d96061eb2e9"
+#> [1] "cc1b383966ad80ebc6f79e5517c3fad2"
 #> 
 # }
 ```

@@ -96,7 +96,14 @@ fit$validation$fit$metrics
 #> $kkt_masked
 #> character(0)
 #> 
+#> $at_bounds
+#> [1] parameter   value       bound       bound_value gradient   
+#> <0 rows> (or 0-length row.names)
+#> 
 #> $positive_hessian
+#> [1] TRUE
+#> 
+#> $positive_hessian_full
 #> [1] TRUE
 #> 
 #> $inside_bounds
@@ -136,6 +143,11 @@ fit$validation$fit$metrics
 #> 
 #> $biology$metrics$max_relative_catch_error
 #> [1] 6.704801e-10
+#> 
+#> 
+#> 
+#> $status
+#> [1] "converged"
 summary(fit)
 #> <opal_obj> fitted
 #> Active parameters: 127 

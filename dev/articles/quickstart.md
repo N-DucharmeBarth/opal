@@ -93,7 +93,14 @@ fit$validation$fit
 #> $metrics$kkt_masked
 #> character(0)
 #> 
+#> $metrics$at_bounds
+#> [1] parameter   value       bound       bound_value gradient   
+#> <0 rows> (or 0-length row.names)
+#> 
 #> $metrics$positive_hessian
+#> [1] TRUE
+#> 
+#> $metrics$positive_hessian_full
 #> [1] TRUE
 #> 
 #> $metrics$inside_bounds
@@ -136,6 +143,9 @@ fit$validation$fit
 #> 
 #> 
 #> 
+#> $metrics$status
+#> [1] "converged"
+#> 
 #> 
 #> $error
 #> NULL
@@ -169,10 +179,10 @@ fit$validation$fit
 #> 
 #> 
 #> $checked_at
-#> [1] "2026-12-15 18:34:08 UTC"
+#> [1] "2026-12-15 23:17:23 UTC"
 #> 
 #> $payload_id
-#> [1] "94590a7fe08276222d132cc31b859c9a"
+#> [1] "faf83f42fbd313e611128079ed6edb98"
 fit$fit$diagnostics$optimisation$newton[
   c("steps", "stopped", "max_gradient_before", "max_gradient_after")
 ]
