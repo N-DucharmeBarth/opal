@@ -951,7 +951,7 @@ element's `index` is the model length bin.
 | | `initial_deviation` | log-scale deviation | unchanged (`init_rdev_a`) |
 | | `initial_bias_adjustment` | proportion | unchanged (`init_bias_adj_a`) |
 | | `initial_depletion` | proportion of unfished | `log` (stage 9) |
-| `catchability` | `catchability` | q relative to the index's centred prediction (0.2.0 centres log predictions per index; this unit changes when the engine stops centring) | `log` (`log_cpue_q`) |
+| `catchability` | `catchability` | q relative to the index's centred prediction (0.2.0 centres log predictions per index; centred through stage 1a: uncentred q is a reserved stage 1b change with a migration, section 5.9) | `log` (`log_cpue_q`) |
 | `index_observation` | `index_creep` | increment of the multiplier per row of the index, in time order (0.2.0) | unchanged (`cpue_creep`) |
 | | `index_extra_sd` | SD added in quadrature to `sd_log` (0 = none) | `log` (`log_cpue_tau`; 0 -> `-Inf`) |
 | | `index_hyperstability` | exponent on vulnerable numbers | `log` (`log_cpue_omega`) |
