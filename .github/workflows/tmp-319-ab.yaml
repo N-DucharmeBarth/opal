@@ -1,0 +1,52 @@
+name: tmp-319-ab
+on:
+  push:
+    branches: [tmp-319-slowdown, tmp-319-ab]
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  OPAL_BENCHMARK: "true"
+  OPAL_BENCHMARK_ROOT: ${{ github.workspace }}
+  OPAL_BENCHMARK_OUT: ${{ github.workspace }}/benchmark-out
+  OPAL_BENCHMARK_FULL_FITS: "false"
+  OPAL_BENCHMARK_LAYER: timing-ab
+  OPAL_BENCHMARK_TIMING_PROFILE: smoke
+  OPAL_BENCHMARK_ROUNDS: "5"
+  OPAL_BENCHMARK_BASE_LIBRARY: ${{ github.workspace }}/../opal-base-lib
+  OPAL_BENCHMARK_HEAD_LIBRARY: ${{ github.workspace }}/../opal-head-lib
+  OPAL_BENCHMARK_COMPARISON: base-ref
+jobs:
+  timing-ab:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 80a27ec
+          path: base
+          persist-credentials: false
+      - uses: ./.github/actions/setup-opal-env
+      - name: Install BASE and HEAD packages separately
+        run: |
+          mkdir -p "$OPAL_BENCHMARK_BASE_LIBRARY" "$OPAL_BENCHMARK_HEAD_LIBRARY" "$OPAL_BENCHMARK_OUT"
+          R CMD INSTALL --library="$OPAL_BENCHMARK_BASE_LIBRARY" base/
+          R CMD INSTALL --library="$OPAL_BENCHMARK_HEAD_LIBRARY" .
+      - name: Measure interleaved BASE and HEAD timing
+        run: |
+          date +%s > /tmp/start
+          Rscript dev/run-benchmark-ab.R
+      - name: Duration
+        if: always()
+        run: echo "A/B seconds $(( $(date +%s) - $(cat /tmp/start) ))" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish summary
+        if: always()
+        run: cat "$OPAL_BENCHMARK_OUT/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tmp-319-ab
+          path: benchmark-out/
