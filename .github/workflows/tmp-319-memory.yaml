@@ -1,0 +1,33 @@
+name: tmp-319-memory
+on:
+  push:
+    branches: [tmp-319-memory]
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  OPAL_BENCHMARK: "true"
+  OPAL_BENCHMARK_ROOT: ${{ github.workspace }}
+  OPAL_BENCHMARK_CASES: io_yft_data,io_yft_config,io_yft_legacy,io_yft_setup,io_yft_build,opaka_legacy,opaka_setup,opaka_build
+  OPAL_BENCHMARK_LIBRARY: ${{ github.workspace }}/../opal-head-lib
+jobs:
+  memory:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-opal-env
+      - name: Install HEAD package
+        run: |
+          mkdir -p "$OPAL_BENCHMARK_LIBRARY"
+          R CMD INSTALL --library="$OPAL_BENCHMARK_LIBRARY" .
+      - name: Measure the new cases into a copy of the baseline
+        shell: Rscript {0}
+        run: |
+          source("dev/update-benchmark-baseline.R")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tmp-319-baseline
+          path: tests/testthat/_benchmark/baseline.rds
