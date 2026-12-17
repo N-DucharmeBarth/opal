@@ -1,0 +1,60 @@
+name: tmp-319-trim
+on:
+  push:
+    branches: [tmp-319-trim-exp]
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  OPAL_BENCHMARK: "true"
+  OPAL_BENCHMARK_ROOT: ${{ github.workspace }}
+  OPAL_BENCHMARK_OUT: ${{ github.workspace }}/benchmark-out
+  OPAL_BENCHMARK_FULL_FITS: "false"
+  OPAL_BENCHMARK_LAYER: timing-ab
+  OPAL_BENCHMARK_TIMING_PROFILE: smoke
+  OPAL_BENCHMARK_ROUNDS: "5"
+  OPAL_BENCHMARK_BASE_LIBRARY: ${{ github.workspace }}/../opal-base-lib
+  OPAL_BENCHMARK_HEAD_LIBRARY: ${{ github.workspace }}/../opal-head-lib
+  OPAL_BENCHMARK_COMPARISON: base-ref
+jobs:
+  ab:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: A-r1, cases: "opaka_fn,opaka_gr,io_yft_fn,io_yft_gr,opaka_setup", hook: "false"}
+          - {name: A-r2, cases: "opaka_fn,opaka_gr,io_yft_fn,io_yft_gr,opaka_setup", hook: "false"}
+          - {name: A-hook, cases: "opaka_fn,opaka_gr,io_yft_fn,io_yft_gr,opaka_setup", hook: "true"}
+          - {name: B-r1, cases: "", hook: "false"}
+          - {name: B-r2, cases: "", hook: "false"}
+          - {name: B-hook, cases: "", hook: "true"}
+          - {name: S-r1, cases: "opaka_fn,opaka_gr,io_yft_fn,io_yft_gr", hook: "false"}
+    env:
+      OPAL_BENCHMARK_CASES: ${{ matrix.cases }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 80a27ec024d7ffa3dd74e2719b41f300d3cb0172
+          path: base
+          persist-credentials: false
+      - run: if [ "${{ matrix.hook }}" = true ]; then touch inject; fi
+      - uses: ./.github/actions/setup-opal-env
+      - name: Install
+        run: |
+          mkdir -p "$OPAL_BENCHMARK_BASE_LIBRARY" "$OPAL_BENCHMARK_HEAD_LIBRARY" "$OPAL_BENCHMARK_OUT"
+          R CMD INSTALL --library="$OPAL_BENCHMARK_BASE_LIBRARY" base/
+          R CMD INSTALL --library="$OPAL_BENCHMARK_HEAD_LIBRARY" .
+      - name: Measure
+        run: |
+          date +%s > /tmp/start
+          Rscript dev/run-benchmark-ab.R || echo "GATE FAILED" > /tmp/gate
+      - name: Report
+        if: always()
+        run: |
+          echo "variant ${{ matrix.name }}: step seconds $(( $(date +%s) - $(cat /tmp/start) )); gate $( [ -f /tmp/gate ] && echo FAILED || echo passed )"
+          grep -E "median_seconds" "$OPAL_BENCHMARK_OUT/summary.md" || true
