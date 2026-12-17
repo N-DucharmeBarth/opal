@@ -394,6 +394,7 @@ opal_obj <- function(data, parameters = NULL, map = NULL, random = character(),
                     metadata = metadata, phases = inputs$phases))
   }
   data <- .opal_sanitize_tables(data)
+  .opal_validate_catch_observations(data)
   if (get_lambdas(data)$penalty < 1) {
     warning("A penalty lambda below 1 weakens crash and posfun penalties.", call. = FALSE)
   }
