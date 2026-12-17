@@ -117,16 +117,23 @@ fit$validation$fit
 #> [1] TRUE
 #> 
 #> $metrics$biology$checks
-#>  initial_equilibrium      harvest_penalty           population 
-#>                 TRUE                 TRUE                 TRUE 
-#>            mortality             maturity   spawning_potential 
-#>                 TRUE                 TRUE                 TRUE 
-#>               weight          selectivity            steepness 
-#>                 TRUE                 TRUE                 TRUE 
-#>          recruitment      spawning_output              harvest 
-#>                 TRUE                 TRUE                 TRUE 
-#>            depletion catch_reconstruction 
-#>                 TRUE                 TRUE 
+#>      initial_equilibrium          harvest_penalty               population 
+#>                     TRUE                     TRUE                     TRUE 
+#>                mortality                 maturity       spawning_potential 
+#>                     TRUE                     TRUE                     TRUE 
+#>                   weight              selectivity                steepness 
+#>                     TRUE                     TRUE                     TRUE 
+#>              recruitment          spawning_output                  harvest 
+#>                     TRUE                     TRUE                     TRUE 
+#>                depletion catch_observations_valid     catch_reconstruction 
+#>                     TRUE                     TRUE                     TRUE 
+#> 
+#> $metrics$biology$warnings
+#> character(0)
+#> 
+#> $metrics$biology$invalid_catch
+#> [1] fleet  year   season step   value  kind  
+#> <0 rows> (or 0-length row.names)
 #> 
 #> $metrics$biology$metrics
 #> $metrics$biology$metrics$initial_penalty
@@ -179,10 +186,10 @@ fit$validation$fit
 #> 
 #> 
 #> $checked_at
-#> [1] "2026-12-16 05:28:29 UTC"
+#> [1] "2026-12-17 18:24:16 UTC"
 #> 
 #> $payload_id
-#> [1] "4d573dea5da99ee6b6b202b5450c085d"
+#> [1] "dcb234263bbceb8c8542ea0ebfe93195"
 fit$fit$diagnostics$optimisation$newton[
   c("steps", "stopped", "max_gradient_before", "max_gradient_after")
 ]

@@ -19,7 +19,7 @@ summary(assessment) and assessment$validation$fit before using results."><meta p
 
     <a class="navbar-brand me-2" href="../index.html">opal</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">0.2.1</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">0.2.2</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -371,16 +371,23 @@ identity; objects fitted with older versions of opal lack them.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] TRUE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $metrics$biology$checks</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  initial_equilibrium      harvest_penalty           population </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>                 TRUE                 TRUE                 TRUE </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>            mortality             maturity   spawning_potential </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>                 TRUE                 TRUE                 TRUE </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>               weight          selectivity            steepness </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>                 TRUE                 TRUE                 TRUE </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>          recruitment      spawning_output              harvest </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>                 TRUE                 TRUE                 TRUE </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>            depletion catch_reconstruction </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>                 TRUE                 TRUE </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>      initial_equilibrium          harvest_penalty               population </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>                     TRUE                     TRUE                     TRUE </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>                mortality                 maturity       spawning_potential </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>                     TRUE                     TRUE                     TRUE </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>                   weight              selectivity                steepness </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>                     TRUE                     TRUE                     TRUE </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>              recruitment          spawning_output                  harvest </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>                     TRUE                     TRUE                     TRUE </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>                depletion catch_observations_valid     catch_reconstruction </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>                     TRUE                     TRUE                     TRUE </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $metrics$biology$warnings</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> character(0)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $metrics$biology$invalid_catch</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] fleet  year   season step   value  kind  </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> &lt;0 rows&gt; (or 0-length row.names)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $metrics$biology$metrics</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $metrics$biology$metrics$initial_penalty</span>
@@ -398,7 +405,7 @@ identity; objects fitted with older versions of opal lack them.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $metrics$status</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "not converged"</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "check failed"</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $error</span>
@@ -433,10 +440,10 @@ identity; objects fitted with older versions of opal lack them.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $checked_at</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "2026-12-16 05:23:16 UTC"</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "2026-12-17 18:20:35 UTC"</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $payload_id</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "3a9f15cf555b9715896d3ae4412ef241"</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "e474db3539a9cca76a772db5dee9c943"</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 </code></pre></div>

@@ -359,16 +359,23 @@ assessment$validation$fit
 #> [1] TRUE
 #> 
 #> $metrics$biology$checks
-#>  initial_equilibrium      harvest_penalty           population 
-#>                 TRUE                 TRUE                 TRUE 
-#>            mortality             maturity   spawning_potential 
-#>                 TRUE                 TRUE                 TRUE 
-#>               weight          selectivity            steepness 
-#>                 TRUE                 TRUE                 TRUE 
-#>          recruitment      spawning_output              harvest 
-#>                 TRUE                 TRUE                 TRUE 
-#>            depletion catch_reconstruction 
-#>                 TRUE                 TRUE 
+#>      initial_equilibrium          harvest_penalty               population 
+#>                     TRUE                     TRUE                     TRUE 
+#>                mortality                 maturity       spawning_potential 
+#>                     TRUE                     TRUE                     TRUE 
+#>                   weight              selectivity                steepness 
+#>                     TRUE                     TRUE                     TRUE 
+#>              recruitment          spawning_output                  harvest 
+#>                     TRUE                     TRUE                     TRUE 
+#>                depletion catch_observations_valid     catch_reconstruction 
+#>                     TRUE                     TRUE                     TRUE 
+#> 
+#> $metrics$biology$warnings
+#> character(0)
+#> 
+#> $metrics$biology$invalid_catch
+#> [1] fleet  year   season step   value  kind  
+#> <0 rows> (or 0-length row.names)
 #> 
 #> $metrics$biology$metrics
 #> $metrics$biology$metrics$initial_penalty
@@ -386,7 +393,7 @@ assessment$validation$fit
 #> 
 #> 
 #> $metrics$status
-#> [1] "not converged"
+#> [1] "check failed"
 #> 
 #> 
 #> $error
@@ -421,10 +428,10 @@ assessment$validation$fit
 #> 
 #> 
 #> $checked_at
-#> [1] "2026-12-16 05:23:16 UTC"
+#> [1] "2026-12-17 18:20:35 UTC"
 #> 
 #> $payload_id
-#> [1] "3a9f15cf555b9715896d3ae4412ef241"
+#> [1] "e474db3539a9cca76a772db5dee9c943"
 #> 
 # }
 ```

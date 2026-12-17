@@ -17,7 +17,7 @@ longer bundled with the package."><meta property="og:image" content="https://n-d
 
     <a class="navbar-brand me-2" href="../index.html">opal</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">0.2.1</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">0.2.2</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -88,6 +88,19 @@ accepted.</p></dd>
     <p>A data list ready for <code><a href="opal_model.html">opal_model</a></code>, or a list with
 elements <code>data</code> and <code>parameters</code> when
 <code>include_parameters = TRUE</code>.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p><code>"opal_baseline"</code> is the WCPFC SC22 retained bigeye model. Its parameters
+are the stored estimates, and its refit needs the SC22 bounds, which are not
+returned here (see <code><a href="opal_baseline_bounds.html">opal_baseline_bounds</a></code>). Building it
+with <code>opal_obj(data, model = "baseline")</code>, a map or bounds that are not
+supplied are <code>opal_baseline_map</code> and <code>opal_baseline_bounds</code>, also
+after <code><a href="opal_update.html">opal_update()</a></code> changes the parameters. For an object built from the
+lists, set the bounds with <code>opal_update(x, bounds = opal_baseline_bounds)</code>;
+with random effects, drop the random blocks' entries from the bounds first
+(for example <code>!names(opal_baseline_bounds$lower) %in% random</code>), or let
+<code>model = "baseline"</code> set them.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
