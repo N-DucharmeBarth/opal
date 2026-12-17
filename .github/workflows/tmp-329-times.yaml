@@ -4,7 +4,7 @@ on:
   push:
     branches: ['tmp-329-*']
 
-name: R-CMD-check
+name: tmp-329-times
 
 permissions: read-all
 
