@@ -1,0 +1,37 @@
+name: tmp-319-memfix
+on:
+  push:
+    branches: [tmp-319-run3]
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  OPAL_BENCHMARK: "true"
+  OPAL_BENCHMARK_ROOT: ${{ github.workspace }}
+  OPAL_BENCHMARK_OUT: ${{ github.workspace }}/benchmark-out
+  OPAL_BENCHMARK_UPDATE: "false"
+  OPAL_BENCHMARK_FULL_FITS: "false"
+  OPAL_BENCHMARK_TOL: "0.10"
+  OPAL_BENCHMARK_LAYER: memory
+  OPAL_BENCHMARK_LIBRARY: ${{ github.workspace }}/../opal-head-lib
+jobs:
+  memory:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-opal-env
+      - name: Install HEAD package
+        run: |
+          mkdir -p "$OPAL_BENCHMARK_LIBRARY" "$OPAL_BENCHMARK_OUT"
+          R CMD INSTALL --library="$OPAL_BENCHMARK_LIBRARY" .
+      - name: Measure memory (as benchmark.yaml's memory job)
+        shell: Rscript {0}
+        run: testthat::test_local(filter = "benchmark-models", stop_on_failure = TRUE)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tmp-319-memfix
+          path: benchmark-out/
