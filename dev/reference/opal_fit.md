@@ -311,7 +311,6 @@ assessment <- opal_obj(inputs$data, inputs$parameters, inputs$map)
 # \donttest{
 assessment <- opal_fit(assessment)
 #> Warning: NA/NaN function evaluation
-#> All parameters are estimable
 #> Warning: The fit check failed; results are retained.
 summary(assessment)
 #> <opal_obj> fitted
@@ -327,10 +326,10 @@ assessment$validation$fit
 #> [1] 0
 #> 
 #> $metrics$max_gradient
-#> [1] 0.005092769
+#> [1] 0.01052564
 #> 
 #> $metrics$max_gradient_kkt
-#> [1] 0.005092769
+#> [1] 0.01052564
 #> 
 #> $metrics$kkt_masked
 #> character(0)
@@ -388,7 +387,7 @@ assessment$validation$fit
 #> [1] 0.09746117
 #> 
 #> $metrics$biology$metrics$max_relative_catch_error
-#> [1] 6.704807e-10
+#> [1] 6.704806e-10
 #> 
 #> 
 #> 
@@ -404,7 +403,7 @@ assessment$validation$fit
 #> [1] "d6522bc5e1f25dd96827f4b97f46aabe"
 #> 
 #> $identity$fit
-#> [1] "0e05981934eb0d6a6ecd2fc37bcc36f2"
+#> [1] "6cb12891975707ff6d36ef14fcff67ac"
 #> 
 #> 
 #> $version
@@ -428,10 +427,10 @@ assessment$validation$fit
 #> 
 #> 
 #> $checked_at
-#> [1] "2026-12-17 18:20:35 UTC"
+#> [1] "2026-12-17 22:20:16 UTC"
 #> 
 #> $payload_id
-#> [1] "e474db3539a9cca76a772db5dee9c943"
+#> [1] "bd89db7a96697dafaa7e6fbb35d47ae6"
 #> 
 # }
 ```
