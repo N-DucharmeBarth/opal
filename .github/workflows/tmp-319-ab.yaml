@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 80a27ec
+          ref: 80a27ec024d7ffa3dd74e2719b41f300d3cb0172
           path: base
           persist-credentials: false
       - uses: ./.github/actions/setup-opal-env
