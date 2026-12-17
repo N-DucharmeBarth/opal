@@ -577,6 +577,15 @@ benchmark_child <- function(case = NULL, library = NULL, iterations = 20L, idle 
     hwm <- benchmark_hwm()
     return(list(hwm = hwm, metadata = benchmark_metadata(), load_mode = mode))
   }
+  # VALIDATION ONLY (#319): a 2 s slowdown of opal_setup() in the HEAD library only.
+  head_library <- Sys.getenv("OPAL_BENCHMARK_HEAD_LIBRARY")
+  if (!is.null(library) && nzchar(head_library) &&
+      identical(normalizePath(library, mustWork = FALSE),
+                normalizePath(head_library, mustWork = FALSE))) {
+    suppressMessages(trace("opal_setup", where = asNamespace("opal"), print = FALSE,
+                           tracer = quote(Sys.sleep(2))))
+    message("Injected HEAD slowdown: opal_setup() + 2 s")
+  }
   run <- benchmark_operation(case)
   result <- NULL
   measured_run <- function() {
