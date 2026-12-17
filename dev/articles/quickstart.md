@@ -85,10 +85,10 @@ fit$validation$fit
 #> [1] 0
 #> 
 #> $metrics$max_gradient
-#> [1] 7.327638e-12
+#> [1] 2.612799e-12
 #> 
 #> $metrics$max_gradient_kkt
-#> [1] 7.327638e-12
+#> [1] 2.612799e-12
 #> 
 #> $metrics$kkt_masked
 #> character(0)
@@ -146,7 +146,7 @@ fit$validation$fit
 #> [1] 0.09746108
 #> 
 #> $metrics$biology$metrics$max_relative_catch_error
-#> [1] 6.704799e-10
+#> [1] 6.704801e-10
 #> 
 #> 
 #> 
@@ -162,7 +162,7 @@ fit$validation$fit
 #> [1] "d6522bc5e1f25dd96827f4b97f46aabe"
 #> 
 #> $identity$fit
-#> [1] "b77459af55613d533bb83e3e6b1a97d6"
+#> [1] "b27cb86adf1d7ced43584eb963989392"
 #> 
 #> 
 #> $version
@@ -186,10 +186,10 @@ fit$validation$fit
 #> 
 #> 
 #> $checked_at
-#> [1] "2026-12-17 22:37:12 UTC"
+#> [1] "2026-12-17 23:25:29 UTC"
 #> 
 #> $payload_id
-#> [1] "3e9ec9723553f610ecc0b264ebe185f3"
+#> [1] "c31dfc54e2abd1be737dbf1378493fa6"
 fit$fit$diagnostics$optimisation$newton[
   c("steps", "stopped", "max_gradient_before", "max_gradient_after")
 ]
@@ -200,10 +200,10 @@ fit$fit$diagnostics$optimisation$newton[
 #> [1] "target"
 #> 
 #> $max_gradient_before
-#> [1] 0.005092769
+#> [1] 0.001700365
 #> 
 #> $max_gradient_after
-#> [1] 7.327638e-12
+#> [1] 2.612799e-12
 ```
 
 Inspect the recorded metrics. The Newton steps should leave a maximum
@@ -352,6 +352,20 @@ selectivity, and saved projection provenance. These calls are unchanged
 in 0.2.0; saved fits from 0.1.1 (contract v5) must be rebuilt first, as
 described in the [seasonal CPUE
 article](https://n-ducharmebarth-noaa.github.io/opal/dev/articles/seasonal-cpue-impact.md).
+
+## Configuring a new stock
+
+This guide builds the model with the legacy preset’s inputs
+([`opaka_quickstart_inputs()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opaka_quickstart_inputs.md)).
+A new stock is configured with the stage 1a interface
+([`opal_data()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_data.md),
+[`opal_config()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_config.md),
+the verbs and
+[`opal_setup()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_setup.md));
+the [Indian Ocean yellowfin
+article](https://n-ducharmebarth-noaa.github.io/opal/dev/articles/io-yft-new-interface.md)
+walks through it from the defaults and then reproduces a model that
+exists in the 0.2.0 form.
 
 ## Assessment diagnostics and sensitivities
 
