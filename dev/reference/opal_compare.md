@@ -97,6 +97,7 @@ Other assessment workflow:
 [`opal_catchability()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_catchability.md),
 [`opal_check()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_check.md),
 [`opal_derived()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_derived.md),
+[`opal_estimates()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_estimates.md),
 [`opal_example_inputs()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_example_inputs.md),
 [`opal_fit()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_fit.md),
 [`opal_from_fit()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_from_fit.md),
@@ -136,8 +137,8 @@ opal_compare(`one phase` = one, `two phases` = two, parameters = TRUE)
 #>              TRUE         TRUE        2        1            2         target
 #>              TRUE         TRUE        2        2            2         target
 #>  max_gradient_opt max_gradient_kkt n_kkt_masked elapsed_build elapsed_total
-#>       2.61280e-12      2.61280e-12            0         0.956         1.523
-#>       6.24192e-12      6.24192e-12            0         0.494         1.558
+#>       2.61280e-12      2.61280e-12            0         0.984         1.545
+#>       6.24192e-12      6.24192e-12            0         0.504         1.577
 #>  fn_evals gr_evals max_abs_par_diff largest_diff
 #>       239      145      0.00000e+00         <NA>
 #>       274      191      1.55431e-15   rdev_y[73]
@@ -147,8 +148,8 @@ opal_compare(`two phases` = two, what = "phases")
 #>  two phases     1                  log_B0, log_cpue_q, init_rdev_a     47
 #>  two phases     2 log_B0, log_cpue_q, par_sel, rdev_y, init_rdev_a    127
 #>  objective max_gradient max_gradient_kkt n_passes elapsed
-#>    2062.07   0.00147869       0.00147869        2   0.514
-#>    1832.41   0.00111106       0.00111106        2   0.138
+#>    2062.07   0.00147869       0.00147869        2   0.528
+#>    1832.41   0.00111106       0.00111106        2   0.136
 #> (list columns not shown: par, active)
 # }
 ```
