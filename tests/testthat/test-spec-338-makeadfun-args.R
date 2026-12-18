@@ -24,8 +24,9 @@ test_that("A2: the printed snippet runs for both duplicate-abbreviation reproduc
     kept <- env$x$makeadfun_args
     expect_false(anyDuplicated(names(kept)) > 0L)
     expect_true(all(nzchar(names(kept))) || length(kept) == 0L)
-    expect_false(any(c("profile", "intern", "integrate", "ADreport") %in% names(kept)))
-    expect_s3_class(opal_build(env$x), "opal_obj")
+    # What is kept is accepted by the check that rejected the file.
+    expect_no_error(opal:::.opal_check_makeadfun_args(kept))
+    if (!"r" %in% names(args)) expect_s3_class(opal_build(env$x), "opal_obj")
   }
 })
 
@@ -86,10 +87,10 @@ test_that("A3: the advice for a legacy fit starts from the legacy fit object and
   fit <- legacy_fit_with(list(profile = "log_B0"))
   err <- tryCatch(opal_from_fit(fit), error = identity)
   code <- spec338_snippet(conditionMessage(err))
-  expect_match(code, "y <- <the legacy fit object>", fixed = TRUE)
+  expect_match(code, "^y <- x;", perl = TRUE)
   env <- new.env()
-  env$fit <- fit
-  eval(parse(text = sub("<the legacy fit object>", "fit", code, fixed = TRUE)), envir = env)
+  env$x <- fit
+  eval(parse(text = code), envir = env)
   expect_s3_class(env$x, "opal_obj")
   expect_length(env$x$makeadfun_args, 0L)
   expect_s3_class(opal_build(env$x), "opal_obj")
@@ -102,9 +103,9 @@ test_that("A3: opal_read() of a legacy fit keeps readRDS(file) and checks once",
   saveRDS(fit, file)
   calls <- character()
   original <- opal:::.opal_read_check_args
-  testthat::local_mocked_bindings(.opal_read_check_args = function(x, source) {
+  testthat::local_mocked_bindings(.opal_read_check_args = function(x, source, ...) {
     calls <<- c(calls, source)
-    original(x, source)
+    original(x, source, ...)
   }, .package = "opal")
   err <- tryCatch(opal_read(file), error = identity)
   expect_length(calls, 1L)

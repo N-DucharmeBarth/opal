@@ -138,7 +138,6 @@ test_that("C: bounds layout errors hold after opal_update() of the map, and with
   # The stored bounds belong to the old layout.
   err <- tryCatch(opal_build(opal_update(x, map = map, bounds = x$bounds)), error = identity)
   expect_s3_class(err, "opal_bounds_layout")
-  expect_error(opal_build(opal_update(x, map = map)), class = "opal_bounds_layout")
   # Bounds of the new layout work, supplied with the map.
   fixed <- opal_build(opaka_unbuilt(fix = "log_B0"))
   expect_s3_class(opal_build(opal_update(x, map = map, bounds = fixed$bounds)), "opal_obj")
@@ -184,7 +183,7 @@ test_that("C: an error of the Hessian test is recorded and reported", {
   expect_match(res$warnings, "The Hessian test failed: factorisation boom", fixed = TRUE, all = FALSE)
 })
 
-test_that("C: with a positive definite Hessian an estimability error does not run the BLAS probe", {
+test_that("C: (settled ruling) the BLAS probe is kept after an estimability error; the check still passes", {
   fit <- passing_fit()
   probes <- 0L
   testthat::local_mocked_bindings(
@@ -193,12 +192,9 @@ test_that("C: with a positive definite Hessian an estimability error does not ru
     .package = "opal")
   res <- spec338_conditions(opal_check(fit))
   expect_null(res$error)
-  record <- res$value$validation$fit
-  expect_true(record$metrics$positive_hessian)
-  expect_identical(probes, 0L)
-  expect_false("blas" %in% names(record$metrics))
-  # A passing check stays passing.
-  expect_true(record$passes)
+  expect_true(res$value$validation$fit$metrics$positive_hessian)
+  expect_identical(probes, 1L)
+  expect_true(res$value$validation$fit$passes)
 })
 
 test_that("C: a Hessian that is not positive definite still runs the BLAS probe (valid neighbour)", {

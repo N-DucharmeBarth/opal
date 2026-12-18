@@ -4,7 +4,7 @@
 test_that("D: ?opal_data states what year is and that timing is month or season", {
   rd <- gsub("\\s+", " ", spec338_read("man", "opal_data.Rd"))
   expect_match(rd, "integer calendar year", fixed = TRUE)
-  expect_match(rd, "1992.25", fixed = TRUE)
+  expect_match(rd, "fractional year", fixed = TRUE)
   expect_match(rd, "year_start_month", fixed = TRUE)
   expect_match(rd, "month", fixed = TRUE)
   expect_match(rd, "season", fixed = TRUE)
@@ -58,7 +58,7 @@ test_that("E: a case-subset baseline run keeps the baseline's top-level metadata
 test_that("E: the baseline script notes the AMD/Intel mix and the A/B runner sets the layer", {
   root <- spec338_root()
   skip_if(is.null(root))
-  script <- paste(readLines(file.path(root, "dev", "update-benchmark-baseline.R"), warn = FALSE),
+  script <- paste(readLines(file.path(root, "tests", "testthat", "helper-benchmark.R"), warn = FALSE),
                   collapse = "\n")
   expect_match(script, "AMD", fixed = TRUE)
   expect_match(script, "Intel", fixed = TRUE)

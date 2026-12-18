@@ -91,7 +91,7 @@ test_that("A1: the error carries the per-value wording for each value", {
 })
 
 test_that("A1: the warning is emitted by opal_check whatever it decides, and still fails the check", {
-  fit <- opal_fit(spec338_stored(small_opal_object(), -Inf), check = FALSE)
+  fit <- spec338_stored(suppressWarnings(suppressMessages(opal_fit(small_opal_object(), check = FALSE))), -Inf)
   res <- spec338_conditions(opal_check(fit))
   expect_match(res$warnings, "-Inf is treated as no catch for the whole fleet, which changes the model",
                fixed = TRUE, all = FALSE)

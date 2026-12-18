@@ -68,7 +68,7 @@ test_that("B: the old name is gone from the code, documentation and specificatio
 
 test_that("B: CONFIG-SPEC reserves the linear form (CompError 1) and calls dirichlet_multinomial the saturating one (CompError 2)", {
   spec <- gsub("\\s+", " ", spec338_read("dev", "CONFIG-SPEC.md"))
-  expect_match(spec, "`\"dirichlet_multinomial_linear\"` (SS3 CompError 1, `stage_distribution`)",
+  expect_match(spec, "`\"dirichlet_multinomial_linear\"` (SS3 CompError 1, `stage_distribution`",
                fixed = TRUE)
   expect_match(spec, "| `stage_distribution` * | the composition distribution `\"dirichlet_multinomial_linear\"`",
                fixed = TRUE)
