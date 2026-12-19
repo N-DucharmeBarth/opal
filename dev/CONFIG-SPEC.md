@@ -873,7 +873,7 @@ is indexed by the step whose end spawns it (`deviations = "per_step"`, as
 `rdev_y[step]` in 0.2.0: the recruits enter the population at the start of
 the next step); whether it should be the settlement step is a stage 1b
 question (#347). `parameter_values()` and `priors()` select such
-rows by calendar year with `years =` (every step of the year) and
+rows by model year with `years =` (every step of the year) and
 `step_in_year =` (the step within the year, `1 .. 1/dt`; the `calendar`
 columns of those names); both are errors with `index`, outside the model's
 years or steps, or for a parameter that is not step-indexed
@@ -1690,7 +1690,7 @@ the minimum metadata #342 keeps under `configuration$setup`. In full:
   estimates in engine units with the slot names where known.
   `opal_compare()` keeps its differences on the engine scale and only
   relabels. `opal_par_index()` and the multistart report are unchanged.
-* The width guard (above) runs on `opal_estimates()`'s estimated rows.
+* The width message is `opal_setup()`'s only (#347); `opal_estimates()` and the plots do not repeat it.
 
 #### Deviations and fixed slots
 
