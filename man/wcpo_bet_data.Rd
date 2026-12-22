@@ -123,7 +123,12 @@ into bin \code{lf_maxbin[f]}. Default is n_len (no aggregation).}
 \note{
 These are the raw MFCL inputs. \code{catch_obs_ysf} holds MFCL's missing-catch
 code \code{-1} for fleet 12 in step 265 (2018 Q1); the engine fishes it as zero.
-\link{opal_baseline_data} has it set to 0.
+\link{opal_baseline_data} has it set to 0. The list has no compositions: add them
+from \link{wcpo_bet_lf} and \link{wcpo_bet_wf} with \code{\link[=prep_lf_data]{prep_lf_data()}} and
+\code{\link[=prep_wf_data]{prep_wf_data()}}, after setting the weight bins (\code{wt_bin_start = 1},
+\code{wt_bin_width = 1}, \code{n_wt = 200}). With \link{wcpo_bet_parameters} the objective is not finite at
+the bundled \code{log_B0}; \code{\link[=get_data]{get_data()}} shows how to build the model. For a fitted
+example use \link{opal_baseline_data}.
 }
 \examples{
 \dontrun{

@@ -108,7 +108,12 @@
 #'
 #' @note These are the raw MFCL inputs. `catch_obs_ysf` holds MFCL's missing-catch
 #' code `-1` for fleet 12 in step 265 (2018 Q1); the engine fishes it as zero.
-#' [opal_baseline_data] has it set to 0.
+#' [opal_baseline_data] has it set to 0. The list has no compositions: add them
+#' from [wcpo_bet_lf] and [wcpo_bet_wf] with [prep_lf_data()] and
+#' [prep_wf_data()], after setting the weight bins (`wt_bin_start = 1`,
+#' `wt_bin_width = 1`, `n_wt = 200`). With [wcpo_bet_parameters] the objective is not finite at
+#' the bundled `log_B0`; [get_data()] shows how to build the model. For a fitted
+#' example use [opal_baseline_data].
 #'
 #' @source Prepared from MFCL (Multifan-CL) model outputs and frequency files,
 #'   with biological parameters and priors derived from assessment modeling.
@@ -174,7 +179,13 @@
 #' @format A list with 14 named elements containing estimated parameters from
 #' model optimization.
 #'
-#' @seealso [wcpo_bet_data] for the corresponding data object used in model fitting.
+#' @note Use these as starting values for the raw inputs in [wcpo_bet_data], not
+#' as a fitted model ([opal_baseline_parameters] holds one's estimates).
+#' The objective is not finite at `log_B0 = 12`, because the catches exceed the
+#' biomass: set a larger start, for example `log_B0 = 15`, before building or
+#' fitting. See [get_data()].
+#'
+#' @seealso [wcpo_bet_data] for the corresponding data object.
 #'
 #' @examples
 #' \dontrun{
