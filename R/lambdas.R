@@ -129,8 +129,39 @@ get_lambdas <- function(data) {
   priors
 }
 
-# Data passed to MakeADFun by the staged workflow, with prior_mapped_only
-# applied. The model function cannot see the map, so this is resolved here.
+# TRUE when the model estimates at least one initial deviation.
+.opal_init_rdev_estimated <- function(map, parameters) {
+  !is.null(parameters$init_rdev_a) &&
+    (is.null(map$init_rdev_a) || !all(is.na(map$init_rdev_a)))
+}
+
+# An absent init_bias_adj_a defaults to 1 in the model, which is right for
+# estimated deviations. Deviations that the map fixes have no variance to
+# correct for, so a model that estimates none gets 0 and starts from the
+# equilibrium (#358).
+.opal_resolve_init_bias_adj <- function(data, map, parameters) {
+  if (is.null(data$init_bias_adj_a) && !is.null(parameters$init_rdev_a)) {
+    data$init_bias_adj_a <- rep(as.numeric(.opal_init_rdev_estimated(map, parameters)),
+                                length(parameters$init_rdev_a))
+  }
+  data
+}
+
+# opal_check()'s note on an absent init_bias_adj_a.
+.opal_inform_init_bias_adj <- function(x) {
+  if (is.null(x$data$init_bias_adj_a) && .opal_init_rdev_estimated(x$map, x$parameters)) {
+    .opal_inform("init_bias_adj_default", paste(
+      "Initial deviations (init_rdev_a) are estimated but the data have no",
+      "init_bias_adj_a, so the default of 1 applies, as for bias_adj_y (it was",
+      "0 before opal 0.2.4). Supply init_bias_adj_a, one value per age class,",
+      "to choose it; rep(0, n_age) keeps the earlier model."))
+  }
+  invisible(x)
+}
+
+# Data passed to MakeADFun by the staged workflow, with prior_mapped_only and
+# the init_bias_adj_a default applied. The model function cannot see the map,
+# so these are resolved here.
 # Priors already resolved (opal_profile() resolves them against the fitted
 # model's map) are kept, so a later map cannot drop further contributions.
 .opal_runtime_data <- function(data, map, parameters) {
@@ -138,7 +169,7 @@ get_lambdas <- function(data) {
       !isTRUE(attr(data$priors, "opal_mapped_only_resolved"))) {
     data$priors <- .opal_resolve_prior_lambdas(data$priors, map, parameters)
   }
-  data
+  .opal_resolve_init_bias_adj(data, map, parameters)
 }
 
 # TRUE when prior_mapped_only would remove a prior contribution, that is when

@@ -61,8 +61,10 @@ opal_profile <- function(x, parameter, values, element = 1L, fit_args = list(), 
   if (any(values < x$bounds$lower[removed] | values > x$bounds$upper[removed])) stop("Profile values lie outside the configured bounds.")
   # Resolve mapped-only priors against the original map, not the conditional
   # map, so the profiled element keeps its prior and objectives are comparable.
+  # Likewise the default initial bias adjustment of profiled deviations (#358).
   update <- list(phases = NULL)
-  if (isTRUE(get_lambdas(x$data)$prior_mapped_only) && length(x$data$priors)) {
+  if (parameter == "init_rdev_a" ||
+      isTRUE(get_lambdas(x$data)$prior_mapped_only) && length(x$data$priors)) {
     update$data <- .opal_runtime_data(x$data, x$map, x$fit$parameters)
   }
   fits <- vector("list", length(values)); table <- components <- vector("list", length(values))

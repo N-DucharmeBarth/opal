@@ -41,8 +41,11 @@ mortality into seasonal harvest fractions.}
 \item{sigma_r}{recruitment standard deviation used in lognormal correction.}
 
 \item{init_bias_adj_a}{an optional \code{vector} of bias adjustment scalars
-for initial age deviations. Defaults to zero so fixed zero initial
-deviations do not alter the equilibrium initial age structure.}
+for initial age deviations. Defaults to one, as for recruitment, so the
+equilibrium is the mean of the initial numbers. Supply zeros when the
+deviations are fixed at zero and the numbers should be the equilibrium.
+\code{\link[=opal_build]{opal_build()}} and the functions that use it do so when the vector is
+absent and the map fixes every initial deviation.}
 }
 \value{
 A list containing:

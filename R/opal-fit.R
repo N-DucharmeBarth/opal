@@ -1013,7 +1013,7 @@ rebuild_opal_object <- function(x, strict = TRUE, check_objective = TRUE,
 
   makeadfun_args <- c(
     list(
-      func = cmb(opal_model, x$data),
+      func = cmb(opal_model, .opal_resolve_init_bias_adj(x$data, x$map, x$parameters)),
       parameters = x$parameters,
       map = x$map,
       random = x$random

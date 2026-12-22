@@ -46,8 +46,11 @@ get_unfished_init <- function(B0, h, M_a, spawning_potential_a) {
 #' @param init_rdev_a an optional \code{vector} of initial age deviations.
 #' @param sigma_r recruitment standard deviation used in lognormal correction.
 #' @param init_bias_adj_a an optional \code{vector} of bias adjustment scalars
-#'   for initial age deviations. Defaults to zero so fixed zero initial
-#'   deviations do not alter the equilibrium initial age structure.
+#'   for initial age deviations. Defaults to one, as for recruitment, so the
+#'   equilibrium is the mean of the initial numbers. Supply zeros when the
+#'   deviations are fixed at zero and the numbers should be the equilibrium.
+#'   [opal_build()] and the functions that use it do so when the vector is
+#'   absent and the map fixes every initial deviation.
 #' @details Seasonal survival and equilibrium recruitment relative to \eqn{R_0}
 #'   are continued smoothly below \code{0.001} to keep trial initial states
 #'   positive. The continuation is \code{eps / (2 - x / eps)} and adds
@@ -142,7 +145,7 @@ get_initial_numbers <- function(B0, h, M_a, spawning_potential_a,
   Ninit0 <- R0 * rel_N0
 
   if (!is.null(init_rdev_a)) {
-    if (is.null(init_bias_adj_a)) init_bias_adj_a <- rep(0.0, n_age)
+    if (is.null(init_bias_adj_a)) init_bias_adj_a <- rep(1.0, n_age)
     for (a in seq_len(n_age)) {
       Ninit[a] <- Ninit[a] * exp(init_rdev_a[a] - init_bias_adj_a[a] * 0.5 * sigma_r^2)
       Ninit0[a] <- Ninit0[a] * exp(init_rdev_a[a] - init_bias_adj_a[a] * 0.5 * sigma_r^2)
