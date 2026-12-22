@@ -2505,6 +2505,7 @@ issues `config_catch_method_stage` (section 9.2).
 | `setup_defaults` * | M | estimated parameter rows with origin `"default"` or `"data"` (#246's rules) | "Estimated parameters starting from opal's defaults (origin \"default\" or \"data\"): {quantity n, ...}. Change them with parameter_values() and priors(), or by editing cfg$parameters." |
 | `setup_composition_n` * | M | multinomial composition rows whose samples have a median input size above 1000 | "Compositions fitted with the multinomial have large input sample sizes: {'fleet' type (median n), ...}. The multinomial counts every fish as independent, so these data can dominate the fit; consider weights(distribution = \"dirichlet_multinomial\") (the data then weigh themselves) or n_cap / var_adjust, and check the weights after a fit with opal_data_weights()." |
 | `setup_dispersion_unused` ** | M | an estimated `length_comp_theta` or `weight_comp_theta` row of a fleet whose likelihood rows of that component are all `use = FALSE` (#336) | "Dispersion {parameter {list} is\|parameters {list} are} not estimated: the compositions of {the fleet\|the fleets} are left out (use = FALSE), so the likelihood does not depend on {it\|them}. {It is\|They are} held at {its\|their} start value{s} (the prior{s} still add{s} a constant to the objective, which does not move the estimates; not with `prior_mapped_only`); set use = TRUE to estimate {it\|them} again." |
+| `setup_bias_adjustment` | M | recruitment or initial deviations estimated as penalised fixed effects (not random) with a bias adjustment of 1 (#359); once per setup | "The {recruitment|initial|recruitment and initial} deviations are penalised fixed effects with a bias adjustment of 1: such a fit overstates unfished biomass (B0). After opal_fit(), opal_bias_adjust() refits with the Methot-Taylor adjustment." |
 
 Ids marked * were added by #243, ** by #336. Also by #243: `setup_parameter_value`
 covers per-step, per-age, per-bin and per-slot row counts against the
@@ -2598,6 +2599,18 @@ timing that this engine does not run (section 8.4: otherwise equivalent).
 | `fn_integer_code_deprecated` | W | integer code passed to an exported function (#245) | "{fn}(): integer {arg} codes are deprecated; use \"{name}\"." |
 | `fn_option` | E | unknown option value passed to an exported function (#245) | "{fn}(): `{arg}` must be {names}; got {value}." |
 | `fn_option_length` | E | number of forms differs from the number of rows or fisheries (#245) | "{fn}(): `{arg}` must have one form per row of `{rows}` ({n}), not {m}." |
+
+### 9.7 Fitting and sampling: bias adjustment (#359)
+
+| Id | Kind | Condition | Text |
+|---|---|---|---|
+| `bias_adjust_below_one` | W | a recruitment or initial deviation that is integrated out (`opal_fit()`, `opal_multistart()`) or sampled (`opal_mcmc()`) has a bias adjustment below 1; an absent `init_bias_adj_a` counts as 0; deviations fixed by the map do not count; once per call | "Bias adjustment below 1 for {integrated|sampled} deviations: {n of N} {recruitment|initial} deviations (`data${vector}`, mean {b}). Integrated or sampled deviations need 1. ..." |
+| `bias_adjust_tolerance` | M | `opal_bias_adjust()` with `max_refits` above 1 stopped before `max_change` was within `tolerance` | "{fn}(): the bias adjustment has not settled within `tolerance` = {tol} after {n} refits (max_change {change})." |
+| `bias_adjust_argument` | E | `methot_taylor_ramp()` or `opal_bias_adjust()` without a fitted `opal_obj`, an invalid `max_refits` or `tolerance`, or `start` for the refit | "{fn}(): `fit` must be a fitted opal_obj (see opal_fit())." |
+| `bias_adjust_random` | E | the fit has estimated random effects | "{fn}(): the fit has random effects ({names}). ..." |
+| `bias_adjust_no_deviations` | E | the fit estimates no recruitment or initial deviation | "{fn}(): the fit estimates no recruitment or initial deviation, so there is nothing to adjust." |
+| `bias_adjust_not_converged` | E | the largest gradient of the parameters not held at a bound is above `opal_check()`'s tolerance | "{fn}(): the fit has not converged (...), so its standard errors are not valid. ..." |
+| `bias_adjust_hessian` | E | the Hessian at the fitted point, without the parameters strictly active at a bound, is not positive definite | "{fn}(): the Hessian at the fitted point is not positive definite, so the deviations have no standard errors. Check the fit (opal_check())." |
 
 ## 10. Open questions
 

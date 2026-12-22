@@ -114,6 +114,7 @@ opal_setup <- function(cfg) {
   state$inputs <- inputs
   phase("diagnostics", list(function(cfg, issue) .opal_setup_check_terminal_mortality(cfg, inputs, issue),
                             function(cfg, issue) .opal_setup_message_grid_short(cfg, inputs),
+                            function(cfg, issue) .opal_setup_message_bias_adjustment(cfg, inputs),
                             .opal_setup_message_defaults))
 
   structure(list(config = cfg, inputs = inputs, messages = state$messages, engine = "0.2.0"),
