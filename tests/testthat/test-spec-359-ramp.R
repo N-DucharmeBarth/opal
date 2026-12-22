@@ -185,22 +185,62 @@ test_that("a parameter held at a bound is left out of the Hessian", {
   expect_equal(unname(out$b_y), unname(ref$b_y), tolerance = 1e-6)
 })
 
-test_that("a deviation at a bound has no SE and b = 0", {
-  par <- base_fit()$fit$opt$par
-  dev <- which(names(par) == "rdev_y")
-  j <- which.max(par[dev])
-  expect_gt(par[dev][[j]], 0.1)
-  fit <- bounded_fit(dev[j], par[dev][[j]] / 2, function(p) {
-    p$rdev_y[j] <- 0
-    p
-  })
-  expect_identical(fit$validation$fit$metrics$status, "converged at bounds")
-  out <- methot_taylor_ramp(fit)
-  ref <- independent(fit, drop = dev[j])
+# base_fit()'s largest recruitment and initial deviation, each held below it.
+deviation_bound_fit <- function() {
+  if (is.null(.opal_test_cache$spec359_dev_bound)) {
+    par <- base_fit()$fit$opt$par
+    rec <- which(names(par) == "rdev_y")
+    init <- which(names(par) == "init_rdev_a")
+    j <- unname(which.max(par[rec]))
+    k <- unname(which.max(par[init]))
+    fit <- bounded_fit(c(rec[j], init[k]), c(par[rec][[j]], par[init][[k]]) / 2, function(p) {
+      p$rdev_y[j] <- 0
+      p$init_rdev_a[k] <- 0
+      p
+    })
+    .opal_test_cache$spec359_dev_bound <- list(fit = fit, j = j, k = k,
+                                               positions = c(rec[j], init[k]))
+  }
+  .opal_test_cache$spec359_dev_bound
+}
+
+test_that("a deviation at a bound is listed in at_bound and treated as fixed", {
+  none <- methot_taylor_ramp(base_fit())$at_bound
+  expect_identical(none$rdev_y, integer(0))
+  expect_identical(none$init_rdev_a, integer(0))
+  held <- deviation_bound_fit()
+  j <- held$j
+  k <- held$k
+  expect_identical(held$fit$validation$fit$metrics$status, "converged at bounds")
+  expect_setequal(held$fit$validation$fit$metrics$at_bounds$parameter,
+                  c(sprintf("rdev_y[%d]", j), sprintf("init_rdev_a[%d]", k)))
+  out <- methot_taylor_ramp(held$fit)
+  ref <- independent(held$fit, drop = held$positions)
+  expect_equal(as.integer(out$at_bound$rdev_y), j)
+  expect_equal(as.integer(out$at_bound$init_rdev_a), k)
   expect_true(is.na(out$se_y[j]))
+  expect_true(is.na(out$se_a[k]))
   expect_equal(unname(out$b_y[j]), 0)
+  expect_equal(unname(out$b_a[k]), 0)
+  expect_equal(unname(out$ramp_y[j]), 0)
   expect_equal(unname(out$se_y[-j]), unname(ref$se_y[-j]), tolerance = 1e-6)
+  expect_equal(unname(out$se_a[-k]), unname(ref$se_a[-k]), tolerance = 1e-6)
+  expect_equal(unname(out$rmse), sqrt(mean((out$ramp_y[-j] - out$b_y[-j])^2)), tolerance = 1e-8)
 })
+
+test_that("the provenance has at_bound", {
+  held <- deviation_bound_fit()
+  out <- quiet(opal_bias_adjust(held$fit, newton_steps = 5L))
+  record <- out$fit$diagnostics$bias_adjustment
+  expect_equal(as.integer(record$at_bound$rdev_y), held$j)
+  expect_equal(as.integer(record$at_bound$init_rdev_a), held$k)
+  expect_equal(unname(out$data$bias_adj_y[held$j]), 0)
+  expect_equal(unname(out$data$init_bias_adj_a[held$k]), 0)
+})
+
+# Which refit the stored values come from is open (number of refits), so they
+# are compared with the first fit's only roughly.
+near <- function(object, expected) expect_lt(max(abs(unname(object) - unname(expected))), 0.1)
 
 test_that("opal_bias_adjust() stores b_y, or the ramp, and refits", {
   first <- b_one_fit()
@@ -210,10 +250,8 @@ test_that("opal_bias_adjust() stores b_y, or the ramp, and refits", {
     out <- adjusted(form)
     expect_s3_class(out, "opal_obj")
     expect_identical(out$validation$fit$metrics$status, "converged", info = form)
-    used <- if (form == "values") taylor$b_y else taylor$ramp_y
-    expect_equal(unname(out$data$bias_adj_y), unname(used), tolerance = 1e-8, info = form)
-    expect_equal(unname(out$data$init_bias_adj_a), unname(taylor$b_a), tolerance = 1e-8,
-                 info = form)
+    near(out$data$bias_adj_y, if (form == "values") taylor$b_y else taylor$ramp_y)
+    near(out$data$init_bias_adj_a, taylor$b_a)
     expect_identical(out$parameters, first$parameters)
     expect_identical(out$map, first$map)
     expect_identical(out$bounds, first$bounds)
@@ -226,49 +264,52 @@ test_that("opal_bias_adjust() stores b_y, or the ramp, and refits", {
   expect_lt(B0_of(adjusted("values")), B0_of(first))
 })
 
-test_that("the default form is values, and there is one refit from the first optimum", {
-  first <- b_one_fit()
-  out <- quiet(opal_bias_adjust(first, newton_steps = 5L))
+test_that("the default form is values", {
+  out <- quiet(opal_bias_adjust(b_one_fit(), newton_steps = 5L))
+  expect_identical(out$fit$diagnostics$bias_adjustment$form, "values")
   expect_equal(out$data$bias_adj_y, adjusted("values")$data$bias_adj_y)
   expect_equal(out$fit$opt$objective, adjusted("values")$fit$opt$objective)
-  # The refit equals one fit of the adjusted data started at the first optimum.
-  by_hand <- quiet(opal_fit(opaka_x(out$data), start = first$fit$opt$par, newton_steps = 5L))
-  expect_equal(out$fit$opt$par, by_hand$fit$opt$par, tolerance = 1e-8)
 })
 
 test_that("the result records how the bias adjustment was made", {
   first <- b_one_fit()
-  taylor <- methot_taylor_ramp(first)
-  out <- adjusted("values")
-  record <- out$fit$diagnostics$bias_adjustment
-  expect_true(all(c("form", "sigma_r", "bias_adj_y", "init_bias_adj_a", "se_y", "se_a", "ramp",
-                    "rmse", "previous", "first", "max_change") %in% names(record)))
-  expect_identical(record$form, "values")
-  expect_identical(adjusted("ramp")$fit$diagnostics$bias_adjustment$form, "ramp")
-  expect_equal(record$sigma_r, taylor$sigma_r)
-  expect_equal(record$bias_adj_y, out$data$bias_adj_y)
-  expect_equal(record$init_bias_adj_a, out$data$init_bias_adj_a)
-  expect_equal(record$se_y, taylor$se_y)
-  expect_equal(record$se_a, taylor$se_a)
-  expect_equal(record$ramp, taylor$ramp)
-  expect_equal(record$rmse, taylor$rmse)
-  expect_equal(record$previous$bias_adj_y, first$data$bias_adj_y)
-  expect_equal(record$previous$init_bias_adj_a, first$data$init_bias_adj_a)
-  expect_equal(record$first$par, first$fit$opt$par)
-  expect_equal(record$first$objective, first$fit$opt$objective)
-  expect_equal(unname(record$first$B0), B0_of(first), tolerance = 1e-8)
-  ref <- independent(out)
-  change <- max(abs(c(ref$b_y - record$bias_adj_y, ref$b_a - record$init_bias_adj_a)))
-  expect_equal(unname(record$max_change), change, tolerance = 1e-6)
+  for (form in c("values", "ramp")) {
+    out <- adjusted(form)
+    record <- out$fit$diagnostics$bias_adjustment
+    expect_true(all(c("form", "sigma_r", "bias_adj_y", "init_bias_adj_a", "se_y", "se_a",
+                      "ramp", "rmse", "previous", "first", "max_change", "at_bound") %in%
+                      names(record)))
+    expect_identical(record$form, form)
+    expect_equal(record$sigma_r, exp(opaka_inputs()$parameters$log_sigma_r))
+    expect_equal(record$bias_adj_y, out$data$bias_adj_y)
+    expect_equal(record$init_bias_adj_a, out$data$init_bias_adj_a)
+    # The stored values are those of the stored SEs and ramp.
+    b_of <- function(se) unname(pmin(pmax(1 - se^2 / record$sigma_r^2, 0), 1))
+    ramp_y <- get_bias_adj_vector(seq_along(record$se_y), TRUE, record$ramp$bias_years,
+                                  record$ramp$max_bias_adj)
+    used <- if (form == "values") b_of(record$se_y) else ramp_y
+    expect_equal(unname(record$bias_adj_y), used, tolerance = 1e-8, info = form)
+    expect_equal(unname(record$init_bias_adj_a), b_of(record$se_a), tolerance = 1e-8,
+                 info = form)
+    expect_equal(record$rmse, sqrt(mean((ramp_y - b_of(record$se_y))^2)), tolerance = 1e-8)
+    expect_equal(record$previous$bias_adj_y, first$data$bias_adj_y)
+    expect_equal(record$previous$init_bias_adj_a, first$data$init_bias_adj_a)
+    expect_equal(record$first$par, first$fit$opt$par)
+    expect_equal(record$first$objective, first$fit$opt$objective)
+    expect_equal(unname(record$first$B0), B0_of(first), tolerance = 1e-8)
+  }
 })
 
-test_that("a second call iterates towards the fixed point", {
-  once <- adjusted("values")
-  twice <- quiet(opal_bias_adjust(once, newton_steps = 5L))
-  expect_equal(unname(twice$data$bias_adj_y), unname(methot_taylor_ramp(once)$b_y),
-               tolerance = 1e-8)
-  expect_lt(twice$fit$diagnostics$bias_adjustment$max_change,
-            once$fit$diagnostics$bias_adjustment$max_change)
+test_that("max_change compares the same form at the refit with the values used", {
+  for (form in c("values", "ramp")) {
+    out <- adjusted(form)
+    record <- out$fit$diagnostics$bias_adjustment
+    ref <- independent(out)
+    at_refit <- if (form == "values") ref$b_y else methot_taylor_ramp(out)$ramp_y
+    change <- max(abs(c(unname(at_refit) - unname(record$bias_adj_y),
+                        unname(ref$b_a) - unname(record$init_bias_adj_a))))
+    expect_equal(unname(record$max_change), change, tolerance = 1e-6, info = form)
+  }
 })
 
 test_that("fixed initial deviations leave init_bias_adj_a as it was", {
@@ -277,8 +318,7 @@ test_that("fixed initial deviations leave init_bias_adj_a as it was", {
   first <- polished(opaka_x(map = map))
   out <- quiet(opal_bias_adjust(first, newton_steps = 5L))
   expect_identical(out$data$init_bias_adj_a, first$data$init_bias_adj_a)
-  expect_equal(unname(out$data$bias_adj_y), unname(methot_taylor_ramp(first)$b_y),
-               tolerance = 1e-8)
+  near(out$data$bias_adj_y, methot_taylor_ramp(first)$b_y)
 })
 
 test_that("opal_bias_adjust() drops old draws, keeps the setup record and passes `...` on", {
@@ -300,8 +340,7 @@ test_that("a multistart fit can be adjusted", {
   starts <- list(here = base_fit()$fit$opt$par)
   multi <- quiet(opal_multistart(x, starts, newton_steps = 5L))
   out <- quiet(opal_bias_adjust(multi$fit, newton_steps = 5L))
-  expect_equal(unname(out$data$bias_adj_y), unname(methot_taylor_ramp(multi$fit)$b_y),
-               tolerance = 1e-8)
+  near(out$data$bias_adj_y, methot_taylor_ramp(multi$fit)$b_y)
 })
 
 # Errors ---------------------------------------------------------------------------

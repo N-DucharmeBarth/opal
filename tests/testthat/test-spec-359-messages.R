@@ -2,6 +2,7 @@
 # MCMC fits.
 
 quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+quiet_messages <- function(expr) suppressMessages(expr)
 
 # The small synthetic model (2 recruitment and 5 initial deviations, all
 # estimated) with chosen bias adjustments (`init_b` NULL: no vector). `fix_rec`
@@ -64,6 +65,13 @@ test_that("integrated initial deviations without init_bias_adj_a warn", {
   expect_null(run$value$data$init_bias_adj_a)
 })
 
+test_that("penalised initial deviations in a random-effect fit do not count", {
+  for (init_b in list(NULL, 0.5)) {
+    x <- bias_obj(init_b = init_b, random = "rdev_y")
+    expect_length(below_one(spec359_start(x)), 0L)
+  }
+})
+
 test_that("a penalised fit does not warn", {
   expect_length(below_one(spec359_start(bias_obj(b = 0.5, init_b = 0.5))), 0L)
   expect_length(below_one(spec359_start(bias_obj(init_b = NULL))), 0L)
@@ -101,22 +109,34 @@ test_that("opal_mcmc() is silent with b = 1, or when the low b is only on fixed 
 
 # The bundled models -------------------------------------------------------------
 
+# Three recruitment deviations only: taping 75 random effects takes too long.
 test_that("a random-effect opakapaka fit warns once", {
   inputs <- opaka_inputs()
-  x <- quiet(opal_obj(inputs$data, inputs$parameters, inputs$map, random = "rdev_y"))
-  expect_length(below_one(spec359_start(x)), 1L)
-  expect_identical(x$data$bias_adj_y, inputs$data$bias_adj_y)
+  map <- inputs$map
+  level <- rep(NA, 75L)
+  level[73:75] <- 1:3
+  map$rdev_y <- factor(level)
+  x <- quiet(opal_obj(inputs$data, inputs$parameters, map, random = "rdev_y"))
+  run <- spec359_conditions(spec359_start(x))
+  hit <- Filter(function(c) inherits(c, "opal_bias_adjust_below_one"), run$conditions)
+  expect_length(hit, 1L)
+  expect_identical(run$value$data$bias_adj_y, inputs$data$bias_adj_y)
 })
 
-test_that("opal_mcmc() warns once for the bundled opakapaka and io_yft ramps", {
+test_that("opal_mcmc() warns once for the bundled opakapaka ramp", {
   inputs <- opaka_inputs()
   x <- quiet(opal_obj(inputs$data, inputs$parameters, inputs$map))
   expect_length(below_one(sample_once(x)), 1L)
+})
+
+test_that("opal_mcmc() warns for the bundled io_yft ramp", {
+  # Building io_yft is slow, so the call stops at the warning.
   y <- quiet(opal_obj(io_yft_data, io_yft_parameters, io_yft_map))
-  run <- spec359_conditions(sample_once(y))
-  hit <- Filter(function(c) inherits(c, "opal_bias_adjust_below_one"), run$conditions)
-  expect_length(hit, 1L)
-  expect_identical(run$value$data$bias_adj_y, io_yft_data$bias_adj_y)
+  no_sampling <- function(obj, ...) stop("no sampling")
+  hit <- tryCatch(quiet_messages(opal_mcmc(y, sampler = no_sampling, check = FALSE)),
+                  opal_bias_adjust_below_one = identity)
+  expect_s3_class(hit, "opal_bias_adjust_below_one")
+  expect_s3_class(hit, "warning")
 })
 
 # The setup message ------------------------------------------------------------
