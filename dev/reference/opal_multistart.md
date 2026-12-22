@@ -44,8 +44,8 @@ opal_multistart(
   is not called for fits that error. Its names must be unique and must
   not be a column name of `table` or `minima` (`start`, `objective`,
   `convergence`, `max_gradient`, `positive_hessian`, `check_passed`,
-  `elapsed`, `minimum`, `error`, `warning`, `n_starts`, `delta`); a
-  clash is an error.
+  `elapsed`, `minimum`, `error`, `warning`, `attach_retried`,
+  `n_starts`, `delta`); a clash is an error.
 
 - tolerance:
 
@@ -77,7 +77,7 @@ An `opal_multistart` list:
   (from
   [`opal_check()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_check.md);
   `NA` without a check), `elapsed` (seconds), `minimum`, `error`,
-  `warning` and the `summarise` columns.
+  `warning`, `attach_retried` and the `summarise` columns.
 
 - `minima`: one row per minimum: `minimum`, `objective`, `n_starts`,
   `start` (the representative), `delta` (objective above the lowest
@@ -172,10 +172,10 @@ result
 #>     start   1832.41           0  7.32764e-12             TRUE         TRUE
 #>  jitter_1   1832.41           0  5.12412e-12             TRUE         TRUE
 #>  jitter_2   1832.41           0  6.34846e-12             TRUE         TRUE
-#>  elapsed minimum  log_B0
-#>    1.151       1 8.41163
-#>    1.261       1 8.41163
-#>    1.192       1 8.41163
+#>  elapsed minimum attach_retried  log_B0
+#>    1.116       1          FALSE 8.41163
+#>    1.168       1          FALSE 8.41163
+#>    1.162       1          FALSE 8.41163
 #> 
 #> Selected fit: start jitter_2 (passes opal_check()) 
 summary(result$fit)

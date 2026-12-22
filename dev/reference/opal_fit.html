@@ -235,7 +235,18 @@ Without <code>start</code>, the first pass starts from the object's starting val
 (or, for a fitted object, its stored optimum), as before. With random
 effects, a fit of an already-fitted object starts each inner (Laplace)
 optimisation from the configured random effects, as a first fit does, not
-from those of the stored fit. With <code>phases</code>, the phases before the last
+from those of the stored fit. If the final attach from there errors (a
+non-finite objective, or one that differs from the optimised objective), it is
+retried once from the random effects found by the optimisation, with a
+message (class <code>opal_fit_attach_retry</code>); the retry is recorded in
+<code>assessment$fit$diagnostics$optimisation$attach</code> (<code>retried</code>, <code>error</code>; <code>NULL</code>
+when no retry happened, so test it with <code>isTRUE(...$attach$retried)</code>), and
+<code>last_par_best</code> of such a fit can differ from a first attach's in about the
+ninth digit. Refitting such a fit with <code>opal_fit()</code>, or starting
+<code><a href="opal_multistart.html">opal_multistart()</a></code> from its optimum, starts again from the configured random
+effects, the point at which its attach failed, so it can fail at once;
+start from its random effects instead, e.g.
+<code>opal_update(fit, parameters = fit$fit$parameters)</code> (or <code><a href="init_from.html">init_from()</a></code>). With <code>phases</code>, the phases before the last
 still hold the random effects at the stored fit's values (see below).</p>
 <p>The optimisation record <code>assessment$fit$diagnostics$optimisation</code> holds
 <code>n_passes</code>, the <code><a href="https://rdrr.io/r/stats/nlminb.html" class="external-link">nlminb()</a></code> result of each pass (<code>passes</code>), the supplied
@@ -244,7 +255,8 @@ the final point, the gradient named like <code>assessment$fit$opt$par</code>
 (<code>gradient</code>), its maximum absolute value (<code>max_gradient</code>), the maximum over
 parameters not held at a bound (<code>max_gradient_kkt</code>) and the names of the
 held parameters (<code>kkt_masked</code>), as in <code><a href="opal_check.html">opal_check()</a></code>'s metrics. Objects
-fitted with older versions of opal lack the last four.</p>
+fitted with older versions of opal lack the last four. <code>attach</code> (<code>retried</code>,
+<code>error</code>) is present only when the final attach was retried (see above).</p>
 <p>With <code>phases</code> set on the object (see <code><a href="opal_obj.html">opal_obj()</a></code>) and more than one
 phase, the phases are fitted in turn. Each phase before the last runs
 <code>n_passes</code> <code><a href="https://rdrr.io/r/stats/nlminb.html" class="external-link">nlminb()</a></code> passes, with the same <code>control</code>, on the elements free
@@ -444,10 +456,10 @@ identity; objects fitted with older versions of opal lack them.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $checked_at</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "2026-12-18 23:29:43 UTC"</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "2026-12-22 16:11:31 UTC"</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $payload_id</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "ed31380d9cf31ec47df76d7b615785e9"</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "4bbaa2b89f1bcbc99be06bbe34044323"</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 </code></pre></div>

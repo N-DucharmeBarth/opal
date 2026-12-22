@@ -72,7 +72,10 @@ number of masked parameters at the final point; `elapsed_build` and
 `elapsed_total`; and `fn_evals` and `gr_evals`, the
 [`nlminb()`](https://rdrr.io/r/stats/nlminb.html) objective and gradient
 evaluations summed over every pass of every phase (the Newton polish and
-checks not included). Values a fit does not have, e.g. without Newton
+checks not included); and `attach_retried`, whether
+[`opal_fit()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_fit.md)'s
+final attach was retried from the fitted random effects (`NA` without an
+optimisation record). Values a fit does not have, e.g. without Newton
 steps or attached with
 [`opal_attach_fit()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_attach_fit.md),
 are `NA`.
@@ -83,6 +86,12 @@ expanded name of the parameter that differs most, in the order of
 parameter; `NA` when nothing differs).
 [`opal_par_index()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_par_index.md)
 converts it to array notation (e.g. `par_sel[1, 2]`).
+`largest_diff_label` is always there with `parameters = TRUE`: when the
+reference fit was made from a configuration
+(`opal_obj(opal_setup(cfg))`) it names a selectivity element by its slot
+(`fishing_ll_1:peak`, from the reference's record, which is also used
+for the other fits), and it is `NA` otherwise. The differences stay on
+the engine scale.
 
 `"phases"` stacks
 [`opal_phase_records()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_phase_records.md)
@@ -137,19 +146,22 @@ opal_compare(`one phase` = one, `two phases` = two, parameters = TRUE)
 #>              TRUE         TRUE        2        1            2         target
 #>              TRUE         TRUE        2        2            2         target
 #>  max_gradient_opt max_gradient_kkt n_kkt_masked elapsed_build elapsed_total
-#>       7.32764e-12      7.32764e-12            0         0.526         0.745
-#>       8.13549e-12      8.13549e-12            0         0.270         0.785
-#>  fn_evals gr_evals max_abs_par_diff largest_diff
-#>       197      134      0.00000e+00         <NA>
-#>       273      189      1.55431e-15   par_sel[5]
+#>       7.32764e-12      7.32764e-12            0         0.518         0.724
+#>       8.13549e-12      8.13549e-12            0         0.271         0.753
+#>  fn_evals gr_evals attach_retried max_abs_par_diff largest_diff
+#>       197      134          FALSE      0.00000e+00         <NA>
+#>       273      189          FALSE      1.55431e-15   par_sel[5]
+#>  largest_diff_label
+#>                <NA>
+#>                <NA>
 opal_compare(`two phases` = two, what = "phases")
 #> <opal_comparison> 1 fit
 #>         fit phase                                             free n_free
 #>  two phases     1                  log_B0, log_cpue_q, init_rdev_a     47
 #>  two phases     2 log_B0, log_cpue_q, par_sel, rdev_y, init_rdev_a    127
 #>  objective max_gradient max_gradient_kkt n_passes elapsed
-#>    2062.07   0.00152843       0.00152843        2   0.294
-#>    1832.41   0.00589793       0.00589793        2   0.074
+#>    2062.07   0.00152843       0.00152843        2   0.274
+#>    1832.41   0.00589793       0.00589793        2   0.071
 #> (list columns not shown: par, active)
 # }
 ```
