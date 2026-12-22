@@ -1,8 +1,6 @@
-# Spec tests of #358: an absent `init_bias_adj_a` means 1 for every age in
-# get_initial_numbers() and opal_model(). Objects of the staged workflow use 0
-# when the map fixes every initial deviation; if at least one is estimated,
-# every age takes 1. Written from the issue, the accepted design and the
-# ruling on stored fits only.
+# Spec tests of #358: an absent `init_bias_adj_a` stays 0 everywhere, the same
+# as supplied zeros; opal_check() says so when initial deviations are estimated.
+# Written from the issue, the accepted design and the user's ruling only.
 
 spec358_quiet <- function(expr) suppressWarnings(suppressMessages(expr))
 
@@ -74,16 +72,14 @@ spec358_quiet_warnings <- function(expr) suppressWarnings(expr)
 
 spec358_fit <- function(x) spec358_quiet(opal_fit(x, check = FALSE))
 
-test_that("get_initial_numbers() takes an absent init_bias_adj_a as 1 (#358)", {
+test_that("get_initial_numbers() takes an absent init_bias_adj_a as 0 (#358)", {
   dev <- c(0.1, -0.2, 0.5, 0, 0.3)
   absent <- spec358_initial(dev)
-  expect_equal(absent, spec358_initial(dev, init_bias_adj_a = rep(1, 5)))
+  expect_equal(absent, spec358_initial(dev, init_bias_adj_a = rep(0, 5)))
   base <- spec358_initial()
-  expect_equal(absent$Ninit, base$Ninit * exp(dev - 0.5 * 0.5^2))
-  expect_equal(absent$Ninit0, base$Ninit0 * exp(dev - 0.5 * 0.5^2))
+  expect_equal(absent$Ninit, base$Ninit * exp(dev))
+  expect_equal(absent$Ninit0, base$Ninit0 * exp(dev))
   expect_equal(absent$R0, base$R0)
-  # Zero deviations still carry the correction.
-  expect_equal(spec358_initial(rep(0, 5))$Ninit, base$Ninit * exp(-0.5 * 0.5^2))
 })
 
 test_that("get_initial_numbers() uses a supplied init_bias_adj_a as given (#358)", {
@@ -116,145 +112,73 @@ test_that("an absent bias_adj_y still means 1 for every step (#358)", {
   spec358_expect_same(evaluate(data), evaluate(one))
 })
 
-test_that("the model takes an absent init_bias_adj_a as 1 (#358)", {
-  n_age <- opaka_inputs()$data$n_age
-  absent <- spec358_eval(spec358_opaka())
-  spec358_expect_same(absent, spec358_eval(spec358_opaka(rep(1, n_age))))
-  zeros <- spec358_eval(spec358_opaka(rep(0, n_age)))
-  expect_equal(absent$report$number_ysa[1, 1, ],
-               zeros$report$number_ysa[1, 1, ] *
-                 exp(-0.5 * zeros$report$sigma_r^2), tolerance = 1e-10)
-})
-
-test_that("a supplied map and parameters take an absent init_bias_adj_a as 1 (#358)", {
+# opakapaka with `parameters$init_rdev_a` at nonzero values and the elements
+# `free` of it estimated.
+spec358_mapped <- function(vector, free) {
   inputs <- opaka_inputs()
   n_age <- inputs$data$n_age
   parameters <- inputs$parameters
   parameters$log_sigma_r <- log(0.8)
   parameters$init_rdev_a <- seq(-0.5, 0.5, length.out = n_age)
   map <- inputs$map
-  map$init_rdev_a <- factor(c(1:10, rep(NA, n_age - 10L)))
-  spec358_expect_same(
-    spec358_eval(spec358_opaka(parameters = parameters, map = map)),
-    spec358_eval(spec358_opaka(rep(1, n_age), parameters, map)))
-})
-
-test_that("random init_rdev_a takes an absent init_bias_adj_a as 1 (#358)", {
-  evaluate <- function(vector) {
-    spec358_eval(spec358_small(vector, random = "init_rdev_a"))$value
-  }
-  absent <- evaluate(NULL)
-  expect_equal(absent, evaluate(rep(1, 5)), tolerance = 1e-8)
-  expect_false(isTRUE(all.equal(absent, evaluate(rep(0, 5)), tolerance = 1e-8)))
-})
-
-test_that("removing init_bias_adj_a with opal_update() gives 1 (#358)", {
-  n_age <- opaka_inputs()$data$n_age
-  built <- spec358_quiet(opal_build(spec358_opaka(opaka_inputs()$data$init_bias_adj_a)))
-  updated <- spec358_quiet(opal_update(built, data = spec358_opaka_data()))
-  spec358_expect_same(spec358_eval(updated),
-                      spec358_eval(spec358_opaka(rep(1, n_age))))
-})
-
-# opakapaka with every initial deviation fixed by the map, at nonzero values.
-spec358_all_fixed <- function(vector = NULL) {
-  inputs <- opaka_inputs()
-  parameters <- inputs$parameters
-  parameters$init_rdev_a <- seq(-0.5, 0.5, length.out = inputs$data$n_age)
-  map <- inputs$map
-  map$init_rdev_a <- factor(rep(NA, inputs$data$n_age))
+  levels <- rep(NA_integer_, n_age)
+  levels[free] <- seq_along(free)
+  map$init_rdev_a <- factor(levels)
   spec358_opaka(vector, parameters, map)
 }
 
-test_that("a staged object with every initial deviation fixed uses 0 (#358)", {
+test_that("the model takes an absent init_bias_adj_a as supplied zeros (#358)", {
   n_age <- opaka_inputs()$data$n_age
-  absent <- spec358_eval(spec358_all_fixed())
-  spec358_expect_same(absent, spec358_eval(spec358_all_fixed(rep(0, n_age))))
-  ones <- spec358_eval(spec358_all_fixed(rep(1, n_age)))
-  expect_false(isTRUE(all.equal(absent$value, ones$value, tolerance = 1e-8)))
-  # A supplied vector is still used as given.
+  absent <- spec358_eval(spec358_opaka())
+  spec358_expect_same(absent, spec358_eval(spec358_opaka(rep(0, n_age))))
+  ones <- spec358_eval(spec358_opaka(rep(1, n_age)))
   expect_equal(ones$report$number_ysa[1, 1, ],
                absent$report$number_ysa[1, 1, ] *
                  exp(-0.5 * absent$report$sigma_r^2), tolerance = 1e-10)
 })
 
-test_that("opal_model() itself takes it as 1 with every deviation fixed (#358)", {
-  x <- spec358_all_fixed()
+test_that("a supplied map, partly or wholly fixed, takes it as zeros (#358)", {
   n_age <- opaka_inputs()$data$n_age
-  direct <- function(vector) {
-    object <- opaka_obj(data = spec358_opaka_data(vector), parameters = x$parameters,
-                        map = x$map)
-    as.numeric(object$fn(object$par))
+  for (free in list(1:10, integer())) {
+    spec358_expect_same(spec358_eval(spec358_mapped(NULL, free)),
+                        spec358_eval(spec358_mapped(rep(0, n_age), free)))
   }
-  expect_equal(direct(NULL), direct(rep(1, n_age)), tolerance = 1e-10)
 })
 
-test_that("fixing every initial deviation with opal_update() gives 0 (#358)", {
+test_that("opal_model() itself takes it as zeros, simulation included (#358)", {
   n_age <- opaka_inputs()$data$n_age
-  built <- spec358_quiet(opal_build(spec358_opaka()))
-  map <- built$map
-  map$init_rdev_a <- factor(rep(NA, n_age))
-  updated <- spec358_quiet(opal_update(built, map = map))
-  zeros <- spec358_quiet(opal_update(updated, data = spec358_opaka_data(rep(0, n_age))))
-  spec358_expect_same(spec358_eval(updated), spec358_eval(zeros))
+  direct <- function(vector) {
+    object <- opaka_obj(data = spec358_opaka_data(vector))
+    set.seed(42)
+    list(value = as.numeric(object$fn(object$par)), sim = object$simulate())
+  }
+  absent <- direct(NULL)
+  zeros <- direct(rep(0, n_age))
+  expect_equal(absent$value, zeros$value, tolerance = 1e-10)
+  expect_equal(absent$sim$cpue_log_obs, zeros$sim$cpue_log_obs, tolerance = 1e-10)
+  expect_equal(absent$sim$lf_obs_flat, zeros$sim$lf_obs_flat, tolerance = 1e-10)
+})
+
+test_that("random init_rdev_a takes an absent init_bias_adj_a as zeros (#358)", {
+  evaluate <- function(vector) {
+    spec358_eval(spec358_small(vector, random = "init_rdev_a"))$value
+  }
+  expect_equal(evaluate(NULL), evaluate(rep(0, 5)), tolerance = 1e-10)
+})
+
+test_that("removing init_bias_adj_a with opal_update() gives zeros (#358)", {
+  n_age <- opaka_inputs()$data$n_age
+  built <- spec358_quiet(opal_build(spec358_opaka(opaka_inputs()$data$init_bias_adj_a)))
+  updated <- spec358_quiet(opal_update(built, data = spec358_opaka_data()))
+  spec358_expect_same(spec358_eval(updated),
+                      spec358_eval(spec358_opaka(rep(0, n_age))))
 })
 
 # Reference value of upstream/dev b69f483b (R 4.6.2).
-test_that("the bundled io_yft objective, deviations fixed, does not move (#358)", {
+test_that("the bundled io_yft objective does not move (#358)", {
   expect_null(io_yft_data$init_bias_adj_a)
-  data <- io_yft_data
-  data$init_bias_adj_a <- rep(0, data$n_age)
-  evaluate <- function(d) {
-    spec358_eval(spec358_quiet(opal_obj(d, io_yft_parameters, io_yft_map)))
-  }
-  absent <- evaluate(io_yft_data)
-  expect_equal(absent$value, 14920.5693623, tolerance = 1e-9)
-  spec358_expect_same(absent, evaluate(data))
-})
-
-# A few optimiser iterations: enough to compare two paths, not to converge.
-spec358_short <- list(n_passes = 1L, control = list(iter.max = 3), check = FALSE)
-
-test_that("a phase holding every initial deviation does not switch it (#358)", {
-  n_age <- opaka_inputs()$data$n_age
-  first <- function(vector) {
-    x <- spec358_quiet(opal_build(spec358_opaka(vector)))
-    x <- spec358_quiet(opal_update(x, phases = opal_phases(x, init_rdev_a = 2)))
-    x <- spec358_quiet(do.call(opal_fit, c(list(x), spec358_short)))
-    x$fit$diagnostics$optimisation$phases[[1L]]
-  }
-  absent <- first(NULL)
-  ones <- first(rep(1, n_age))
-  zeros <- first(rep(0, n_age))
-  expect_false(any(absent$active[names(absent$par) == "init_rdev_a"]))
-  expect_equal(absent$objective, ones$objective, tolerance = 1e-10)
-  expect_equal(absent$par, ones$par, tolerance = 1e-8)
-  # The comparison can tell the two apart.
-  expect_false(isTRUE(all.equal(absent$objective, zeros$objective,
-                                tolerance = 1e-8)))
-})
-
-test_that("a profile holding the only estimated deviation does not switch it (#358)", {
-  n_age <- opaka_inputs()$data$n_age
-  map <- opaka_inputs()$map
-  map$init_rdev_a <- factor(c(1, rep(NA, n_age - 1L)))
-  profile <- function(vector) {
-    x <- spec358_quiet(opal_build(spec358_opaka(vector, map = map)))
-    object <- opal_rtmb(x)
-    x <- spec358_quiet(opal_attach_fit(x, list(par = object$par,
-      objective = object$fn(object$par), convergence = 0L), check = FALSE))
-    at <- unname(object$par[names(object$par) == "init_rdev_a"])
-    x <- spec358_quiet(opal_profile(x, "init_rdev_a", at, element = 1L,
-      fit_args = spec358_short[c("n_passes", "control")]))
-    opal_derived(x, "profile")$table
-  }
-  absent <- profile(NULL)
-  ones <- profile(rep(1, n_age))
-  zeros <- profile(rep(0, n_age))
-  expect_identical(absent$error, NA_character_)
-  expect_equal(absent$objective, ones$objective, tolerance = 1e-10)
-  expect_false(isTRUE(all.equal(absent$objective, zeros$objective,
-                                tolerance = 1e-8)))
+  x <- spec358_quiet(opal_obj(io_yft_data, io_yft_parameters, io_yft_map))
+  expect_equal(spec358_eval(x)$value, 14920.5693623, tolerance = 1e-9)
 })
 
 test_that("the stored bundled fits still rebuild and report (#358)", {
@@ -265,28 +189,29 @@ test_that("the stored bundled fits still rebuild and report (#358)", {
   }
 })
 
-test_that("opal_check() names an absent init_bias_adj_a, without failing for it (#358)", {
+test_that("opal_check() signals an absent init_bias_adj_a, without failing for it (#358)", {
   absent <- spec358_check(spec358_fit(spec358_small()))
-  given <- spec358_check(spec358_fit(spec358_small(rep(1, 5))))
+  given <- spec358_check(spec358_fit(spec358_small(rep(0, 5))))
   expect_null(absent$error)
   expect_true(absent$said)
   expect_match(absent$text, "init_bias_adj_a", fixed = TRUE)
+  expect_match(absent$text, "MCMC", fixed = TRUE)
   expect_false(given$said)
   expect_true(given$passes)
   expect_identical(absent$passes, given$passes)
 })
 
-test_that("opal_check() names it for random initial deviations too (#358)", {
+test_that("opal_check() signals it for random initial deviations too (#358)", {
   absent <- spec358_check(spec358_fit(spec358_small(random = "init_rdev_a")))
-  given <- spec358_check(spec358_fit(spec358_small(rep(1, 5), random = "init_rdev_a")))
+  given <- spec358_check(spec358_fit(spec358_small(rep(0, 5), random = "init_rdev_a")))
   expect_true(absent$said)
   expect_false(given$said)
   expect_identical(absent$passes, given$passes)
 })
 
-test_that("opal_check() is silent when no initial deviation is estimated (#358)", {
+test_that("opal_check() is silent when nothing is estimated or the vector is given (#358)", {
   for (x in list(spec358_small(deviations = FALSE), spec358_small(free = FALSE),
-                 spec358_small(rep(1, 5), free = FALSE))) {
+                 spec358_small(rep(1, 5)))) {
     result <- spec358_check(spec358_fit(x))
     expect_null(result$error)
     expect_false(result$said)
