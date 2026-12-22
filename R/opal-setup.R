@@ -873,8 +873,9 @@ print.opal_setup <- function(x, ...) {
   # Every model needs the length grid, also one without length compositions or
   # selectivity at length (#357). With selectivity at length, its checks report
   # the missing grid (setup_selectivity_no_grid).
-  at_length <- cfg$versions$quantity == "selectivity_length" &
-    cfg$versions$form %in% names(.opal_selectivity_slots)
+  slotted <- Filter(function(f) !is.null(.opal_form_slots("selectivity_length", f)),
+                    .opal_form_names("selectivity_length"))
+  at_length <- cfg$versions$quantity == "selectivity_length" & cfg$versions$form %in% slotted
   if (is.null(.opal_setting(cfg, "length_bin_count")) && !any(at_length)) {
     issue("setup_setting", paste0(
       "Settings 'length_bin_start', 'length_bin_width' and 'length_bin_count' are missing: ",
