@@ -91,25 +91,35 @@ test_that("rdev_y and init_rdev_a random together simulate and are followed (#35
   expect_lt(spec356_z2(sim$cpue_log_obs, sim$cpue_pred, sim$cpue_sigma), 2)
 })
 
-test_that("random rdev_y with a supplied map and parameters simulates (#356)", {
+# opakapaka with rdev_y random and elements 1-10 fixed by the map at 0.3.
+spec356_held <- 1:10
+
+spec356_partial <- function(sigma_r = NULL) {
   inputs <- opaka_inputs()
   parameters <- inputs$parameters
-  n <- length(parameters$rdev_y)
-  held <- 1:10
-  parameters$rdev_y[held] <- 0.3
+  parameters$rdev_y[spec356_held] <- 0.3
   map <- inputs$map
-  levels <- seq_len(n)
-  levels[held] <- NA
+  levels <- seq_along(parameters$rdev_y)
+  levels[spec356_held] <- NA
   map$rdev_y <- factor(levels)
-  object <- spec356_runtime(spec356_opaka("rdev_y", sigma_r = 1, map = map,
-                                          parameters = parameters))
-  sim <- spec356_sim(object)
+  spec356_opaka("rdev_y", sigma_r = sigma_r, map = map, parameters = parameters)
+}
+
+test_that("random rdev_y with a supplied map and parameters simulates (#356)", {
+  inputs <- opaka_inputs()
+  sim <- spec356_sim(spec356_runtime(spec356_partial(sigma_r = 1)))
   implied <- spec356_implied_rdev(sim, inputs$data$bias_adj_y)
-  # Whether mapped elements are redrawn is not specified; whichever values
-  # `sim$rdev_y` holds are the ones the dynamics must use.
-  expect_equal(implied, as.numeric(sim$rdev_y), tolerance = 1e-8)
-  expect_gt(sd(implied[-held]), 0.5)
+  expect_gt(sd(implied[-spec356_held]), 0.5)
   expect_lt(spec356_z2(sim$cpue_log_obs, sim$cpue_pred, sim$cpue_sigma), 2)
+})
+
+# Kept on its own: it may prove impossible without changing the objective.
+test_that("simulate() leaves map-fixed rdev_y elements at their values (#356)", {
+  inputs <- opaka_inputs()
+  sim <- spec356_sim(spec356_runtime(spec356_partial(sigma_r = 1)))
+  implied <- spec356_implied_rdev(sim, inputs$data$bias_adj_y)
+  expect_equal(implied[spec356_held], rep(0.3, length(spec356_held)),
+               tolerance = 1e-8)
 })
 
 test_that("random effects set by opal_update() simulate (#356)", {
@@ -164,6 +174,10 @@ test_that("random-effect objectives and gradients do not change (#356)", {
     expect_equal(c(value, sum(abs(gradient))), expected[[random]],
                  tolerance = 1e-6, info = random)
   }
+  # With elements fixed by the map (their density still counts).
+  object <- spec356_runtime(spec356_partial())
+  expect_equal(c(as.numeric(object$fn(object$par)), sum(abs(object$gr(object$par)))),
+               c(67450.3961180945, 32618.8050258086), tolerance = 1e-6)
 })
 
 test_that("the fixed-effect objective, gradient and simulation do not change (#356)", {
