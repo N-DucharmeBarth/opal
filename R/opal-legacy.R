@@ -1935,17 +1935,21 @@ opal_from_legacy <- function(data, calendar, parameters = NULL, map = NULL, boun
 #'   copy the values of the version they come from).
 #'
 #'   **Parameters without rows.** A value of the fit that the configuration
-#'   has no row for is not carried over, and a message names it (unless it is
-#'   the value the model takes without a row, e.g. an initial fishing mortality
+#'   has no row for is not carried over, and a message names it, with the call
+#'   that adds its rows without changing anything else, or the rows to add
+#'   (unless it is the value the model takes without a row, e.g. an initial fishing mortality
 #'   of 1e-8, or a composition dispersion that no distribution in `cfg` or the
-#'   fitted model uses). Add the rows and call `init_from()` again:
-#'   [initial_state()]`(cfg, initial_f = , deviations = TRUE)` for the initial
-#'   fishing mortality and initial-age deviations (then
+#'   fitted model uses). The call for the initial state is
+#'   [initial_state()]; for composition dispersion, [weights()]; other rows
+#'   come from [form()], `opal_config(biology = )` or a direct edit. A
+#'   deviation added with `deviations = TRUE` is fixed: estimate it again with
 #'   [parameter_values()]`(cfg, "initial_deviation", estimate = TRUE)` if the
-#'   fit estimated them: a deviation left fixed keeps the bias adjustment of its
-#'   row, 0 after `deviations = TRUE`); [weights()]`(cfg, "length_composition",
-#'   distribution = "dirichlet_multinomial")` for composition dispersion; [form()] or
-#'   `opal_config(biology = )` for the others.
+#'   fit did.
+#'
+#'   **Bias adjustment.** A value other than 0 that goes into a fixed deviation
+#'   with a bias adjustment of 0 brings the fit's adjustment with it (the fit's
+#'   `bias_adj_y` or `init_bias_adj_a`; without them, 1 for recruitment and 0
+#'   for initial ages), and a message says so.
 #'
 #'   **Priors** do not move with `init_from()`, so the rebuilt model has the
 #'   fitted model's objective.
@@ -2015,7 +2019,9 @@ init_from <- function(cfg, fit) {
   # recycled, below).
   .opal_legacy_check_shapes(values, ctx)
   # Values the configuration has no rows for, to say so once (#379).
-  lost <- lost_names <- character()
+  lost <- list()
+  from_fit <- integer()
+  fit_data <- if (inherits(fit, "opal_obj")) fit$data
   for (name in names(values)) {
     spec <- .opal_legacy_spec(name)
     given <- values[[name]]
@@ -2026,12 +2032,8 @@ init_from <- function(cfg, fit) {
     lay <- .opal_legacy_slots(name, length(value), ctx)
     i <- match(key(lay$quantity, spec$parameter, lay$version, lay$target, lay$index), row_key)
     keep <- !is.na(i) & !duplicated(i)
-    gone <- .opal_init_lost(name, value, lay, is.na(i), cfg, ctx,
-                            if (inherits(fit, "opal_obj")) fit$data)
-    if (any(gone)) {
-      lost <- c(lost, .opal_init_lost_text(name, lay, gone, cfg))
-      lost_names <- c(lost_names, name)
-    }
+    gone <- .opal_init_lost(name, value, lay, is.na(i), cfg, ctx, fit_data)
+    if (any(gone)) lost <- c(lost, list(.opal_init_item(name, lay, gone)))
     new <- if (name == "par_sel") {
       sc <- .opal_sel_context(cfg, pt[i[keep], , drop = FALSE], ctx$sel_grids)
       ok <- !is.na(sc$kind) & !is.na(sc$s)
@@ -2056,9 +2058,18 @@ init_from <- function(cfg, fit) {
     rows <- i[keep][pt$init[i[keep]] != new | is.na(pt$init[i[keep]])]
     pt$init[i[keep]] <- new
     if (changed) pt$origin[rows] <- "user"
+    if (name %in% c("rdev_y", "init_rdev_a")) {
+      bias <- .opal_init_deviation_bias(pt, i[keep], which(keep), fit_data)
+      pt <- bias$table
+      if (bias$n) {
+        from_fit[[if (name == "rdev_y") "recruitment_deviation" else "initial_deviation"]] <- bias$n
+      }
+    }
   }
-  if (length(lost)) .opal_init_message(lost, lost_names)
+  if (length(from_fit)) .opal_init_bias_message(from_fit)
+  # After the edit: the printed calls keep what is now in the rows.
   cfg$parameters <- pt
+  if (length(lost)) .opal_init_message(cfg, lost, fit_data)
   cfg
 }
 

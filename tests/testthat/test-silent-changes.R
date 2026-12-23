@@ -59,8 +59,10 @@ test_that("init_from() names the parameters of the fit that have no row", {
   # Nothing is added.
   expect_false(any(r$value$parameters$parameter %in% c("initial_f", "initial_deviation")))
   # The printed call runs, and nothing is then left out.
-  added <- quiet(initial_state(short, initial_f = 0.1, deviations = TRUE))
-  expect_null(with_messages(init_from(added, fit))$messages$init_from_no_rows)
+  run <- sub("^.*To keep them, run ", "", sub(" and then init_from\\(\\) again.*$", "", text))
+  added <- list2env(list(cfg = r$value))
+  quiet(eval(parse(text = run), added))
+  expect_null(with_messages(init_from(added$cfg, fit))$messages$init_from_no_rows)
   # Values the model takes anyway without a row are not reported.
   values <- fit$fit$parameters
   values$log_init_F_f[] <- log(1e-8)
@@ -197,4 +199,21 @@ test_that("a bundled baseline model with another layout says the map is not used
   # The bundled layout is silent.
   bundled <- with_messages(opal_build(opal_obj(data$data, model = "baseline")))
   expect_null(bundled$messages$obj_bundled_map_unused)
+})
+
+test_that("init_from() takes the fit's bias adjustment with a fixed deviation", {
+  cfg <- quiet(parameter_values(small_cfg(), "recruitment_deviation", estimate = FALSE))
+  values <- list(rdev_y = c(0.3, 0, -0.2, 0, 0, 0))
+  r <- with_messages(init_from(cfg, values))
+  # A parameter list has no vector: the engine's default, 1.
+  expect_identical(bias(r$value, "recruitment_bias_adjustment"), c(1, 0, 1, 0, 0, 0))
+  expect_match(r$messages$verb_bias_adjustment, "of 2 recruitment deviation(s)", fixed = TRUE)
+})
+
+test_that("the printed initial_state() call keeps the initial F already there", {
+  cfg <- quiet(initial_state(small_cfg(), "equilibrium", initial_f = 0.25))
+  values <- list(init_rdev_a = rep(0.1, 8))
+  r <- with_messages(init_from(cfg, values))
+  text <- r$messages$init_from_no_rows
+  expect_match(text, 'initial_state(cfg, method = "equilibrium", deviations = TRUE)', fixed = TRUE)
 })

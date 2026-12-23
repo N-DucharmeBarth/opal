@@ -1198,7 +1198,8 @@ priors <- function(cfg, parameter, target = NULL, version = NULL, prior, par1 = 
 #'   that the call leaves fixed at 0 (`estimate` or `init` given) gets a bias
 #'   adjustment of 0: it has no variance to correct for. One that was fixed with
 #'   an adjustment of 0 and is estimated again gets 1. A deviation fixed at
-#'   another value keeps its adjustment.
+#'   another value keeps its adjustment. So a ramp is not kept through fixing
+#'   a deviation at 0 and freeing it: fixing writes 0, freeing 1.
 #' * **Default priors.** Under the default preset, a prior that is still the
 #'   default one (the default type and SD, weight 1, centred on the old starting
 #'   value) is centred on the new `init`. Any other prior stays. A prior set
