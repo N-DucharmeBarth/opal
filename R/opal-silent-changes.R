@@ -21,6 +21,9 @@
   b[match(key(rows), key(b))]
 }
 
+# A name as it is written in a printed call.
+.opal_quote <- function(x) encodeString(as.character(x), quote = "\"")
+
 # Steps or age classes as runs of consecutive numbers: "1:3", "5".
 .opal_runs <- function(index, sep) {
   index <- sort(unique(index))
@@ -41,12 +44,12 @@
 .opal_index_words <- function(index) .opal_enumerate(.opal_runs(index, "-"), max = 10L)
 
 # Recruitment bias adjustment rows for a configuration that has none, as a
-# `bundled` import without `bias_adj_y`: one per deviation, 0 where it is fixed
-# at 0, else 1 (what the engine takes without rows).
+# `bundled` import without `bias_adj_y`: one per deviation, all 1 (what the
+# engine takes without rows).
 .opal_add_bias_rows <- function(cfg, p) {
   dev <- which(p$parameter == "recruitment_deviation")
-  value <- as.numeric(!(!p$estimate[dev] & p$init[dev] %in% 0))
-  new <- .opal_parameter_rows("recruitment_deviation", "recruitment_bias_adjustment", value,
+  new <- .opal_parameter_rows("recruitment_deviation", "recruitment_bias_adjustment",
+                              rep(1, length(dev)),
                               .opal_setting(cfg, "dt"), index = p$index[dev], origin = "user")
   for (column in c("quantity", "version", "target", "group")) new[[column]] <- p[[column]][dev]
   # Appended: the rows the caller matched keep their places.
@@ -65,17 +68,13 @@
   added <- parameter == "recruitment_deviation" &&
     !any(p$parameter == .opal_deviation_bias[[parameter]]) &&
     any(!p$estimate[rows] & p$init[rows] %in% 0)
-  if (added) {
-    p <- .opal_add_bias_rows(cfg, p)
-    # Every deviation whose adjustment is now 0 is reported.
-    rows <- which(p$parameter == parameter)
-  }
+  if (added) p <- .opal_add_bias_rows(cfg, p)
   b <- .opal_bias_rows(p, rows)
   has <- !is.na(b)
   value <- p$init[b]
   fixed <- !p$estimate[rows]
   was_fixed <- !old$estimate[rows]
-  zero <- has & fixed & p$init[rows] %in% 0 & (added | !(value %in% 0))
+  zero <- has & fixed & p$init[rows] %in% 0 & !(value %in% 0)
   freed <- has & !fixed & was_fixed & value %in% 0
   moved <- has & fixed & was_fixed & old$init[rows] %in% 0 & !(p$init[rows] %in% 0) &
     value %in% 0
@@ -86,8 +85,8 @@
   noun <- .opal_deviation_noun[[parameter]]
   say <- function(changed, to, why, other) {
     sprintf(
-      "set the bias adjustment of %d %s deviation(s) to %d: %s. To set another value: cfg <- parameter_values(cfg, \"%s\", init = %d, index = %s)",
-      sum(changed), noun, to, why, .opal_deviation_bias[[parameter]], other,
+      "set the bias adjustment of %d %s deviation(s) to %d: %s. To set another value: cfg <- parameter_values(cfg, %s, init = %d, index = %s)",
+      sum(changed), noun, to, why, .opal_quote(.opal_deviation_bias[[parameter]]), other,
       .opal_index_text(p$index[rows[changed]]))
   }
   text <- c(
@@ -126,8 +125,8 @@
   }, ""), collapse = "; ")
   sigma <- p$init[p$parameter == "sigma_r"]
   size <- if (length(sigma) && all(is.finite(sigma))) {
-    b <- b_all[which.max(abs(b_all))]
-    change <- 100 * (1 - exp(-b * max(sigma)^2 / 2))
+    changes <- 100 * (1 - exp(-b_all * max(sigma)^2 / 2))
+    change <- changes[which.max(abs(changes))]
     sprintf(", %s%s%% %s at sigma_R = %s", if (length(unique(b_all)) > 1L) "up to " else "",
             if (abs(change) < 1) "less than 1" else format(round(abs(change))),
             if (change >= 0) "lower" else "higher",
@@ -145,12 +144,12 @@
   parameter <- .opal_deviation_bias[[deviation]]
   rows <- p$index[p$parameter == parameter]
   if (all(index %in% rows)) {
-    return(sprintf("run cfg <- parameter_values(cfg, \"%s\", init = 0, index = %s)",
-                   parameter, .opal_index_text(index)))
+    return(sprintf("run cfg <- parameter_values(cfg, %s, init = 0, index = %s)",
+                   .opal_quote(parameter), .opal_index_text(index)))
   }
   if (!length(rows)) {
-    return(sprintf("run cfg <- parameter_values(cfg, \"%s\", estimate = FALSE, index = %s)",
-                   deviation, .opal_index_text(index)))
+    return(sprintf("run cfg <- parameter_values(cfg, %s, estimate = FALSE, index = %s)",
+                   .opal_quote(deviation), .opal_index_text(index)))
   }
   sprintf("give cfg$parameters rows '%s' at 0 for index %s", parameter,
           .opal_index_words(index))
@@ -167,6 +166,9 @@
   .opal_default_priors(rows, .opal_setting(cfg, "dt"), cfg)$rows
 }
 
+# Equal but for rounding (relative 1e-12).
+.opal_same_number <- function(x, y) abs(x - y) <= 1e-12 * pmax(1, abs(y))
+
 # Which of the matched rows have the default preset's prior, centred by its own
 # rule on their current starting value. No column records who wrote a prior, so
 # it is recognised by what it says (type, centre, SD and weight 1).
@@ -177,8 +179,9 @@
   i <- which(i & p$prior != "none")
   if (!length(i)) return(out)
   d <- .opal_default_prior_of(cfg, p, i)
-  out[i] <- d$prior != "none" & d$prior == p$prior[i] & d$prior_par1 == p$prior_par1[i] &
-    d$prior_par2 == p$prior_par2[i] & p$prior_lambda[i] %in% 1
+  out[i] <- d$prior != "none" & d$prior == p$prior[i] &
+    .opal_same_number(d$prior_par1, p$prior_par1[i]) &
+    .opal_same_number(d$prior_par2, p$prior_par2[i]) & p$prior_lambda[i] %in% 1
   out %in% TRUE
 }
 
@@ -192,11 +195,15 @@
   moved <- which(d$prior != "none" & !(d$prior_par1 %in% NA) & d$prior_par1 != p$prior_par1[i])
   if (!length(moved)) return(cfg)
   old <- p$prior_par1[i[moved]]
+  # A move that is only rounding is made (the prior stays on `init`) unsaid.
+  same <- .opal_same_number(d$prior_par1[moved], old)
   p$prior[i[moved]] <- d$prior[moved]
   p$prior_par1[i[moved]] <- d$prior_par1[moved]
   p$prior_par2[i[moved]] <- d$prior_par2[moved]
   cfg$parameters <- p
-  j <- i[moved]
+  if (all(same)) return(cfg)
+  j <- i[moved][!same]
+  old <- old[!same]
   # A row's name in words and in a call of priors().
   keys <- function(k) {
     r <- p[k, ]
@@ -231,14 +238,19 @@
   k <- j[1L]
   x <- keys(k)
   other <- any(p$parameter == p$parameter[k] & p$quantity != p$quantity[k])
-  args <- c(sprintf("\"%s\"", p$parameter[k]),
-            if (other) sprintf("quantity = \"%s\"", p$quantity[k]),
-            if (length(x)) sprintf("%s = \"%s\"", names(x), x),
-            if (!is.na(slot[1L])) sprintf("slot = \"%s\"", slot[1L])
+  # Without `group`, priors() would also take another group's rows.
+  if (p$group[k] == .opal_default_group &&
+      any(p$parameter == p$parameter[k] & p$group != p$group[k])) {
+    x <- c(x, group = p$group[k])
+  }
+  args <- c(.opal_quote(p$parameter[k]),
+            if (other) sprintf("quantity = %s", .opal_quote(p$quantity[k])),
+            if (length(x)) sprintf("%s = %s", names(x), .opal_quote(x)),
+            if (!is.na(slot[1L])) sprintf("slot = %s", .opal_quote(slot[1L]))
             else if (several(k)) sprintf("index = %d", p$index[k]),
-            sprintf("prior = \"%s\"", p$prior[k]),
-            sprintf("par1 = %s", format(old[1L], digits = 15L)),
-            sprintf("par2 = %s", format(p$prior_par2[k], digits = 15L)))
+            sprintf("prior = %s", .opal_quote(p$prior[k])),
+            sprintf("par1 = %s", format(old[1L], digits = 17L)),
+            sprintf("par2 = %s", format(p$prior_par2[k], digits = 17L)))
   one <- length(j) == 1L
   .opal_inform("verb_prior_moved", sprintf(
     "parameter_values(): the default %s of %s %s now centred on the new starting %s. To centre %s elsewhere: cfg <- priors(cfg, %s).",
@@ -261,18 +273,23 @@
   # Dirichlet or Dirichlet-multinomial model (switch 2 or 3) used every value
   # (a theta of 1 is not a multinomial); another fitted model used none. A
   # parameter list does not say: values other than 0 are reported.
-  dispersed <- function(type, switch_name) {
-    fleets <- lay$target %in% comps$fleet[comps$type == type]
+  # Only fleets whose compositions are used by the configuration and, for a
+  # fitted object, were used by the fit.
+  dispersed <- function(type, prefix) {
+    fleets <- lay$target %in% .opal_used_compositions(cfg, type)
     if (is.null(fit_data)) return(unused(0) & fleets)
-    missing & fleets & isTRUE(fit_data[[switch_name]] %in% c(2, 3))
+    f <- seq_along(missing)
+    fitted <- f %in% fit_data[[paste0(prefix, "_fishery")]] &
+      !(f %in% which(fit_data$removal_switch_f == 1))
+    missing & fleets & fitted & isTRUE(fit_data[[paste0(prefix, "_switch")]] %in% c(2, 3))
   }
   switch(
     name,
     # An initial F of 0 has the effect of the 1e-8 taken without a row.
     log_init_F_f = missing & exp(value) > 1e-8 * (1 + 1e-6),
     init_rdev_a = , log_k_mult = unused(0),
-    log_lf_tau = dispersed("length", "lf_switch"),
-    log_wf_tau = dispersed("weight", "wf_switch"),
+    log_lf_tau = dispersed("length", "lf"),
+    log_wf_tau = dispersed("weight", "wf"),
     par_sel = {
       # Only the slots the fleet's selectivity form reads (the logistic form
       # writes six and reads two).
@@ -282,6 +299,22 @@
       missing & lay$index <= slots[rep(seq_len(ctx$n_fishery), length.out = length(missing))]
     },
     missing)
+}
+
+# The fleets with compositions of `type` that the model reads: observations
+# inside the calendar and a likelihood row that is not `use = FALSE`.
+.opal_used_compositions <- function(cfg, type) {
+  d <- cfg$data$compositions
+  d <- d[d$type == type, , drop = FALSE]
+  tm <- cfg$timing[cfg$timing$process == "composition", , drop = FALSE]
+  key <- function(target, x) paste(target, x$year, x$month, x$season, sep = "\r")
+  fleets <- unique(as.character(d$fleet[!is.na(tm$step[match(key(d$fleet, d),
+                                                            key(tm$target, tm))])]))
+  lk <- cfg$likelihood[cfg$likelihood$component == paste0(type, "_composition"), , drop = FALSE]
+  fleets[vapply(fleets, function(f) {
+    use <- lk$use[lk$target %in% f]
+    !length(use) || any(use %in% TRUE)
+  }, NA)]
 }
 
 .opal_init_labels <- c(
@@ -341,7 +374,7 @@
 
 .opal_call_vector <- function(x) {
   number <- vapply(x, format, "", digits = 15L, USE.NAMES = FALSE)
-  sprintf("c(%s)", paste(sprintf("\"%s\" = %s", names(x), number), collapse = ", "))
+  sprintf("c(%s)", paste(sprintf("%s = %s", .opal_quote(names(x)), number), collapse = ", "))
 }
 
 # The calls of initial_state() and weights() that add the missing rows and
@@ -385,8 +418,8 @@
     done[k] <- TRUE
   }
   if (length(args)) {
-    calls <- sprintf("cfg <- initial_state(cfg, method = \"%s\", %s)",
-                     .opal_setting(cfg, "initial_state") %||% "equilibrium",
+    calls <- sprintf("cfg <- initial_state(cfg, method = %s, %s)",
+                     .opal_quote(.opal_setting(cfg, "initial_state") %||% "equilibrium"),
                      paste(args, collapse = ", "))
   }
   types <- c(log_lf_tau = "length", log_wf_tau = "weight")
@@ -405,11 +438,14 @@
       d[!d %in% c("dirichlet", "dirichlet_multinomial")] <- "dirichlet_multinomial"
       d
     }
-    for (d in unique(distribution)) {
-      calls <- c(calls, sprintf(
-        "cfg <- weights(cfg, \"%s\", target = c(%s), distribution = \"%s\")", component,
-        paste(sprintf("\"%s\"", targets[distribution == d]), collapse = ", "), d))
-    }
+    # A call that leaves the component with two distributions stops
+    # opal_setup(): the rows are then named instead.
+    others <- lk$distribution[lk$component == component & lk$use %in% TRUE &
+                                !lk$target %in% targets]
+    if (length(unique(c(distribution, others))) > 1L) next
+    calls <- c(calls, sprintf(
+      "cfg <- weights(cfg, %s, target = c(%s), distribution = %s)", .opal_quote(component),
+      paste(.opal_quote(targets), collapse = ", "), .opal_quote(distribution[1L])))
     done[k] <- TRUE
   }
   list(calls = calls, rows = items[!done])
@@ -442,48 +478,69 @@
 # (`old` the one before), `position` their places in the fit's element. A fixed
 # deviation and its b belong together (#359).
 # * A fitted object states b: its vector, or the engine's default (recruitment
-#   1, initial ages 0). A value other than 0 in a fixed deviation with b = 0
-#   takes it; without bias adjustment rows a differing b cannot be placed and
-#   is `lost`.
-# * A parameter list states none: only a deviation that was fixed at 0 with
-#   b = 0 and now has another value gets b = 1, as parameter_values() gives it.
+#   1, initial ages 0). Every fixed deviation that is not 0 after the call, or
+#   changed in it, takes it; without bias adjustment rows a differing b cannot
+#   be placed and is `lost`. One that was 0 and stays 0 keeps its b.
+# * A parameter list states none: a fixed deviation that goes from 0 to another
+#   value has b = 0 replaced by 1 (as parameter_values()), one that goes to 0
+#   gets b = 0.
 .opal_init_deviation_bias <- function(pt, old, rows, position, fit_data) {
-  none <- list(table = pt, n = 0L, lost = NULL)
+  none <- list(table = pt, up = 0L, down = 0L, lost = NULL)
   if (!length(rows) || !pt$parameter[rows[1L]] %in% names(.opal_deviation_bias)) return(none)
   initial <- pt$parameter[rows[1L]] == "initial_deviation"
   b <- .opal_bias_rows(pt, rows)
   fixed <- !pt$estimate[rows]
-  take <- !is.na(b) & fixed & !(pt$init[rows] %in% 0) & pt$init[b] %in% 0
+  value <- pt$init[rows]
+  before <- old$init[rows]
+  have <- pt$init[b]
+  has <- !is.na(b)
   lost <- NULL
   if (is.null(fit_data)) {
-    take <- take & old$init[rows] %in% 0
-    value <- rep(1, length(rows))
+    up <- has & fixed & before %in% 0 & !(value %in% 0) & have %in% 0
+    down <- has & fixed & !(before %in% 0) & value %in% 0 & !(have %in% 0)
+    pt$init[b[up]] <- 1
+    pt$init[b[down]] <- 0
+    take <- up | down
   } else {
     name <- if (initial) "init_bias_adj_a" else "bias_adj_y"
     default <- if (initial) 0 else 1
     source <- fit_data[[name]]
-    value <- if (length(source) >= max(position)) source[position] else rep(default, length(rows))
-    take <- take & !(value %in% 0)
-    gone <- is.na(b) & fixed & abs(value - default) > 1e-8
+    fit_b <- if (length(source) >= max(position)) source[position] else rep(default, length(rows))
+    changed <- !((value == before) %in% TRUE)
+    wanted <- fixed & (!(value %in% 0) | changed)
+    take <- has & wanted & abs(have - fit_b) > 1e-12
+    pt$init[b[take]] <- fit_b[take]
+    up <- take
+    down <- logical(length(rows))
+    gone <- !has & wanted & abs(fit_b - default) > 1e-8
     if (any(gone)) {
       lost <- list(name = name, parameter = .opal_deviation_bias[[pt$parameter[rows[1L]]]],
                    version = rep(NA_character_, sum(gone)),
                    target = rep(NA_character_, sum(gone)), index = pt$index[rows[gone]])
     }
   }
-  pt$init[b[take]] <- value[take]
   pt$origin[b[take]] <- "user"
-  list(table = pt, n = sum(take), lost = lost)
+  list(table = pt, up = sum(up), down = sum(down), lost = lost)
 }
 
-.opal_init_bias_message <- function(n, fit_data) {
-  what <- paste(sprintf("%d %s", n, .opal_deviation_noun[names(n)]), collapse = " and ")
-  text <- if (is.null(fit_data)) {
-    "set the bias adjustment of %s deviation(s) to 1: they were fixed at 0 and now have another value. A parameter list has no bias adjustment; give init_from() the fitted object to take the fit's."
-  } else {
-    "took the bias adjustment of %s deviation(s) from the fit: they are fixed at values other than 0 and had an adjustment of 0, and a value belongs with its adjustment."
+# `up` and `down`: numbers of changed adjustments by deviation parameter.
+.opal_init_bias_message <- function(up, down, fit_data) {
+  what <- function(n) {
+    paste(sprintf("%d %s", n, .opal_deviation_noun[names(n)]), collapse = " and ")
   }
-  .opal_inform("verb_bias_adjustment", paste0("init_from(): ", sprintf(text, what)))
+  text <- if (is.null(fit_data)) {
+    paste0(
+      "set the bias adjustment of ",
+      paste(c(if (length(up)) sprintf("%s deviation(s) to 1: they were fixed at 0 and now have another value",
+                                      what(up)),
+              if (length(down)) sprintf("%s deviation(s) to 0: they are now fixed at 0", what(down))),
+            collapse = "; and of "),
+      ". A parameter list has no bias adjustment; give init_from() the fitted object to take the fit's.")
+  } else {
+    sprintf("took the bias adjustment of %s deviation(s) from the fit: they are fixed, and a value belongs with its adjustment.",
+            what(up))
+  }
+  .opal_inform("verb_bias_adjustment", paste0("init_from(): ", text))
 }
 
 # Bundled WCPO bigeye model --------------------------------------------------------
@@ -491,7 +548,12 @@
 # opal_build() of model = "baseline" with parameters of another layout: the map
 # and bounds that were not supplied come from get_map() and get_bounds(), not
 # from the bundled SC22 ones. `supplied` says which of the two the user gave.
-.opal_message_bundled_unused <- function(parameters, supplied, n_sel, default_parameters) {
+.opal_message_bundled_unused <- function(parameters, map, supplied, default_parameters,
+                                         given = character()) {
+  # From the map: a random block is not among the object's parameters.
+  n_sel <- if (is.null(parameters$par_sel)) 0L else if (is.null(map$par_sel)) {
+    length(parameters$par_sel)
+  } else nlevels(factor(map$par_sel))
   bundled <- .load_bundled_object("opal_baseline_parameters")
   added <- setdiff(names(parameters), names(bundled))
   removed <- setdiff(names(bundled), names(parameters))
@@ -513,10 +575,14 @@
     bundled_text <- if (length(removed)) {
       sprintf("opal_baseline_map[intersect(names(opal_baseline_map), names(%s))]", object)
     } else "opal_baseline_map"
+    also <- c(given, if (supplied[["bounds"]]) "bounds")
     keep <- sprintf(
       " To keep the bundled map: opal_obj(data, parameters = %s, map = utils::modifyList(get_map(%s), %s), model = \"baseline\")%s.",
       object, object, bundled_text,
-      if (supplied[["bounds"]]) " (add your `bounds`, which must match this map)" else "")
+      if (length(also)) sprintf(" (also give your %s as before%s)",
+                                .opal_enumerate(sprintf("`%s`", also), max = 10L),
+                                if (supplied[["bounds"]]) "; `bounds` must match this map" else "")
+      else "")
   }
   .opal_inform("obj_bundled_map_unused", sprintf(
     "opal_obj(): the bundled map and bounds of model = \"baseline\" are for its own parameter layout; these parameters differ (%s), so the %s %s from %s and %d selectivity values are estimated (bundled: %d).%s",

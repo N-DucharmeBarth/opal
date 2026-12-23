@@ -1,38 +1,93 @@
 # The bundled WCPO bigeye map and bounds with another parameter layout (#379).
+# Two tests build the model; the other layouts test the message function.
 
-quiet <- function(x) suppressWarnings(suppressMessages(x))
-
-with_messages <- function(expr) {
-  found <- list()
-  value <- withCallingHandlers(expr, message = function(m) {
-    if (inherits(m, "opal_condition")) found[[m$id]] <<- c(found[[m$id]], conditionMessage(m))
-    invokeRestart("muffleMessage")
-  }, warning = function(w) invokeRestart("muffleWarning"))
-  list(value = value, messages = found)
+kmult <- function() {
+  data <- opal_baseline_data
+  data$k_mult_ages <- c(2L, 3L)
+  list(data = data,
+       parameters = spec379_quiet(get_parameters(data = data, model = "opal_baseline")))
 }
 
-load_baseline_for_silent <- function() {
-  env <- new.env()
-  utils::data(list = c("opal_baseline_data", "opal_baseline_parameters", "opal_baseline_map"),
-              package = "opal", envir = env)
-  list(data = env$opal_baseline_data, parameters = env$opal_baseline_parameters,
-       map = env$opal_baseline_map)
+# The message for `parameters`, as opal_build() raises it.
+said <- function(parameters, map = get_map(parameters), supplied = c(map = FALSE, bounds = FALSE),
+                 default_parameters = FALSE, given = character()) {
+  spec379_capture(opal:::.opal_message_bundled_unused(parameters, map, supplied,
+                                                      default_parameters, given),
+                  "obj_bundled_map_unused")$text
 }
 
-test_that("a bundled baseline model with another layout says the map is not used", {
-  data <- load_baseline_for_silent()
-  d <- data$data
-  d$k_mult_ages <- 5L
-  parameters <- data$parameters
-  parameters$log_k_mult <- 0
-  r <- with_messages(opal_build(opal_obj(d, parameters, model = "baseline")))
-  text <- r$messages$obj_bundled_map_unused
-  expect_length(text, 1)
-  expect_match(text, "log_k_mult added", fixed = TRUE)
-  # The printed call, as printed.
-  call <- spec379_calls(gsub("[[:space:]]+", " ", text), start = "opal_obj(")
+# The object of the printed call, not built.
+printed <- function(text, ...) {
+  call <- spec379_calls(text, start = "opal_obj(")
   call <- call[grepl("opal_baseline_map", call)]
-  env <- list2env(list(data = d, parameters = parameters), parent = globalenv())
-  kept <- with_messages(opal_build(eval(parse(text = call), env)))
-  expect_identical(sum(names(opal_rtmb(kept$value)$par) == "par_sel"), 21L)
+  expect_length(call, 1L)
+  env <- list2env(list(...), parent = globalenv())
+  spec379_quiet(eval(parse(text = call), env))
+}
+
+test_that("another layout says the map is not used, and the printed call keeps it", {
+  skip_on_cran()
+  case <- kmult()
+  out <- spec379_capture(opal_build(opal_obj(case$data, case$parameters, model = "baseline")),
+                         "obj_bundled_map_unused")
+  expect_identical(out$n, 1L)
+  expect_match(out$text, "log_k_mult added", fixed = TRUE)
+  expect_match(out$text, "map and bounds")
+  x <- printed(out$text, data = case$data, parameters = case$parameters)
+  # The bundled selectivity values, and the added parameters fixed.
+  expect_identical(nlevels(x$map$par_sel), 21L)
+  expect_true(all(is.na(x$map$log_k_mult)))
+  # With map and bounds both supplied there is nothing to say.
+  both <- spec379_capture(
+    opal_build(opal_obj(case$data, case$parameters, map = get_map(case$parameters),
+                        bounds = out$value$bounds, model = "baseline")),
+    "obj_bundled_map_unused")
+  expect_identical(both$n, 0L)
+})
+
+test_that("the bundled layout takes the bundled map", {
+  expect_true(opal:::.opal_baseline_model_p("opal_baseline", opal_baseline_parameters))
+  expect_false(opal:::.opal_baseline_model_p("opal_baseline", kmult()$parameters))
+})
+
+test_that("Richards and SD growth with default parameters: the call runs", {
+  for (option in list(list(growth_model = "richards"), list(growth_sd_model = "sd"))) {
+    data <- opal_baseline_data
+    data[names(option)] <- option
+    parameters <- spec379_quiet(get_parameters(data, "baseline"))
+    added <- setdiff(names(parameters), names(opal_baseline_parameters))
+    text <- said(parameters, default_parameters = TRUE)
+    for (name in added) expect_match(text, name, fixed = TRUE)
+    expect_match(text, "map and bounds")
+    x <- printed(text, data = data)
+    expect_identical(nlevels(x$map$par_sel), 21L)
+    expect_true(all(is.na(unlist(x$map[intersect(added, c("richards_b", "log_SD1"))]))))
+  }
+})
+
+test_that("only what was not supplied is named, and other arguments are listed", {
+  parameters <- kmult()$parameters
+  text <- said(parameters, supplied = c(map = TRUE, bounds = FALSE))
+  expect_match(text, "so the bounds comes? from get_bounds")
+  expect_no_match(text, "To keep")
+  text <- said(parameters, supplied = c(map = FALSE, bounds = TRUE),
+               given = c("random", "phases"))
+  expect_match(text, "so the map comes from get_map")
+  expect_match(text, "also give your `random`, `phases` and `bounds`", fixed = TRUE)
+  expect_match(text, "`bounds` must match this map", fixed = TRUE)
+})
+
+test_that("the selectivity count is the map's, also when par_sel is random", {
+  parameters <- kmult()$parameters
+  map <- get_map(parameters)
+  free <- rep(NA_integer_, length(parameters$par_sel))
+  free[1:2] <- 1:2
+  map$par_sel <- factor(free)
+  expect_match(said(parameters, map = map), "2 selectivity values are estimated", fixed = TRUE)
+})
+
+test_that("no call is printed when a shared block has another size", {
+  parameters <- kmult()$parameters
+  parameters$log_cpue_q <- c(parameters$log_cpue_q, 0)
+  expect_no_match(said(parameters), "To keep")
 })

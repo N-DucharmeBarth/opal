@@ -49,13 +49,15 @@ Dirichlet(-multinomial). The call for the initial state is
 or a direct edit.
 
 \strong{Bias adjustment.} A fixed deviation and its adjustment belong together.
-From a fitted object, a value other than 0 that goes into a fixed
-deviation with an adjustment of 0 brings the fit's (\code{bias_adj_y} or
+From a fitted object, every fixed deviation that is not 0 after the call,
+or changed in it, takes the fit's adjustment (\code{bias_adj_y} or
 \code{init_bias_adj_a}; without them, 1 for recruitment and 0 for initial
-ages); where \code{cfg} has no bias adjustment rows and the fit's differs, the
-message names it. From a parameter list, a deviation fixed at 0 with an
-adjustment of 0 that gets another value gets 1, as \code{\link[=parameter_values]{parameter_values()}}
-gives it; all other adjustments stay. The adjustment of \strong{estimated}
+ages), whatever \code{cfg} had; one that was 0 and stays 0 keeps its own, so a
+configuration given its own fit does not change. Where \code{cfg} has no bias
+adjustment rows and the fit's differs, the message names it. From a
+parameter list, a fixed deviation that goes from 0 to another value has an
+adjustment of 0 replaced by 1, as \code{\link[=parameter_values]{parameter_values()}} gives it, one that
+goes to 0 gets 0, and all others stay. The adjustment of \strong{estimated}
 deviations is not taken from the fit: set it with
 \code{\link[=parameter_values]{parameter_values()}}\verb{(cfg, "recruitment_bias_adjustment", init = )} or
 \code{"initial_bias_adjustment"}. A deviation added with

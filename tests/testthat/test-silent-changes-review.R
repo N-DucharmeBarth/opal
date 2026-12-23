@@ -64,7 +64,7 @@ test_that("init_from() takes a fitted object's vector, not the default", {
   cfg$parameters <- p[p$parameter != "recruitment_bias_adjustment", ]
   r <- spec379_capture(init_from(cfg, fitted), "init_from_no_rows")
   expect_identical(r$n, 1L)
-  expect_match(r$text, "bias_adj_y), steps 1-5", fixed = TRUE)
+  expect_match(r$text, "bias_adj_y), steps 1-4", fixed = TRUE)
 })
 
 test_that("initial_f rows with their own bounds are named, not rewritten", {
@@ -164,6 +164,7 @@ test_that("a fitted object without bias_adj_y gives recruitment b = 1", {
   values$rdev_y <- rep(0.2, 6)
   fitted$fit <- list(parameters = values)
   fitted$data$bias_adj_y <- NULL
+  expect_identical(spec379_b(cfg), rep(0, 6))
   value <- spec379_quiet(init_from(cfg, fitted))
   expect_identical(spec379_b(value), rep(1, 6))
 })

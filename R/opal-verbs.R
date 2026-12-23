@@ -1200,7 +1200,10 @@ priors <- function(cfg, parameter, target = NULL, version = NULL, prior, par1 = 
 #'   with an adjustment of 0 and is estimated again, or fixed at another value,
 #'   gets 1. Any other adjustment stays. So a ramp is not kept through fixing
 #'   a deviation at 0 and freeing it: fixing writes 0, freeing 1. Nor through
-#'   fixing at 0 and then giving a value: that sets the adjustment to 1. A
+#'   fixing at 0 and then giving a value: that sets the adjustment to 1. Only
+#'   the matched deviations are changed; rows that the call adds are 1 for the
+#'   others. Without `initial_bias_adjustment` rows the model takes 0, also for
+#'   an initial-age deviation given another value. A
 #'   configuration without recruitment bias adjustment rows (1 everywhere) gets
 #'   them when recruitment deviations are fixed at 0.
 #' * **Default priors.** Under the default preset, a prior that is still the

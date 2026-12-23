@@ -1954,13 +1954,15 @@ opal_from_legacy <- function(data, calendar, parameters = NULL, map = NULL, boun
 #'   or a direct edit.
 #'
 #'   **Bias adjustment.** A fixed deviation and its adjustment belong together.
-#'   From a fitted object, a value other than 0 that goes into a fixed
-#'   deviation with an adjustment of 0 brings the fit's (`bias_adj_y` or
+#'   From a fitted object, every fixed deviation that is not 0 after the call,
+#'   or changed in it, takes the fit's adjustment (`bias_adj_y` or
 #'   `init_bias_adj_a`; without them, 1 for recruitment and 0 for initial
-#'   ages); where `cfg` has no bias adjustment rows and the fit's differs, the
-#'   message names it. From a parameter list, a deviation fixed at 0 with an
-#'   adjustment of 0 that gets another value gets 1, as [parameter_values()]
-#'   gives it; all other adjustments stay. The adjustment of **estimated**
+#'   ages), whatever `cfg` had; one that was 0 and stays 0 keeps its own, so a
+#'   configuration given its own fit does not change. Where `cfg` has no bias
+#'   adjustment rows and the fit's differs, the message names it. From a
+#'   parameter list, a fixed deviation that goes from 0 to another value has an
+#'   adjustment of 0 replaced by 1, as [parameter_values()] gives it, one that
+#'   goes to 0 gets 0, and all others stay. The adjustment of **estimated**
 #'   deviations is not taken from the fit: set it with
 #'   [parameter_values()]`(cfg, "recruitment_bias_adjustment", init = )` or
 #'   `"initial_bias_adjustment"`. A deviation added with
@@ -2039,7 +2041,7 @@ init_from <- function(cfg, fit) {
   .opal_legacy_check_shapes(values, ctx)
   # Values the configuration has no rows for, to say so once (#379).
   lost <- list()
-  from_fit <- integer()
+  b_up <- b_down <- integer()
   fit_data <- if (inherits(fit, "opal_obj")) fit$data
   for (name in names(values)) {
     spec <- .opal_legacy_spec(name)
@@ -2081,12 +2083,12 @@ init_from <- function(cfg, fit) {
       bias <- .opal_init_deviation_bias(pt, cfg$parameters, i[keep], which(keep), fit_data)
       pt <- bias$table
       if (!is.null(bias$lost)) lost <- c(lost, list(bias$lost))
-      if (bias$n) {
-        from_fit[[if (name == "rdev_y") "recruitment_deviation" else "initial_deviation"]] <- bias$n
-      }
+      deviation <- if (name == "rdev_y") "recruitment_deviation" else "initial_deviation"
+      if (bias$up) b_up[[deviation]] <- bias$up
+      if (bias$down) b_down[[deviation]] <- bias$down
     }
   }
-  if (length(from_fit)) .opal_init_bias_message(from_fit, fit_data)
+  if (length(b_up) || length(b_down)) .opal_init_bias_message(b_up, b_down, fit_data)
   # After the edit: the printed calls keep what is now in the rows.
   cfg$parameters <- pt
   if (length(lost)) .opal_init_message(cfg, lost, fit_data)

@@ -165,7 +165,7 @@ test_that("a selectivity prior moves by its slot's rule", {
   cfg <- small_cfg()
   i <- cfg$parameters$parameter == "selectivity" & cfg$parameters$index == 1
   old <- cfg$parameters[i, ]
-  skip_if(!nrow(old) || old$prior == "none", "no selectivity prior to move")
+  expect_identical(old$prior, "normal")
   r <- with_messages(parameter_values(cfg, "selectivity", slot = "l50", init = old$init + 5))
   new <- r$value$parameters[i, ]
   expect_identical(new$prior_par1, old$init + 5)
