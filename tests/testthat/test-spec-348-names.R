@@ -107,3 +107,13 @@ test_that("init_from() writes the estimates that opal_estimates() reports", {
   expect_identical(again$label, e$label)
   expect_equal(again$estimate, e$estimate, tolerance = 1e-9)
 })
+
+test_that("seasonal versions of one index have their own catchability labels", {
+  cfg <- spec348_quiet(vary(spec348_config(), "catchability", "CPUE north", by_seasons()))
+  fit <- spec348_attach(spec348_obj(cfg))
+  e <- opal_estimates(fit, sdreport = spec348_sdreport(fit))
+  q <- e[e$parameter == "catchability", ]
+  expect_identical(q$label, paste0(c(paste0("CPUE north_s", 1:4), "2"), ":catchability"))
+  expect_equal(q$estimate, unname(exp(fit$fit$opt$par[names(fit$fit$opt$par) == "log_cpue_q"])))
+  expect_identical(anyDuplicated(e$label), 0L)
+})
