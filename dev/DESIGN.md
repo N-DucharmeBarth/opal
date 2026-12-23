@@ -855,6 +855,7 @@ stage 1b specification has started (#296).
 | Cubic-spline selectivity, with any number of knots (#305) | Blue shark, IOTC yellowfin | After April; not in stage 1b. The place for knots is reserved in the tables |
 | Analytic (profiled-out) catchability | Reserved in the tables | Stage 8 |
 | Age-based and combined age and length selectivity | Albacore, IOTC yellowfin, EPO bigeye | With stage 5 (the two-component design) |
+| Forms that users add: register one from a script, contribute it as a second step; tutorial "Add your own form" for people and agents, with a table of what an entry holds (#384) | Research; forms opal does not have | Selectivity with the splines of stage 5 (#305); growth and natural mortality with stage 8 |
 | MULTIFAN-CL converter on the new configuration | Albacore, WCPO bigeye | With or after stage 4 |
 | Tagging data | IOTC yellowfin, WCPO tunas | Design decision first; implementation longer term |
 | Close-kin (CKMR) likelihood | Albacore (P100d) | Longer term, after sex, areas, stage 7 and conditional age-at-length |
@@ -866,6 +867,7 @@ stage 1b specification has started (#296).
 | Reference-point settings (fleet allocation, benchmark years, SPR targets) in the configuration, so that a saved model says how its reference points were defined *(proposed)* | Blue shark, all | With stage 2 |
 | Growth given as mean length and SD at age *(proposed)* | MULTIFAN-CL models | Stage 8; name reserved before |
 | Francis and McAllister-Ianelli reweighting that writes `var_adjust` *(proposed)* | Models with the multinomial | Stage 3 |
+| `opal_tune_sigma_r()`: sigma_R for penalised fits, tuned between refits (#377) | Models without random effects | With #361 and #373, stage 1b |
 | Composition sample rules: a minimum sample size, and tail compression as in Stock Synthesis *(proposed)* | Parity with SS3 and MULTIFAN-CL | After April |
 | Stock-recruit forms beyond Beverton-Holt *(proposed)* | Sensitivities | Longer term |
 | Recruitment by penalised polynomials, as in MULTIFAN-CL *(proposed)*. The engine study found that it fits fast but follows recruitment less well | Replicating MULTIFAN-CL models | With the MULTIFAN-CL converter, or dropped then |
@@ -904,7 +906,9 @@ first and generalises after April:
 | December | Configuration contract agreed: partition axis, v7 reservations (partitions only) |
 | By 31 December 2026 | Maintenance release 0.2.4 |
 | By 15 January 2027 | Interface and configuration: stage 1a complete |
+| When stage 1a closes (#320) | Pre-release 0.2.9001 from `dev`, tag `v0.2.9001` |
 | December to 26 February 2027 | Stage 1b, the new engine: specification from late December, in parallel with maintenance and stage 1a (to 13 January); engine (11 to 29 January); the work around it (25 January to 12 February); removal of the 0.2.0 engine and validation (15 to 26 February) |
+| After stage 1b | Release 0.3.0 on `main` |
 | March to early April | Stages 5, 6 and 7 at the scope blue shark needs; continuous-F prototype; sex (stages 8 and 11a) with selectivity offsets and sex-by-length compositions; the remaining minimal outputs (stage 3) and converter |
 | Mid-to-late April | Blue shark configured to the SS3 inputs; release frozen |
 | May to July | Projections (stage 2, in time for the ISC plenary); areas and movement (stage 11b), general enough for IOTC yellowfin |
@@ -1020,6 +1024,10 @@ match SS3's hybrid F.
 | One estimated value can be shared by several selectivity versions (`share`; #296, 2026-12-22) | IO yellowfin uses it; merging the versions would drop prior terms |
 | `get_f()` returns the harvest rate of each removal, and annual F as the sum of `-log(1 - H)` (#296, #311, 2026-12-22) | The engine works in harvest rates; analysts expect F |
 | Quantities can be reported after a fit, at the stored optimum (#303, 2026-12-17) | No refit to obtain another standard error |
+| `dev` carries the version 0.2.9000. Stage 1a is a pre-release from `dev`, 0.2.9001, not a release on `main`. The next release from `main` after 0.2.4 is 0.3.0, after stage 1b. 0.2.5 and up stay free for maintenance (2026-12-23) | Several defaults of the new interface change with stage 1b, so results would change twice for users of `main`. A saved fit must show which opal made it |
+| sigma_R in penalised fits: one function that the user calls, `opal_tune_sigma_r()`, with two methods. By default it updates sigma_R between refits, `sqrt(var(dev) + mean(SE^2))`; the other weights `log(sigma_R)` by the sum of b, as Stock Synthesis does. Both return a fit with sigma_R fixed at the answer, or say that there is none. opal's objective does not change (#377, 2026-12-23) | Estimated in a penalised fit, sigma_R comes out far too low. In 600 data sets simulated from Opakapaka, opal today gave a usable answer in 251, the weighting in 317, the update in 560 and random effects in 554 |
+| The new engine keeps both settings of composition tails, with `"accumulate"` the default. `"truncate"` drops the fish outside the size range from the data and from the prediction, and the sample size is that of the fish inside. The behaviour of 0.2.0 stays under the legacy preset; from 0.2.4 opal warns about it (#380, 2026-12-23) | 0.2.0's `"truncate"` adds these fish to the end bins of the data only. In a simulation with 5, 15 and 30% of the fish outside, B0 was 86%, 11% and 606% too high. Dropped on both sides, B0 is right but the data say less about selectivity, so `"accumulate"` is the better default |
+| Users can register a form from their own script (`opal_register_form()`, working name) and contribute it to opal as a second step. Fits and outputs mark it as the user's own, a saved fit keeps its name and a fingerprint of its function, and opal never runs code stored in a file (#384, 2026-12-23) | Trying a form needs no change to opal, and an assessment can still be restricted to reviewed forms |
 
 ## 10. Out of scope
 
