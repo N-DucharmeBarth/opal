@@ -1,0 +1,217 @@
+# Specification tests of #379, point 1: init_from() says which parameters of
+# the fit have no row in `cfg` (id `init_from_no_rows`). Written from the
+# issue and the accepted design only.
+
+# The fit's parameter list: that of the configuration's own model.
+spec379_start <- function(cfg) spec379_build(cfg)$parameters
+
+spec379_full <- function() {
+  spec379_quiet(initial_state(spec379_config(), initial_f = 0.1,
+                              deviations = seq(-0.2, 0.26, by = 0.02)))
+}
+
+test_that("the fit's initial F and deviations are named when cfg has no rows", {
+  cfg <- spec379_config()
+  fit <- spec379_start(spec379_full())
+  out <- spec379_capture(init_from(cfg, fit), "init_from_no_rows")
+  expect_identical(out$n, 1L)
+  expect_match(out$text, "log_init_F_f", fixed = TRUE)
+  expect_match(out$text, "init_rdev_a", fixed = TRUE)
+  expect_match(out$text, "'ll'", fixed = TRUE)
+  expect_match(out$text, "'ps'", fixed = TRUE)
+  # The survey has no catch: its value is the model's default 1e-8.
+  expect_no_match(out$text, "'survey'", fixed = TRUE)
+  # Nothing is added to cfg.
+  expect_identical(nrow(out$value$parameters), nrow(cfg$parameters))
+})
+
+test_that("the printed call runs as printed and then the message is gone", {
+  cfg <- spec379_config()
+  fit <- spec379_start(spec379_full())
+  out <- spec379_capture(init_from(cfg, fit), "init_from_no_rows")
+  calls <- spec379_calls(out$text)
+  expect_gt(length(calls), 0L)
+  cfg2 <- spec379_run(calls, out$value)
+  again <- spec379_capture(init_from(cfg2, fit), "init_from_no_rows")
+  expect_identical(again$n, 0L)
+  f <- spec379_rows(again$value, "initial_f")
+  expect_equal(f$init[match(c("ll", "ps"), f$target)], c(0.1, 0.1), tolerance = 1e-10)
+  d <- spec379_rows(again$value, "initial_deviation")
+  expect_equal(d$init[order(d$index)], seq(-0.2, 0.26, by = 0.02), tolerance = 1e-10)
+})
+
+test_that("rows present: silent", {
+  full <- spec379_full()
+  fit <- spec379_start(full)
+  expect_identical(spec379_capture(init_from(full, fit), "init_from_no_rows")$n, 0L)
+  cfg <- spec379_config()
+  own <- spec379_start(cfg)
+  expect_identical(spec379_capture(init_from(cfg, own), "init_from_no_rows")$n, 0L)
+})
+
+test_that("values equal to what the model takes without a row are silent", {
+  cfg <- spec379_config()
+  fit <- spec379_start(cfg)
+  fit$log_init_F_f <- rep(log(1e-8), 3)
+  fit$init_rdev_a <- rep(0, 24)
+  expect_identical(spec379_capture(init_from(cfg, fit), "init_from_no_rows")$n, 0L)
+  # Compared with a tolerance, not `==`.
+  fit$log_init_F_f <- rep(log(1e-8) * (1 + 4 * .Machine$double.eps), 3)
+  fit$init_rdev_a <- rep(1e-15, 24)
+  expect_identical(spec379_capture(init_from(cfg, fit), "init_from_no_rows")$n, 0L)
+})
+
+test_that("only the elements without a row are named, and kept rows keep their values", {
+  # opal_setup() refuses a row for one fishery of two, init_from() does not.
+  cfg <- spec379_quiet(initial_state(spec379_config(), initial_f = c(ll = 0.05)))
+  fit <- spec379_start(spec379_config())
+  fit$log_init_F_f <- log(c(0.11, 0.22, 1e-8))
+  out <- spec379_capture(init_from(cfg, fit), "init_from_no_rows")
+  expect_identical(out$n, 1L)
+  expect_match(out$text, "'ps'", fixed = TRUE)
+  expect_no_match(out$text, "'survey'", fixed = TRUE)
+  expect_no_match(out$text, "init_rdev_a", fixed = TRUE)
+  f <- spec379_rows(out$value, "initial_f")
+  expect_equal(f$init[f$target == "ll"], 0.11, tolerance = 1e-10)
+  # The printed call must not lose the row that was there.
+  cfg2 <- spec379_run(spec379_calls(out$text), out$value)
+  again <- spec379_capture(init_from(cfg2, fit), "init_from_no_rows")
+  expect_identical(again$n, 0L)
+  f <- spec379_rows(again$value, "initial_f")
+  expect_equal(f$init[match(c("ll", "ps"), f$target)], c(0.11, 0.22), tolerance = 1e-10)
+})
+
+test_that("the printed call keeps the rows of the other initial-state argument", {
+  cfg <- spec379_quiet(initial_state(spec379_config(), initial_f = c(ll = 0.07, ps = 0.08)))
+  fit <- spec379_start(cfg)
+  fit$init_rdev_a <- c(rep(0, 2), 0.3, rep(0, 21))
+  out <- spec379_capture(init_from(cfg, fit), "init_from_no_rows")
+  expect_identical(out$n, 1L)
+  expect_match(out$text, "init_rdev_a", fixed = TRUE)
+  expect_no_match(out$text, "log_init_F_f", fixed = TRUE)
+  cfg2 <- spec379_run(spec379_calls(out$text), out$value)
+  again <- spec379_capture(init_from(cfg2, fit), "init_from_no_rows")
+  expect_identical(again$n, 0L)
+  f <- spec379_rows(again$value, "initial_f")
+  expect_equal(f$init[match(c("ll", "ps"), f$target)], c(0.07, 0.08), tolerance = 1e-10)
+})
+
+test_that("the printed call keeps the initial-state method", {
+  cfg <- spec379_quiet(initial_state(spec379_config(), method = "equilibrium_catch"))
+  fit <- spec379_start(spec379_config())
+  fit$init_rdev_a <- rep(0.1, 24)
+  out <- spec379_capture(init_from(cfg, fit), "init_from_no_rows")
+  expect_identical(out$n, 1L)
+  cfg2 <- spec379_run(spec379_calls(out$text), out$value)
+  expect_identical(setting(cfg2, "initial_state"), "equilibrium_catch")
+})
+
+test_that("theta without rows: named, with a call that runs", {
+  cfg <- spec379_config()
+  multinomial <- spec379_quiet(weights(cfg, "length_composition",
+                                       distribution = "multinomial"))
+  p <- multinomial$parameters
+  multinomial$parameters <- p[p$parameter != "length_comp_theta", ]
+  fit <- spec379_start(cfg)
+  fit$log_lf_tau <- rep(log(3), 3)
+  out <- spec379_capture(init_from(multinomial, fit), "init_from_no_rows")
+  expect_identical(out$n, 1L)
+  expect_match(out$text, "log_lf_tau", fixed = TRUE)
+  expect_match(out$text, "'survey'", fixed = TRUE)
+  calls <- spec379_calls(out$text)
+  expect_gt(length(calls), 0L)
+  cfg2 <- spec379_run(calls, out$value)
+  again <- spec379_capture(init_from(cfg2, fit), "init_from_no_rows")
+  expect_identical(again$n, 0L)
+  expect_equal(spec379_rows(again$value, "length_comp_theta")$init, rep(3, 3),
+               tolerance = 1e-10)
+  # theta = 1 (log 0) is what the model takes without a row.
+  fit$log_lf_tau <- rep(0, 3)
+  expect_identical(spec379_capture(init_from(multinomial, fit), "init_from_no_rows")$n, 0L)
+})
+
+test_that("theta of a composition type cfg does not have is silent", {
+  cfg <- spec379_config()
+  fit <- spec379_start(cfg)
+  fit$log_wf_tau <- rep(log(3), 3)
+  expect_identical(spec379_capture(init_from(cfg, fit), "init_from_no_rows")$n, 0L)
+})
+
+test_that("catchability and index terms: named with indices, silent without", {
+  cfg <- spec379_config()
+  fit <- spec379_start(cfg)
+  none <- cfg
+  none$parameters <- none$parameters[!none$parameters$parameter %in%
+                                       c("catchability", "index_creep"), ]
+  out <- spec379_capture(init_from(none, fit), "init_from_no_rows")
+  expect_identical(out$n, 1L)
+  expect_match(out$text, "log_cpue_q", fixed = TRUE)
+  expect_match(out$text, "cpue_creep", fixed = TRUE)
+  expect_match(out$text, "'cpue'", fixed = TRUE)
+  # A model without indices has no such elements to drop. (init_from() itself
+  # refuses values for them: legacy_shape.)
+  without <- spec379_config(indices = FALSE)
+  other <- spec379_start(without)
+  expect_identical(spec379_capture(init_from(without, other), "init_from_no_rows")$n, 0L)
+})
+
+test_that("selectivity: only the slots the form uses are named", {
+  cfg <- spec379_config()
+  fit <- spec379_start(cfg)
+  # Slots the logistic form does not use (3 to 6), without rows, any value.
+  p <- cfg$parameters
+  trimmed <- cfg
+  trimmed$parameters <- p[!(p$parameter == "selectivity" & p$index > 2L), ]
+  unused <- fit
+  unused$par_sel[, 3:6] <- 1
+  expect_identical(spec379_capture(init_from(trimmed, unused), "init_from_no_rows")$n, 0L)
+  # A used slot without a row.
+  short <- cfg
+  short$parameters <- p[!(p$parameter == "selectivity" & p$version == "ps" & p$index == 2L), ]
+  out <- spec379_capture(init_from(short, fit), "init_from_no_rows")
+  expect_identical(out$n, 1L)
+  expect_match(out$text, "par_sel", fixed = TRUE)
+  expect_match(out$text, "'ps'", fixed = TRUE)
+  expect_no_match(out$text, "'ll'", fixed = TRUE)
+})
+
+test_that("other elements are always reported, and values are placed as before", {
+  cfg <- spec379_config()
+  fit <- spec379_start(cfg)
+  fit$log_B0 <- log(15000)
+  fit$log_h <- log(0.7)
+  fit$rdev_y <- seq(-0.3, 0.2, by = 0.1)
+  short <- cfg
+  short$parameters <- cfg$parameters[cfg$parameters$parameter != "steepness", ]
+  out <- spec379_capture(init_from(short, fit), "init_from_no_rows")
+  expect_identical(out$n, 1L)
+  expect_match(out$text, "log_h", fixed = TRUE)
+  expect_equal(spec379_rows(out$value, "B0")$init, 15000, tolerance = 1e-10)
+  expect_equal(spec379_rows(out$value, "recruitment_deviation")$init,
+               seq(-0.3, 0.2, by = 0.1))
+  # The same placement as with the row present.
+  full <- spec379_quiet(init_from(cfg, fit))
+  expected <- full$parameters[full$parameters$parameter != "steepness", ]
+  row.names(expected) <- NULL
+  got <- out$value$parameters
+  row.names(got) <- NULL
+  expect_equal(got, expected)
+})
+
+test_that("an opal_obj with a fit is reported too, and the rebuilt model matches it", {
+  cfg <- spec379_config()
+  original <- spec379_quiet(initial_state(cfg, initial_f = c(ll = 0.05, ps = 0.04),
+                                          deviations = rep(0.1, 24)))
+  original <- spec379_quiet(parameter_values(original, "initial_deviation", estimate = TRUE))
+  x <- spec379_quiet(opal_fit(opal_obj(opal_setup(original)), check = FALSE,
+                              control = list(iter.max = 3, eval.max = 5)))
+  out <- spec379_capture(init_from(cfg, x), "init_from_no_rows")
+  expect_identical(out$n, 1L)
+  cfg2 <- spec379_run(spec379_calls(out$text), out$value)
+  again <- spec379_capture(init_from(cfg2, x), "init_from_no_rows")
+  expect_identical(again$n, 0L)
+  # ?init_from: free a deviation that the fit estimated.
+  cfg3 <- spec379_quiet(parameter_values(again$value, "initial_deviation", estimate = TRUE))
+  y <- spec379_build(cfg3)
+  expect_equal(y$build$objective, x$fit$opt$objective, tolerance = 1e-8)
+})
