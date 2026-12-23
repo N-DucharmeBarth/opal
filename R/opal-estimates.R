@@ -52,8 +52,12 @@
 #'   rows or fixed values, the selectivity rows are the engine's. A `cfg` that
 #'   is not the fit's (other fleets, forms, bases, grids, `dt`, length units or
 #'   versions, or one the engine cannot run) is an error
-#'   (`opal_estimates_config`).
+#'   (`opal_estimates_config`), as is one with another number of model steps,
+#'   indices or age classes. A fit without the record cannot tell two periods of
+#'   the same length apart: check that the years are the fit's.
 #' @param sdreport The `RTMB::sdreport()` of the fit, or `NULL` to compute it.
+#'   One made at other parameter values is an error
+#'   (`opal_estimates_argument`).
 #'   Standard errors are `NA` when it cannot be computed.
 #' @return A data frame with
 #' * `label`: a name made from the table's keys: `<version>:<slot>` for
@@ -75,7 +79,8 @@
 #'   [opal_check()]'s `metrics$at_bounds` (within tolerance of the bound with
 #'   the gradient pointing out of it). The gradient is the current fit check's,
 #'   else the `sdreport`'s (computed or given); with neither (an unchecked fit
-#'   and `sdreport = FALSE`), and for random effects, `at_bound` is `NA`.
+#'   and `sdreport = FALSE`), and for random effects, `at_bound` is `NA`. The standard
+#'   error of a parameter held at a bound is not meaningful.
 #' * `origin`: `"default"`, `"data"`, `"preset"` or `"user"`, the row's
 #'   `origin` in the table when the model was built.
 #' * `engine_name`: an element of a vector has its place in it; a random effect
@@ -123,6 +128,14 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
       sdreport <- tryCatch(suppressWarnings(RTMB::sdreport(opal_rtmb(fit))),
                            error = function(e) NULL)
     }
+    # A supplied sdreport of another point would give its standard errors to
+    # these estimates.
+    if (length(par) && !is.null(sdreport) &&
+        !isTRUE(all.equal(unname(sdreport$par.fixed), unname(par), tolerance = 1e-6))) {
+      .opal_abort("estimates_argument", paste0(
+        "opal_estimates(): `sdreport` was not made at this fit's estimates; leave it NULL, or ",
+        "give RTMB::sdreport(opal_rtmb(fit))."))
+    }
     est <- tryCatch(suppressWarnings(summary(sdreport, "fixed")), error = function(e) NULL)
     if (!is.null(est) && nrow(est) == length(par)) se[] <- est[, "Std. Error"]
     if (length(fit$random)) {
@@ -141,7 +154,12 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
 .opal_estimates_table <- function(cfg, par, se, fit, ctx = NULL, random_se = NULL,
                                   sdreport = NULL) {
   if (is.null(ctx)) ctx <- .opal_estimates_context(cfg, fit)
-  names_ctx <- .opal_names_context(fit, ctx, cfg)
+  # A `cfg` whose shared selectivity versions the fit's map no longer shares
+  # (opal_update(map =)) does not name the selectivity, as without `cfg`.
+  sel <- if (!is.null(cfg) && is.null(.opal_sel_recorded_versions(fit, ctx$sel_version))) {
+    NULL
+  } else ctx
+  names_ctx <- .opal_names_context(fit, sel, cfg)
   elements <- .opal_fit_elements(fit, names_ctx)
   rows <- if (is.null(elements)) NULL else .opal_estimate_rows(elements)
   if (is.null(rows) || !nrow(rows)) return(.opal_estimates_empty())
@@ -211,6 +229,25 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
     fail(sprintf("%d fleets in `cfg`, %d in the fit", length(ctx$fleets),
                  as.integer(data$n_fishery)))
   }
+  # The names need the fit's dimensions: its steps, indices and age classes.
+  if (!is.null(cfg)) {
+    if (!is.null(data$n_year) && nrow(cfg$calendar) != data$n_year) {
+      fail(sprintf("%d model steps in `cfg`, %d in the fit", nrow(cfg$calendar),
+                   as.integer(data$n_year)))
+    }
+    cpue <- data$cpue_data
+    n_index <- data$n_index %||% if (NROW(cpue)) {
+      max(c(cpue$index, length(fit$parameters$log_cpue_q), 1L))
+    }
+    if (!is.null(n_index) && nrow(ctx$index_split) != n_index) {
+      fail(sprintf("%d indices in `cfg`, %d in the fit", nrow(ctx$index_split),
+                   as.integer(n_index)))
+    }
+    if (!is.null(data$n_age) && !is.null(ctx$n_age) && ctx$n_age != data$n_age) {
+      fail(sprintf("%d age classes in `cfg`, %d in the fit", as.integer(ctx$n_age),
+                   as.integer(data$n_age)))
+    }
+  }
   # What the fit recorded of its configuration (opal_obj(opal_setup(cfg)); absent for older
   # fits): the fleets, dt and the length units, which the engine's data do not carry.
   s <- fit$configuration$setup
@@ -263,43 +300,6 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
   invisible(NULL)
 }
 
-# The width guard on the estimated slots (setup_selectivity_implausible_width, a
-# message), with the same findings as opal_setup()'s: one pass per version over
-# every cell that uses an estimated element (before de-duplication), the slots
-# the fit does not estimate taken from the fit's own engine values (`par_sel`,
-# a matrix of fleets by slots) or, without them, the configuration's `init`.
-.opal_estimates_width_guard <- function(cfg, estimates, ctx, par_sel = NULL) {
-  for (version in unique(estimates$version[!is.na(estimates$version)])) {
-    f <- match(version, ctx$sel_version)
-    q <- ctx$sel_quantity[f]
-    form <- ctx$sel_form[f]
-    grid <- ctx$sel_grids[[q]]
-    tab <- .opal_selectivity_slots[[form]]
-    if (is.null(grid) || is.null(tab)) next
-    e <- estimates[estimates$version == version, , drop = FALSE]
-    value <- stats::setNames(rep(NA_real_, 6L), tab$slot)
-    if (!is.null(cfg)) {
-      cp <- cfg$parameters
-      cp <- cp[cp$parameter == "selectivity" & cp$quantity == q & cp$version == version &
-                 cp$group == .opal_default_group, , drop = FALSE]
-      value[] <- cp$init[match(seq_len(6L), cp$index)]
-    }
-    if (is.matrix(par_sel) && f <= nrow(par_sel) && ncol(par_sel) == 6L) {
-      value[] <- .opal_sel_to_natural(unname(par_sel[f, ]), tab$kind, grid$mu, grid$s)
-    }
-    shown <- if (q == "selectivity_age") tab$age else tab$slot
-    u <- e[!duplicated(e$slot), , drop = FALSE]
-    value[tab$slot[match(u$slot, shown)]] <- u$estimate
-    estimated <- stats::setNames(shown %in% e$slot, tab$slot)
-    if (anyNA(value)) next
-    for (finding in .opal_sel_width_findings(form, value, estimated, grid, q)) {
-      .opal_inform("setup_selectivity_implausible_width",
-                   .opal_sel_width_message(version, finding, grid))
-    }
-  }
-  invisible(NULL)
-}
-
 # The context of a fit's selectivity: from `cfg` when given (checked against the fit and,
 # when the fit has a record, against its versions), else from the fit's own record and
 # data (#342's `configuration$setup`, plus the engine's forms and grids); NULL when there
@@ -328,8 +328,7 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
 # cannot be trusted: opal_update(map =, parameters =) can change what the fleets share after
 # the record was made, and fleets that name one version must still share their map row and
 # fixed values (a profile fixes shared elements together, so it keeps them).
-.opal_sel_recorded_versions <- function(fit) {
-  v <- fit$configuration$setup$sel_versions
+.opal_sel_recorded_versions <- function(fit, v = fit$configuration$setup$sel_versions) {
   if (is.null(v)) return(NULL)
   v <- as.character(v)
   shared <- which(duplicated(v) | duplicated(v, fromLast = TRUE))
@@ -377,14 +376,6 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
        sel_form = forms, sel_grids = list(selectivity_length = length_grid,
                                           selectivity_age = age_grid),
        n_age = data$n_age, min_age = data$min_age %||% 1L)
-}
-
-# Engine labels only (an older fit, no configuration): the estimated par_sel elements by
-# name, with the engine value and no unit.
-.opal_estimates_engine_table <- function(par, se, names_sel) {
-  data.frame(label = names_sel, version = NA_character_, slot = NA_character_,
-             unit = NA_character_, estimate = unname(par), se = unname(se),
-             engine_name = names_sel, stringsAsFactors = FALSE)
 }
 
 # The names of the parameters at their bounds for summary(): an element reads

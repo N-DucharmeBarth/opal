@@ -268,10 +268,18 @@ test_that("labels that collide are told apart by quantity, else numbered", {
   expect_identical(.opal_unique_labels(elements)$label, c("x (2)", "x (1)", "y (r)", "y (s)"))
 })
 
-test_that("a diagnostic year is the calendar year the step starts in", {
-  cal <- as.data.frame(.opal_calendar(2001L, 2002L, 1, 10L)[c("year", "step_in_year", "t_start")])
-  expect_identical(.opal_step_time(list(calendar = cal, per_year = 1L), 1:2)$year,
-                   c(2000L, 2001L))
+test_that("a diagnostic year is the calendar year the step ends in", {
+  columns <- c("year", "step_in_year", "t_start", "dt")
+  year <- function(dt, month, step) {
+    cal <- as.data.frame(.opal_calendar(2001L, 2002L, dt, month)[columns])
+    per_year <- as.integer(round(1 / dt))
+    .opal_step_time(list(calendar = cal, per_year = per_year,
+                         slots = as.character(seq_len(per_year))), step)$year
+  }
+  # October to September: the annual step crosses a year end.
+  expect_identical(year(1, 10L, 1:2), c(2001L, 2002L))
+  # Quarterly steps within one calendar year do not change.
+  expect_identical(year(0.25, 10L, 1:4), c(2000L, 2001L, 2001L, 2001L))
 })
 
 test_that("a cfg with other index names is not the fit's configuration", {
@@ -300,4 +308,141 @@ test_that("B0 has a mass unit only while spawning output is mature biomass", {
   potential$parameters$parameter[row] <- "spawning_potential"
   names_record <- .opal_names_record(potential, .opal_adapter_context(z$cfg), list())
   expect_null(names_record$b0_unit)
+})
+
+# Review of the branch before the PR ------------------------------------------------------------
+
+test_that("a cfg with other steps, indices or ages is not the fit's (no record)", {
+  skip_on_cran()
+  z <- io_yft_named()
+  bare <- z$fit
+  bare$configuration$setup <- NULL
+  ctx <- .opal_adapter_context(z$cfg)
+  check <- function(data) {
+    other <- bare
+    other$data[names(data)] <- data
+    expect_error(.opal_estimates_check(z$cfg, ctx, other), class = "opal_estimates_config")
+  }
+  expect_no_error(.opal_estimates_check(z$cfg, ctx, bare))
+  check(list(n_year = bare$data$n_year + 4L))
+  check(list(n_index = 2L))
+  check(list(n_age = bare$data$n_age + 1L))
+})
+
+# opakapaka (two indices) with one q, creep, tau and omega for both.
+recycled_q_fit <- function() {
+  if (is.null(.opal_test_cache$recycled_q)) {
+    q <- opaka_quickstart_inputs()
+    d <- q$data; p <- q$parameters; m <- q$map
+    d$priors <- NULL
+    p$log_cpue_q <- 0
+    m$log_cpue_q <- NULL
+    for (n in c("cpue_creep", "log_cpue_tau", "log_cpue_omega")) {
+      p[[n]] <- p[[n]][1]
+      m[[n]] <- factor(NA)
+    }
+    cfg <- nm_quiet(opal_from_legacy(d, list(first_year = 1949, dt = 1), p, m))
+    obj <- nm_quiet(opal_obj(opal_setup(cfg)))
+    opt <- list(par = opal_rtmb(obj)$par, objective = 0, convergence = 0L)
+    opt$objective <- as.numeric(opal_rtmb(obj)$fn(opt$par))
+    .opal_test_cache$recycled_q <- nm_quiet(opal_attach_fit(obj, opt, check = FALSE))
+  }
+  .opal_test_cache$recycled_q
+}
+
+test_that("one q for several indices is one named row in table units", {
+  skip_on_cran()
+  fit <- recycled_q_fit()
+  e <- opal_estimates(fit, sdreport = FALSE)
+  row <- e[e$engine_name == "log_cpue_q", ]
+  indices <- fit$configuration$setup$index_names
+  expect_identical(row$parameter, "catchability")
+  expect_identical(row$target, NA_character_)
+  expect_identical(row$label, paste0(fit$configuration$setup$index_versions[1], ":catchability"))
+  expect_identical(row$shared, paste0(fit$configuration$setup$index_versions[2], ":catchability"))
+  expect_equal(row$estimate, exp(fit$fit$opt$par[["log_cpue_q"]]))
+  expect_identical(.opal_sel_labels(fit)[["log_cpue_q"]], row$label)
+})
+
+test_that("growth_rmax is a length per year", {
+  expect_identical(.opal_parameter_unit("growth_rmax", list(length_units = "cm")), "cm/yr")
+  expect_identical(.opal_parameter_unit("growth_rmax", list()), NA_character_)
+})
+
+test_that("a record without catchability versions does not invent one", {
+  skip_on_cran()
+  z <- io_yft_named()
+  old <- z$fit
+  old$configuration$setup$index_versions <- NULL
+  e <- opal_estimates(old, sdreport = FALSE)
+  row <- e[e$parameter == "catchability", ]
+  expect_identical(row$label, "llcpue:catchability")
+  expect_identical(row$version, NA_character_)
+})
+
+test_that("B0 loses its unit when the fecundity values are edited in the table", {
+  skip_on_cran()
+  z <- io_yft_named()
+  expect_true(.opal_spawning_is_biomass(z$cfg))
+  edited <- z$cfg
+  w <- edited$parameters$parameter == "fecundity"
+  edited$parameters$init[w] <- edited$parameters$init[w] * 1e6
+  expect_false(.opal_spawning_is_biomass(edited))
+  expect_null(.opal_names_record(edited, .opal_adapter_context(edited), list())$b0_unit)
+})
+
+test_that("an sdreport made at other values is an error", {
+  skip_on_cran()
+  z <- io_yft_named()
+  report <- nm_quiet(RTMB::sdreport(opal_rtmb(z$fit)))
+  report$par.fixed[1] <- report$par.fixed[1] + 0.1
+  expect_error(opal_estimates(z$fit, sdreport = report), class = "opal_estimates_argument")
+})
+
+test_that("a mirror split by opal_update(map =) keeps engine rows with and without cfg", {
+  skip_on_cran()
+  q <- opaka_quickstart_inputs()
+  cfg <- nm_quiet(opal_from_legacy(q$data, list(first_year = 1949, dt = 1), q$parameters, q$map))
+  cfg <- nm_quiet(vary(cfg, "selectivity_length", "fleet_2", by = by_mirror("fleet_1")))
+  obj <- nm_quiet(opal_build(opal_obj(nm_quiet(opal_setup(cfg)))))
+  map <- matrix(as.integer(obj$map$par_sel), 3)
+  map[2, !is.na(map[2, ])] <- max(map, na.rm = TRUE) + seq_len(sum(!is.na(map[2, ])))
+  obj <- nm_quiet(opal_build(opal_update(obj, map = utils::modifyList(
+    obj$map, list(par_sel = factor(as.vector(map)))), bounds = NULL)))
+  opt <- list(par = opal_rtmb(obj)$par, convergence = 0L)
+  opt$objective <- as.numeric(opal_rtmb(obj)$fn(opt$par))
+  fit <- nm_quiet(opal_attach_fit(obj, opt, check = FALSE))
+  for (e in list(opal_estimates(fit, sdreport = FALSE),
+                 opal_estimates(fit, cfg, sdreport = FALSE))) {
+    sel <- e[grepl("^par_sel", e$engine_name), ]
+    expect_identical(sel$label, sel$engine_name)
+  }
+})
+
+test_that("a name that is one fleet's id and another's label is an error naming both", {
+  named <- list(fleets = c("a", "b"), fleet_labels = c("b", "c"))
+  expect_error(.opal_composition_fishery("b", named, 2L), "fleet 2 .*fleet 1",
+               class = "opal_composition_argument")
+  expect_identical(.opal_composition_fishery(c("a", "c"), named, 2L), c(1L, 2L))
+})
+
+test_that("OSA panels are in index, then fleet order", {
+  skip_on_cran()
+  z <- io_yft_named()
+  p <- plot_osa_residuals(nm_quiet(opal_osa(z$fit)))
+  fleets <- z$fit$configuration$setup$fleet_labels
+  expected <- c("CPUE llcpue", paste("LF", fleets), paste("WF", fleets))
+  expect_identical(levels(p$data$dataset), expected)
+})
+
+test_that("each element keeps its own row's origin", {
+  z <- io_yft_named()
+  cfg <- nm_quiet(parameter_values(z$cfg, "length_comp_theta", target = "fishing_gi_4",
+                                   init = 1))
+  obj <- nm_quiet(opal_obj(opal_setup(cfg)))
+  origin <- .opal_record_origin(obj$configuration$setup, "log_lf_tau", obj$data$n_fishery)
+  p <- cfg$parameters[cfg$parameters$parameter == "length_comp_theta", ]
+  fleets <- as.character(cfg$data$fleets$fleet)
+  expect_identical(origin, p$origin[match(fleets, p$target)])
+  expect_gt(length(unique(origin)), 1L)
 })

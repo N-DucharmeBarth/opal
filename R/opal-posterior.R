@@ -238,7 +238,15 @@ plot_prior_posterior <- function(x, parameters = NULL) {
       "configuration); give `fishery` as numbers."))
   }
   i <- match(fishery, named$fleets)
-  i[is.na(i)] <- match(fishery[is.na(i)], named$fleet_labels)
+  label <- match(fishery, named$fleet_labels)
+  both <- which(!is.na(i) & !is.na(label) & i != label)
+  if (length(both)) {
+    k <- both[1L]
+    .opal_abort("composition_argument", sprintf(
+      "plot_composition(): '%s' is the id of fleet %d ('%s') and the label of fleet %d ('%s'); give its number.",
+      fishery[k], i[k], named$fleets[i[k]], label[k], named$fleets[label[k]]))
+  }
+  i[is.na(i)] <- label[is.na(i)]
   if (anyNA(i)) {
     .opal_abort("composition_argument", sprintf(
       "plot_composition(): unknown fleet(s) %s; fleets: %s.",

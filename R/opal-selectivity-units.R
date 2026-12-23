@@ -458,7 +458,7 @@
 # form and rows: the slots by name (the unused ones hidden), the estimated
 # ones starred, with value, unit and prior, then the derived quantities
 # (`peak2`, `L95` or the descending limb's L50), never rows. A
-# `selectivity_age` version shows the age names (A50, ...).
+# `selectivity_age` version shows the age names (a50, ...).
 .opal_sel_describe <- function(cfg) {
   p <- cfg$parameters
   v <- cfg$versions
