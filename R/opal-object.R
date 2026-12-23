@@ -1236,7 +1236,7 @@ summary.opal_obj <- function(object, ...) {
     mcmc = if (is.null(object$mcmc)) NULL else list(chains = object$mcmc$chains,
       retained = object$mcmc$iter,
       predates_fit = !identical(object$mcmc$fit_id, object$identity$fit)),
-    at_bounds = at_bounds, at_bounds_labelled = .opal_label_bounds(object, at_bounds),
+    at_bounds = at_bounds, at_bounds_labelled = .opal_sel_label_bounds(object, at_bounds),
     attempts = length(object$mcmc_history), metadata = object$provenance$metadata,
     phases = .opal_phases_summary(object)),
     class = c("summary.opal_obj", "list"))

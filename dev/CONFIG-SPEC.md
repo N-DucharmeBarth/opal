@@ -1705,10 +1705,15 @@ changing the fit object's identity or its engine side (#337, #342, #348).
   `expit(p) (1 - expit(p))` for probabilities, the derivative of
   `s sqrt(log 2 exp(p))` for double normal widths) and `"direct"` otherwise.
   Random effects (`effect = "random"`) are predictions: the mode and the
-  conditional prediction SE of `sdreport`'s random block. Deviations are
+  standard error of prediction of `sdreport`'s random block, which includes
+  the fixed effects' uncertainty. A back-transformed log value is a median; no
+  bias correction is applied. Deviations are
   reported as deviations (not as recruitment, and before bias adjustment);
-  catchability is the centred q. `at_bound` is closeness to the fit's bounds
-  within opal's bound tolerance. Without the record and without `cfg`, rows
+  catchability is the centred q. `at_bound` follows the one rule of
+  `metrics$at_bounds` (from the current fit check, else the stored gradient);
+  nothing is evaluated for it. Elements sharing an estimate can differ in
+  table value; the row is the first's. `B0` has the biomass unit where
+  fecundity is the default (weight), else `NA`. Without the record and without `cfg`, rows
   are the engine's: `label` and `engine_name` the `opt$par` names, the keys,
   `unit` and `origin` `NA`, values on the engine scale. A supplied `cfg` is
   checked against the fit (`estimates_config`: fleets, forms, bases, length

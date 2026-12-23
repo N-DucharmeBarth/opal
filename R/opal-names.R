@@ -31,7 +31,14 @@
   }
   base <- unlist(ctx$base_version)
   base <- base[base != "base"]
-  list(index_versions = as.character(ctx$index_split$version),
+  # Spawning output is in the biomass unit where fecundity is opal's default
+  # (weight: mature biomass); other fecundity units are not known.
+  fecundity <- pt$origin[pt$parameter == "fecundity"]
+  b0_unit <- if (length(fecundity) && all(fecundity == "default") &&
+                 !any(pt$parameter == "spawning_potential")) {
+    .opal_biomass_unit_name(.opal_setting(cfg, "mass_units"), .opal_setting(cfg, "count_units"))
+  }
+  list(b0_unit = b0_unit, index_versions = as.character(ctx$index_split$version),
        stock_version = if (!identical(ctx$stock_version, .opal_default_pool)) ctx$stock_version,
        base_version = if (length(base)) base,
        k_mult_index = if (length(ctx$k_mult_ages)) as.integer(ctx$k_mult_ages - ctx$min_age + 1L),
@@ -72,8 +79,9 @@
 }
 
 # The unit of a parameter's table value (NA: unitless, or a unit the fit's
-# record does not know, such as B0's spawning output).
+# record does not know, such as B0's spawning output with a user's fecundity).
 .opal_parameter_unit <- function(parameter, record) {
+  if (parameter == "B0") return(record$b0_unit %||% NA_character_)
   if (parameter %in% c("growth_L0", "growth_L1", "growth_L2", "growth_sd_1", "growth_sd_2")) {
     return(record$length_units %||% NA_character_)
   }
@@ -253,10 +261,11 @@
   out
 }
 
-# Labels of a fit's estimated fixed effects, keyed by their opt$par name
+# Labels of a fit's estimated fixed effects (selectivity and every other
+# parameter; the name is #337's), keyed by their opt$par name
 # (`par_sel[14]`, `log_B0`): NULL when the object has no record; an element
 # that cannot be named is left out.
-.opal_par_labels <- function(x) {
+.opal_sel_labels <- function(x) {
   if (is.null(x$configuration$setup) || is.null(x$parameters) && is.null(x$fit$parameters)) {
     return(NULL)
   }

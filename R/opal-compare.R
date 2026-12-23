@@ -266,7 +266,7 @@ opal_compare <- function(..., what = c("fit", "diagnostics"), parameters = FALSE
     # fit's record ("<version>:<slot>", "B0", ...). The column is always there with `parameters =
     # TRUE` (NA where it does not apply), so the schema depends on the arguments only. The
     # differences stay on the engine scale.
-    named <- .opal_par_labels(fits[[reference]])
+    named <- .opal_sel_labels(fits[[reference]])
     out$largest_diff_label <- if (is.null(named)) NA_character_ else
       unname(named[out$largest_diff])
   }

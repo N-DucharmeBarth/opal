@@ -13,7 +13,10 @@
 #' at a bound. The fit itself keeps the engine's parameters: `engine_name` is
 #' the name (`par_sel[4]`, `log_B0`) that [opal_par_index()] and the fit's
 #' `opt$par` use. Fixed parameters have no row; an estimate shared by several
-#' elements (a map, a `share` label, fleets on one selectivity version) has one.
+#' elements (a map, a `share` label, fleets on one selectivity version) has one,
+#' the first element's, and `shared` names the others. Their table values can
+#' differ from the row's (for example, selectivity shared by versions with
+#' different forms).
 #'
 #' **Standard errors** are in table units. Where the table value is a
 #' transform of the engine's parameter (a log, a rate per step, a selectivity
@@ -22,8 +25,15 @@
 #' on; CONFIG-SPEC 5.12a). `"direct"` marks a value that needs none (a
 #' deviation, for example). Rows of random effects (`effect = "random"`) are
 #' predictions, not estimates: the value is the mode of the random effects and
-#' the standard error that of [RTMB::sdreport()]'s random block, which
-#' includes the uncertainty of the fixed effects. A deviation is reported as
+#' the standard error is the standard error of prediction of
+#' [RTMB::sdreport()]'s random block (`diag.cov.random`), which includes the
+#' uncertainty of the fixed effects (an `sdreport` you give that was made with
+#' `ignore.parm.uncertainty = TRUE` does not).
+#'
+#' The standard error belongs to `estimate`, the back-transformed value: for a
+#' log-transformed parameter `estimate` is the exponential of the engine's
+#' estimate, so it estimates a median rather than a mean, and no bias
+#' correction is applied. A deviation is reported as
 #' the deviation itself (log scale), before bias adjustment, not as
 #' recruitment. `catchability` is the centred q (see [opal_catchability()]).
 #' An estimated width the grid cannot inform is reported once, by
@@ -59,8 +69,10 @@
 #' * `unit`, `estimate`, `se`, `se_method` (see above).
 #' * `effect` (`"fixed"` or `"random"`) and `shared`: the labels of the other
 #'   elements held by the same estimate, `"; "`-separated, or `NA`.
-#' * `at_bound`: `TRUE` when a fixed effect is within opal's bound tolerance of
-#'   the fit's lower or upper bound (`NA` for random effects).
+#' * `at_bound`: `TRUE` when a fixed effect is held at a bound by the rule of
+#'   [opal_check()]'s `metrics$at_bounds` (within tolerance of the bound with
+#'   the gradient pointing out of it). `NA` for random effects, and for a fit
+#'   with neither a current fit check nor a stored gradient.
 #' * `origin`: `"default"`, `"data"`, `"preset"` or `"user"`, the row's
 #'   `origin` in the table when the model was built.
 #' * `engine_name`.
@@ -125,13 +137,7 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
   table <- .opal_table_values(rows, names_ctx$dt)
   row_se <- row_se * abs(table$slope)
   at_bound <- rep(NA, nrow(rows))
-  if (length(fixed)) {
-    lower <- rep_len(as.numeric(fit$bounds$lower %||% -Inf), length(par))
-    upper <- rep_len(as.numeric(fit$bounds$upper %||% Inf), length(par))
-    tolerance <- .opal_bound_tolerance(lower, upper)
-    at <- unname(par) - lower <= tolerance | upper - unname(par) <= tolerance
-    at_bound[fixed] <- at & !is.na(at)
-  }
+  at_bound[fixed] <- .opal_estimates_at_bound(fit, par)
   method <- table$method
   method[is.na(row_se)] <- NA_character_
   data.frame(label = rows$label, quantity = rows$quantity, parameter = rows$parameter,
@@ -142,6 +148,22 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
              effect = ifelse(rows$random, "random", "fixed"), shared = rows$shared,
              at_bound = at_bound, origin = rows$origin, engine_name = rows$engine_name,
              stringsAsFactors = FALSE)
+}
+
+# Which fixed effects are held at a bound, by opal's one rule (.opal_kkt_held(),
+# that of metrics$at_bounds): the current fit check's list, else the gradient
+# stored with the fit. NA where neither exists; the model is not evaluated.
+.opal_estimates_at_bound <- function(fit, par) {
+  record <- fit$validation$fit
+  if (!is.null(record) && is.data.frame(record$metrics$at_bounds) &&
+      .opal_validation_current(fit, "fit")) {
+    return(.opal_expand_parameter_names(names(par)) %in% record$metrics$at_bounds$parameter)
+  }
+  gradient <- fit$fit$diagnostics$optimisation$gradient
+  if (length(gradient) != length(par) || !identical(names(gradient), names(par))) {
+    return(rep(NA, length(par)))
+  }
+  .opal_kkt_held(par, gradient, fit$bounds$lower, fit$bounds$upper)
 }
 
 .opal_estimates_empty <- function() {
@@ -341,7 +363,7 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
 # The names of the parameters at their bounds for summary(): an element reads
 # "<label> <value> <unit> (<engine name>)", its value in table units; one that
 # cannot be named is unchanged. Without a record it returns the names as they are.
-.opal_label_bounds <- function(x, at_bounds) {
+.opal_sel_label_bounds <- function(x, at_bounds) {
   if (!length(at_bounds) || is.null(x$configuration$setup)) return(at_bounds)
   par <- x$fit$opt$par
   e <- tryCatch(suppressWarnings(suppressMessages(

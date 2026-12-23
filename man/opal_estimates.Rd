@@ -41,8 +41,10 @@ by step) and \code{age} (rows by age, years).
 \item \code{unit}, \code{estimate}, \code{se}, \code{se_method} (see above).
 \item \code{effect} (\code{"fixed"} or \code{"random"}) and \code{shared}: the labels of the other
 elements held by the same estimate, \code{"; "}-separated, or \code{NA}.
-\item \code{at_bound}: \code{TRUE} when a fixed effect is within opal's bound tolerance of
-the fit's lower or upper bound (\code{NA} for random effects).
+\item \code{at_bound}: \code{TRUE} when a fixed effect is held at a bound by the rule of
+\code{\link[=opal_check]{opal_check()}}'s \code{metrics$at_bounds} (within tolerance of the bound with
+the gradient pointing out of it). \code{NA} for random effects, and for a fit
+with neither a current fit check nor a stored gradient.
 \item \code{origin}: \code{"default"}, \code{"data"}, \code{"preset"} or \code{"user"}, the row's
 \code{origin} in the table when the model was built.
 \item \code{engine_name}.
@@ -55,7 +57,10 @@ standard error in the table's units, who wrote its row and whether it sits
 at a bound. The fit itself keeps the engine's parameters: \code{engine_name} is
 the name (\code{par_sel[4]}, \code{log_B0}) that \code{\link[=opal_par_index]{opal_par_index()}} and the fit's
 \code{opt$par} use. Fixed parameters have no row; an estimate shared by several
-elements (a map, a \code{share} label, fleets on one selectivity version) has one.
+elements (a map, a \code{share} label, fleets on one selectivity version) has one,
+the first element's, and \code{shared} names the others. Their table values can
+differ from the row's (for example, selectivity shared by versions with
+different forms).
 }
 \details{
 \strong{Standard errors} are in table units. Where the table value is a
@@ -65,8 +70,15 @@ the transform (\verb{exp(p) s} for a log, \code{s} for a selectivity location, a
 on; CONFIG-SPEC 5.12a). \code{"direct"} marks a value that needs none (a
 deviation, for example). Rows of random effects (\code{effect = "random"}) are
 predictions, not estimates: the value is the mode of the random effects and
-the standard error that of \code{\link[RTMB:sdreport]{RTMB::sdreport()}}'s random block, which
-includes the uncertainty of the fixed effects. A deviation is reported as
+the standard error is the standard error of prediction of
+\code{\link[RTMB:sdreport]{RTMB::sdreport()}}'s random block (\code{diag.cov.random}), which includes the
+uncertainty of the fixed effects (an \code{sdreport} you give that was made with
+\code{ignore.parm.uncertainty = TRUE} does not).
+
+The standard error belongs to \code{estimate}, the back-transformed value: for a
+log-transformed parameter \code{estimate} is the exponential of the engine's
+estimate, so it estimates a median rather than a mean, and no bias
+correction is applied. A deviation is reported as
 the deviation itself (log scale), before bias adjustment, not as
 recruitment. \code{catchability} is the centred q (see \code{\link[=opal_catchability]{opal_catchability()}}).
 An estimated width the grid cannot inform is reported once, by

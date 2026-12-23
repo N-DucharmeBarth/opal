@@ -486,16 +486,16 @@ test_that("a fit without the record gives engine names, not an error", {
 test_that("summary() names parameters at bounds by slot with natural values", {
   skip_on_cran()
   z <- followup_fit()
-  named <- .opal_label_bounds(z$fit, c("par_sel[3]", "log_B0"))
+  named <- .opal_sel_label_bounds(z$fit, c("par_sel[3]", "log_B0"))
   expect_match(named[1], "^fleet_3:peak [0-9.]+ cm \\(par_sel\\[3\\]\\)$")
   expect_match(named[2], "^B0 [0-9.e+]+ \\(log_B0\\)$")
-  expect_identical(.opal_par_labels(z$fit)[["par_sel[3]"]], "fleet_3:peak")
+  expect_identical(.opal_sel_labels(z$fit)[["par_sel[3]"]], "fleet_3:peak")
 })
 
 test_that("a fit without the record keeps the engine names at bounds", {
   old <- suppressWarnings(opal_read(system.file("extdata", "opaka_quickstart_fit.rds",
                                                 package = "opal")))
-  expect_identical(.opal_label_bounds(old, "par_sel[3]"), "par_sel[3]")
+  expect_identical(.opal_sel_label_bounds(old, "par_sel[3]"), "par_sel[3]")
 })
 
 test_that("opal_compare(parameters = TRUE) always has largest_diff_label, naming a selectivity element by its slot", {

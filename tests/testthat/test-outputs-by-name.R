@@ -72,16 +72,20 @@ test_that("standard errors are by the delta method, in table units", {
   expect_true(all(dev$se_method == "direct"))
 })
 
-test_that("a rate is annual, and a value at a bound is flagged", {
+test_that("a rate is annual, B0 has the biomass unit, and at_bound follows the check", {
   skip_on_cran()
   z <- io_yft_named()
-  at <- match("log_B0", names(z$fit$fit$opt$par))
-  testthat::local_mocked_bindings(
-    .opal_bound_tolerance = function(lower, upper) ifelse(seq_along(lower) == at, Inf, -Inf))
   e <- opal_estimates(z$fit, sdreport = FALSE)
-  expect_identical(e$label[e$at_bound], "B0")
+  expect_identical(e$unit[e$label == "B0"], "t")
+  expect_identical(e$label[e$at_bound],
+                   unname(.opal_sel_labels(z$fit)[z$fit$validation$fit$metrics$at_bounds$parameter]))
   expect_equal(.opal_parameter_from_engine(log(0.05), "initial_f", 0.25), 0.2)
   expect_identical(.opal_parameter_unit("initial_f", list()), "1/yr")
+  # Without a check or a stored gradient the flag is unknown.
+  bare <- z$fit
+  bare$validation$fit <- NULL
+  bare$fit$diagnostics$optimisation$gradient <- NULL
+  expect_true(all(is.na(.opal_estimates_at_bound(bare, bare$fit$opt$par))))
 })
 
 test_that("cfg names a fit that has no record", {
@@ -165,7 +169,7 @@ test_that("the age names are not slots of length selectivity", {
 test_that("bounds, summary() and opal_compare() name parameters", {
   skip_on_cran()
   z <- io_yft_named()
-  labels <- .opal_par_labels(z$fit)
+  labels <- .opal_sel_labels(z$fit)
   expect_identical(labels[["log_B0"]], "B0")
   expect_identical(labels[["log_cpue_q"]], "llcpue:catchability")
   table <- data.frame(parameter = c("log_cpue_q", "par_sel[1]"), bound = "upper",
@@ -174,11 +178,11 @@ test_that("bounds, summary() and opal_compare() name parameters", {
   expect_identical(named$label, c("llcpue:catchability", "fishing_gi_1:l50"))
   message <- conditionMessage(.opal_at_bounds_warning(named))
   expect_match(message, "llcpue:catchability (log_cpue_q) at its upper bound", fixed = TRUE)
-  expect_match(.opal_label_bounds(z$fit, "log_B0"), "^B0 [0-9.e+]+ \\(log_B0\\)$")
+  expect_match(.opal_sel_label_bounds(z$fit, "log_B0"), "^B0 [0-9.e+]+ t \\(log_B0\\)$")
   # A legacy object keeps its table.
   old <- nm_legacy()
   expect_null(.opal_label_at_bounds(old, table)$label)
-  expect_identical(.opal_label_bounds(old, "log_B0"), "log_B0")
+  expect_identical(.opal_sel_label_bounds(old, "log_B0"), "log_B0")
 })
 
 test_that("opal_check() lists a parameter at its bound by name", {
@@ -232,4 +236,23 @@ test_that("opal_catchability() names the index and the fishery", {
   expect_identical(out$index_name, "llcpue")
   expect_identical(out$fishery_name, "llcpue")
   expect_false("index_name" %in% names(nm_quiet(opal_catchability(nm_legacy()))))
+})
+
+test_that("sdreport = FALSE and summary() do not evaluate the model", {
+  skip_on_cran()
+  z <- io_yft_named()
+  testthat::local_mocked_bindings(opal_rtmb = function(...) stop("evaluated"))
+  expect_no_error(opal_estimates(z$fit, sdreport = FALSE))
+  expect_no_error(summary(z$fit))
+})
+
+test_that("an OSA table stored before the calendar columns still plots", {
+  skip_on_cran()
+  z <- io_yft_named()
+  x <- nm_quiet(opal_osa(z$fit))
+  r <- opal_derived(x, "osa")$residuals
+  testthat::local_mocked_bindings(opal_derived = function(...) {
+    list(residuals = r[setdiff(names(r), c("season", "time"))])
+  })
+  expect_identical(plot_osa_residuals(x)$labels$x, "Model year")
 })
