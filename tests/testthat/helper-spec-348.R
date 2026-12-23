@@ -57,13 +57,16 @@ spec348_attach <- function(obj, shift = numeric()) {
 }
 
 # A stand-in for RTMB::sdreport() with known standard errors: se[k] = k / 100
-# for the k-th fixed parameter and (100 + k) / 100 for the k-th random one.
+# for the k-th fixed parameter and (100 + k) / 100 for the k-th random one,
+# with the gradient at the fitted point, as sdreport() stores it.
 spec348_sdreport <- function(fit) {
   par <- fit$fit$opt$par
   n <- length(par)
   out <- list(par.fixed = par, cov.fixed = diag((seq_len(n) / 100)^2, n), pdHess = TRUE,
               value = numeric(), sd = numeric(), env = new.env())
   dimnames(out$cov.fixed) <- list(names(par), names(par))
+  runtime <- spec348_quiet(opal:::.opal_refit_runtime(fit))
+  if (!length(fit$random)) out$gradient.fixed <- matrix(as.vector(runtime$gr(par)), 1L)
   if (length(fit$random)) {
     runtime <- opal::opal_rtmb(fit)
     r <- runtime$env$random

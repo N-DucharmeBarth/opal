@@ -20,8 +20,9 @@ test_that("random effects are rows with their prediction and its standard error"
   expect_true(all(dev$se_method == "direct"))
   expect_identical(dev$label[c(1, 16)], c("recruitment_deviation[2001, step 1]",
                                           "recruitment_deviation[2004, step 4]"))
-  expect_true(all(grepl("^rdev_y", dev$engine_name)),
-              info = "engine_name of a random element")
+  expect_identical(dev$engine_name, paste0("rdev_y[", 1:16, "]"))
+  expect_equal(dev$year, rep(2001:2004, each = 4))
+  expect_equal(dev$step_in_year, rep(1:4, 4))
   # Engine parameter block order: the block of deviations sits where rdev_y does.
   engine <- names(fit$parameters)
   expected <- c("B0", "catchability", "length_comp_theta", "recruitment_deviation",

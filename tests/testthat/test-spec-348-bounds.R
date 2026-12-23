@@ -55,14 +55,32 @@ test_that("metrics$at_bounds labels every parameter and keeps the engine names",
 
 test_that("at_bound is TRUE exactly for the parameters in metrics$at_bounds", {
   z <- b348()
-  for (fit in list(z$checked, z$fit)) {
-    e <- opal_estimates(fit, sdreport = spec348_sdreport(fit))
+  expect_held <- function(e, info) {
     expect_type(e$at_bound, "logical")
+    expect_false(anyNA(e$at_bound), info = info)
     expect_setequal(e$engine_name[which(e$at_bound)], names(z$held))
     expect_setequal(e$label[which(e$at_bound)], unname(held_labels))
-    expect_false(anyNA(e$at_bound))
-    expect_false(any(e$at_bound[e$engine_name %in% names(z$loose)]))
+    expect_false(any(e$at_bound[e$engine_name %in% names(z$loose)]), info = info)
   }
+  # From the current fit check, with or without an sdreport.
+  expect_held(opal_estimates(z$checked, sdreport = FALSE), "checked, sdreport = FALSE")
+  expect_held(opal_estimates(z$checked, sdreport = spec348_sdreport(z$checked)), "checked")
+  # Without a check, from the gradient of the sdreport, supplied or computed.
+  expect_held(opal_estimates(z$fit, sdreport = spec348_sdreport(z$fit)), "supplied sdreport")
+  expect_held(spec348_quiet(opal_estimates(z$fit)), "computed sdreport")
+})
+
+test_that("at_bound is NA for an unchecked fit with sdreport = FALSE, with no evaluation", {
+  z <- b348()
+  testthat::local_mocked_bindings(
+    opal_rtmb = function(...) stop("the model was evaluated"),
+    opal_report = function(...) stop("the model was evaluated"),
+    .opal_refit_runtime = function(...) stop("the model was evaluated"))
+  testthat::local_mocked_bindings(
+    MakeADFun = function(...) stop("the model was evaluated"),
+    sdreport = function(...) stop("an sdreport was computed"), .package = "RTMB")
+  e <- opal_estimates(z$fit, sdreport = FALSE)
+  expect_identical(e$at_bound, rep(NA, nrow(e)))
 })
 
 test_that("the at-bounds warning reads label (engine name)", {
@@ -75,18 +93,24 @@ test_that("the at-bounds warning reads label (engine name)", {
   }
 })
 
-test_that("summary() names every parameter at a bound and keeps the engine names", {
+test_that("summary() names every parameter at a bound as label (engine name)", {
   z <- b348()
   s <- summary(z$checked)
   expect_setequal(s$at_bounds, names(z$held))
   expect_length(s$at_bounds_labelled, length(s$at_bounds))
   for (i in seq_along(s$at_bounds)) {
     n <- s$at_bounds[[i]]
-    expect_match(s$at_bounds_labelled[[i]], held_labels[[n]], fixed = TRUE, info = n)
-    expect_match(s$at_bounds_labelled[[i]], n, fixed = TRUE, info = n)
+    # Ruling 17 reads "label (engine name)"; a selectivity value and unit between the two
+    # (the #337 format, which test-selectivity-units.R asserts) is let through.
+    labelled <- s$at_bounds_labelled[[i]]
+    value <- if (startsWith(n, "par_sel")) "( [-0-9.e+]+( [^ ()]+)?)?" else ""
+    expect_true(startsWith(labelled, held_labels[[n]]), info = labelled)
+    expect_match(substring(labelled, nchar(held_labels[[n]]) + 1L),
+                 paste0("^", value, " \\(", gsub("([][])", "\\\\\\1", n), "\\)$"),
+                 info = labelled)
   }
   out <- paste(utils::capture.output(print(s)), collapse = "\n")
-  expect_match(out, "B0", fixed = TRUE)
+  expect_match(out, "B0 (log_B0)", fixed = TRUE)
   expect_match(out, "Long line A:l50", fixed = TRUE)
 })
 

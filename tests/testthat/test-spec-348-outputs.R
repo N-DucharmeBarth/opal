@@ -120,9 +120,8 @@ test_that("opal_catchability() adds the index and fishery names after its column
   expect_identical(names(q), c("index", "fishery", "rows", "log_q_centred", "centre", "q",
                                "index_name", "fishery_name"))
   expect_identical(q$index_name, spec348_indices)
-  # The fleet's label, or its id: the design does not say which.
-  expect_true(identical(q$fishery_name, labels348[c(1, 3)]) ||
-                identical(q$fishery_name, spec348_fleets[c(1, 3)]))
+  # The labels the plots show.
+  expect_identical(q$fishery_name, labels348[c(1, 3)])
 })
 
 test_that("legacy outputs are unchanged", {

@@ -58,7 +58,7 @@ test_that("summary(fit), opal_compare() and the at-bounds names use the age name
   testthat::local_mocked_bindings(.opal_validation_current = function(...) TRUE)
   s <- summary(f)
   expect_match(s$at_bounds_labelled, paste0(age_fleet, ":a50 "), fixed = TRUE)
-  expect_match(s$at_bounds_labelled, " yr", fixed = TRUE)
+  expect_true(endsWith(s$at_bounds_labelled, paste0("(", engine, ")")))
 })
 
 test_that("parameter_values() takes the age names and still the length names", {

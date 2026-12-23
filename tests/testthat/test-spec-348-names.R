@@ -52,7 +52,7 @@ test_that("an annual model labels deviations by year alone", {
   dev <- e[e$parameter == "recruitment_deviation", ]
   expect_identical(dev$label, sprintf("recruitment_deviation[%d]", 2001:2010))
   expect_equal(dev$year, 2001:2010)
-  expect_true(all(is.na(dev$step_in_year) | dev$step_in_year == 1L))
+  expect_equal(dev$step_in_year, rep(1, 10))
 })
 
 test_that("labels hold after opal_update() and a new fit", {

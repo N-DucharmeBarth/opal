@@ -174,3 +174,40 @@ test_that("a computed sdreport gives finite standard errors by the same rules", 
   dev <- e$parameter == "recruitment_deviation"
   expect_equal(e$se[dev], unname(se[names(fit$fit$opt$par) == "rdev_y"]), tolerance = 1e-6)
 })
+
+test_that("cessation growth: rates per year, growth_t50 in years and direct", {
+  cfg <- spec348_quiet(form(spec348_config(), "growth", form = "cessation"))
+  fit <- spec348_attach(spec348_obj(cfg))
+  e <- opal_estimates(fit, sdreport = spec348_sdreport(fit))
+  par <- fit$fit$opt$par
+  k <- match(c("t50_gc", "log_k_gc", "log_rmax", "log_L0"), names(par))
+  rows <- e[match(c("growth_t50", "growth_k_cessation", "growth_rmax", "growth_L0"),
+                  e$parameter), ]
+  expect_identical(rows$unit, c("yr", "1/yr", "1/yr", "cm"))
+  expect_identical(rows$se_method, c("direct", "delta", "delta", "delta"))
+  p <- unname(par)[k]
+  natural <- c(p[1] * 0.25, exp(p[2]) / 0.25, exp(p[3]) / 0.25, exp(p[4]))
+  expect_equal(rows$estimate, natural, tolerance = 1e-10)
+  expect_equal(rows$se, c(0.25, natural[2:4]) * k / 100, tolerance = 1e-10)
+})
+
+test_that("a deviation row's year and step_in_year can be given back to the verbs", {
+  # A model year that starts in July: year is the model year, as `years =` takes it.
+  data <- spec348_data()
+  bio <- biology(natural_mortality = 0.4, growth = c(Linf = 100, k = 0.4, t0 = 0),
+                 growth_cv = c(0.1, 0.1), maturity = c(length_50 = 55, length_95 = 75),
+                 length_weight = c(a = 1e-5, b = 3), steepness = 0.8)
+  for (month in c(1L, 7L)) {
+    cfg <- spec348_quiet(opal_config(data, dt = 0.25, catch_method = "harvest_rate",
+                                     biology = bio, year_start_month = month))
+    e <- opal_estimates(spec348_attach(spec348_obj(cfg)), sdreport = FALSE)
+    dev <- e[e$parameter == "recruitment_deviation", ]
+    row <- dev[6L, ]
+    new <- spec348_quiet(parameter_values(cfg, "recruitment_deviation", years = row$year,
+                                          step_in_year = row$step_in_year, init = 0.5))
+    p <- new$parameters[new$parameters$parameter == "recruitment_deviation", ]
+    expect_identical(p$index[p$init == 0.5], row$index, info = paste("month", month))
+    expect_identical(row$label, sprintf("recruitment_deviation[%d, step %d]",
+                                        as.integer(row$year), as.integer(row$step_in_year)))
+  }
+})

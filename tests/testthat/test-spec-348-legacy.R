@@ -89,6 +89,7 @@ test_that("a legacy at-bounds warning keeps the engine name alone", {
   expect_match(w[grepl("at bounds", w)], paste0(": log_B0 at its ", side, " bound"), fixed = TRUE)
   at <- new$validation$fit$metrics$at_bounds
   expect_true("log_B0" %in% at$parameter)
+  expect_identical(at$label, at$parameter)
   e <- opal_estimates(new, sdreport = FALSE)
   expect_setequal(e$engine_name[which(e$at_bound)], at$parameter)
 })
@@ -112,7 +113,7 @@ test_that("a configured fit stored before the change is named from its record", 
                    cfg$parameters$origin[match(spec348_key(with_cfg), spec348_key(cfg$parameters))])
 })
 
-test_that("stored blocks without catchability version names still have unique labels", {
+test_that("stored blocks without catchability version names are numbered in table order", {
   cfg <- spec348_quiet(vary(spec348_config(), "catchability", "CPUE north", by_blocks(2003)))
   fit <- spec348_attach(spec348_obj(cfg))
   fit$configuration$setup <- fit$configuration$setup[c(
@@ -120,6 +121,9 @@ test_that("stored blocks without catchability version names still have unique la
     "count_units", "mass_units", "sel_versions", "length_units", "b0_origin", "b0_init")]
   e <- opal_estimates(fit, sdreport = FALSE)
   expect_identical(anyDuplicated(e$label), 0L)
+  expect_identical(e$label[e$parameter == "catchability"],
+                   c("CPUE north:catchability (1)", "CPUE north:catchability (2)",
+                     "2:catchability"))
 })
 
 test_that("what the record gains is small and not part of the identity", {
@@ -148,6 +152,8 @@ test_that("io_yft (configured): every estimate is named, without evaluating the 
                     "fishing_ll_1:l50", "recruitment_deviation[1, step 1]") %in% e$label))
   init <- cfg$parameters$init[match(spec348_key(e), spec348_key(cfg$parameters))]
   expect_equal(e$estimate, init, tolerance = 1e-9)
+  # An unchecked fit and no sdreport: no gradient, so no answer.
+  expect_identical(e$at_bound, rep(NA, nrow(e)))
   s <- summary(fit)
   out <- utils::capture.output(print(s))
   expect_lt(sum(grepl("recruitment_deviation[", out, fixed = TRUE)), 20L)
