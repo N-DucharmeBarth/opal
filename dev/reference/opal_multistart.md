@@ -174,7 +174,7 @@ result
 #>  jitter_1   1832.41           0  5.12412e-12             TRUE         TRUE
 #>  jitter_2   1832.41           0  6.34846e-12             TRUE         TRUE
 #>  elapsed minimum attach_retried  log_B0
-#>    1.761       1          FALSE 8.41163
+#>    2.235       1          FALSE 8.41163
 #>    1.817       1          FALSE 8.41163
 #>    1.811       1          FALSE 8.41163
 #> 
