@@ -14,6 +14,7 @@ test_that("a printed call runs when the parameters were not supplied", {
   env$opal_obj <- opal_obj
   env$opal_baseline_map <- opal_baseline_map
   env$get_parameters <- get_parameters
+  env$get_map <- get_map
   env$intersect <- intersect
   for (call in calls) {
     expect_no_error(spec379_quiet(eval(parse(text = call), envir = env)))

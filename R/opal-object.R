@@ -1060,7 +1060,8 @@ opal_build <- function(x, silent = TRUE) .opal_build(x, silent)
   if (!baseline_model && !all(supplied) && !is.null(x$configuration$model) &&
       identical(.opal_stored_model(x$configuration$model), "opal_baseline")) {
     .opal_message_bundled_unused(x$parameters, supplied,
-                                 sum(names(object$par) == "par_sel"))
+                                 sum(names(object$par) == "par_sel"),
+                                 identical(x$configuration$origins$parameters, "default"))
   }
   if (any(object$par < x$bounds$lower | object$par > x$bounds$upper)) {
     stop("Initial parameters are outside the bounds.", call. = FALSE)
