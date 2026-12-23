@@ -86,10 +86,12 @@ inside its bounds). Two other things follow, each with a message:
 \itemize{
 \item \strong{Bias adjustment of deviations.} A recruitment or initial-age deviation
 that the call leaves fixed at 0 (\code{estimate} or \code{init} given) gets a bias
-adjustment of 0: it has no variance to correct for. One that was fixed with
-an adjustment of 0 and is estimated again gets 1. A deviation fixed at
-another value keeps its adjustment. So a ramp is not kept through fixing
-a deviation at 0 and freeing it: fixing writes 0, freeing 1.
+adjustment of 0: it has no variance to correct for. One that was fixed at 0
+with an adjustment of 0 and is estimated again, or fixed at another value,
+gets 1. Any other adjustment stays. So a ramp is not kept through fixing
+a deviation at 0 and freeing it: fixing writes 0, freeing 1. A
+configuration without recruitment bias adjustment rows (1 everywhere) gets
+them when recruitment deviations are fixed at 0.
 \item \strong{Default priors.} Under the default preset, a prior that is still the
 default one (the default type and SD, weight 1, centred on the old starting
 value) is centred on the new \code{init}. Any other prior stays. A prior set
