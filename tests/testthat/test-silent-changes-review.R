@@ -107,3 +107,63 @@ test_that("the messages use plain names and ranges", {
   expect_match(spec379_capture(init_from(growth, list(log_k = log(0.3))),
                                "init_from_no_rows")$text, "growth (log_k)", fixed = TRUE)
 })
+
+# The rows the message asks for when a fit's adjustment cannot be placed: one
+# per deviation, the fit's value at the named indices, `other` at the rest.
+add_bias_rows <- function(cfg, original, parameter, named, fit_b, other) {
+  new <- original$parameters[original$parameters$parameter == parameter, ]
+  new$init <- ifelse(new$index %in% named, fit_b[new$index], other)
+  cfg$parameters <- rbind(cfg$parameters, new)
+  cfg
+}
+
+check_advice <- function(original, parameter, named, other, words) {
+  x <- spec379_quiet(opal_fit(opal_obj(opal_setup(original)), check = FALSE,
+                              control = list(iter.max = 2, eval.max = 3)))
+  cfg <- original
+  cfg$parameters <- cfg$parameters[cfg$parameters$parameter != parameter, ]
+  r <- spec379_capture(init_from(cfg, x), "init_from_no_rows")
+  expect_identical(r$n, 1L)
+  expect_match(r$text, words, fixed = TRUE)
+  name <- if (other == 0) "init_bias_adj_a" else "bias_adj_y"
+  cfg2 <- add_bias_rows(r$value, original, parameter, named, x$data[[name]], other)
+  expect_no_error(spec379_quiet(opal_setup(cfg2)))
+  value <- spec379_quiet(init_from(cfg2, x))
+  expect_equal(spec379_build(value)$build$objective, x$fit$opt$objective, tolerance = 1e-8)
+}
+
+test_that("following the advice for a lost bias adjustment gives the fit's objective", {
+  cfg <- spec379_quiet(parameter_values(spec379_config(), "recruitment_deviation",
+                                        init = 0.1, estimate = FALSE, index = 1:5))
+  cfg <- spec379_quiet(parameter_values(cfg, "recruitment_bias_adjustment", init = 0.5,
+                                        index = 1:5))
+  check_advice(cfg, "recruitment_bias_adjustment", 1:5, 1,
+               "one row for every recruitment deviation: the fit's `bias_adj_y` at index 1-5, 1 at the others")
+  cfg <- spec379_quiet(initial_state(spec379_config(), deviations = c(rep(0.1, 4), rep(0, 20))))
+  cfg <- spec379_quiet(parameter_values(cfg, "initial_deviation", index = 5:24,
+                                        estimate = TRUE))
+  cfg <- spec379_quiet(parameter_values(cfg, "initial_bias_adjustment",
+                                        init = c(rep(0.5, 4), rep(0, 20))))
+  check_advice(cfg, "initial_bias_adjustment", 1:4, 0,
+               "one row for every age class: the fit's `init_bias_adj_a` at index 1-4, 0 at the others")
+})
+
+test_that("a bare list keeps b = 0 of a deviation that already had a value", {
+  cfg <- spec379_quiet(parameter_values(spec379_config(), "recruitment_deviation",
+                                        init = 0.3, estimate = FALSE))
+  cfg <- spec379_quiet(parameter_values(cfg, "recruitment_bias_adjustment", init = 0))
+  value <- spec379_quiet(init_from(cfg, list(rdev_y = c(0.2, 0.1, -0.1, 0.3, 0.2, 0.1))))
+  expect_identical(spec379_b(value), rep(0, 6))
+})
+
+test_that("a fitted object without bias_adj_y gives recruitment b = 1", {
+  cfg <- spec379_quiet(parameter_values(spec379_config(), "recruitment_deviation",
+                                        estimate = FALSE))
+  fitted <- spec379_build(spec379_config())
+  values <- fitted$parameters
+  values$rdev_y <- rep(0.2, 6)
+  fitted$fit <- list(parameters = values)
+  fitted$data$bias_adj_y <- NULL
+  value <- spec379_quiet(init_from(cfg, fitted))
+  expect_identical(spec379_b(value), rep(1, 6))
+})

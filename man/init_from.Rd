@@ -65,8 +65,8 @@ an adjustment of 0 into 1, so if the fit used 0 (the engine's default for
 initial ages) then run
 \code{parameter_values(cfg, "initial_bias_adjustment", init = 0)}.
 
-\strong{Priors} do not move with \code{init_from()}, so they add no difference from
-the fitted model's objective.
+\strong{Priors} stay as they are in \code{cfg}, so they add no difference from the
+fitted model's objective only if \code{cfg} has the fit's priors.
 
 The list form is the one of opal 0.2.0's engine, keyed by its
 parameter names (\code{log_B0}, \code{par_sel}, ...). A form keyed by the

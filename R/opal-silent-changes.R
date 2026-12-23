@@ -324,14 +324,19 @@
 # The rows of `parameters` to add by hand, where no single call writes them
 # without changing anything else.
 .opal_init_rows_text <- function(x) {
+  # The model needs an adjustment row for every deviation, not only those named.
+  if (x$name %in% c("bias_adj_y", "init_bias_adj_a")) {
+    initial <- x$name == "init_bias_adj_a"
+    return(sprintf("'%s' (one row for every %s: the fit's `%s` at index %s, %d at the others)",
+                   x$parameter, if (initial) "age class" else "recruitment deviation", x$name,
+                   .opal_index_words(x$index), if (initial) 0L else 1L))
+  }
   keys <- c(if (any(!is.na(x$version))) {
     sprintf("version %s", .opal_enumerate(x$version[!is.na(x$version)], quote = TRUE))
   }, if (any(!is.na(x$target))) {
     sprintf("target %s", .opal_enumerate(x$target[!is.na(x$target)], quote = TRUE))
   }, sprintf("index %s", .opal_index_words(x$index)))
-  sprintf("'%s' (%s)%s", x$parameter, paste(keys, collapse = ", "),
-          if (x$name %in% c("bias_adj_y", "init_bias_adj_a"))
-            sprintf(" at the fit's `%s`", x$name) else "")
+  sprintf("'%s' (%s)", x$parameter, paste(keys, collapse = ", "))
 }
 
 .opal_call_vector <- function(x) {

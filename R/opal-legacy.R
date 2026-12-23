@@ -1970,8 +1970,8 @@ opal_from_legacy <- function(data, calendar, parameters = NULL, map = NULL, boun
 #'   initial ages) then run
 #'   `parameter_values(cfg, "initial_bias_adjustment", init = 0)`.
 #'
-#'   **Priors** do not move with `init_from()`, so they add no difference from
-#'   the fitted model's objective.
+#'   **Priors** stay as they are in `cfg`, so they add no difference from the
+#'   fitted model's objective only if `cfg` has the fit's priors.
 #'
 #'   The list form is the one of opal 0.2.0's engine, keyed by its
 #'   parameter names (`log_B0`, `par_sel`, ...). A form keyed by the

@@ -1199,7 +1199,8 @@ priors <- function(cfg, parameter, target = NULL, version = NULL, prior, par1 = 
 #'   adjustment of 0: it has no variance to correct for. One that was fixed at 0
 #'   with an adjustment of 0 and is estimated again, or fixed at another value,
 #'   gets 1. Any other adjustment stays. So a ramp is not kept through fixing
-#'   a deviation at 0 and freeing it: fixing writes 0, freeing 1. A
+#'   a deviation at 0 and freeing it: fixing writes 0, freeing 1. Nor through
+#'   fixing at 0 and then giving a value: that sets the adjustment to 1. A
 #'   configuration without recruitment bias adjustment rows (1 everywhere) gets
 #'   them when recruitment deviations are fixed at 0.
 #' * **Default priors.** Under the default preset, a prior that is still the

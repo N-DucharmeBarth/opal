@@ -1955,8 +1955,9 @@ opal_catchability(x)
   deviation fixed at 0 with an adjustment of 0 that gets another value gets 1,
   and all others stay. The adjustment of estimated deviations is not taken from
   the fit (#373); set it with `parameter_values()` on
-  `recruitment_bias_adjustment` or `initial_bias_adjustment`. Priors do not
-  move, so they add no difference from the fit's objective.
+  `recruitment_bias_adjustment` or `initial_bias_adjustment`. Priors stay
+  as in `parameters`, so they add no difference from the fit's objective only
+  if `parameters` has the fit's priors.
 * `opal_estimates()`, `opal_data_weights()` and `opal_catchability()` read a
   fitted model: its estimates in table units, each data set's weight, and
   catchability per index (section 5.12, "Fit outputs").
