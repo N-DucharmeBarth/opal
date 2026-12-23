@@ -75,6 +75,8 @@ test_that("only the elements without a row are named, and kept rows keep their v
   expect_equal(f$init[f$target == "ll"], 0.11, tolerance = 1e-10)
   # The printed call must not lose the row that was there.
   cfg2 <- spec379_run(spec379_calls(out$text), out$value)
+  f <- spec379_rows(cfg2, "initial_f")
+  expect_equal(f$init[f$target == "ll"], 0.11, tolerance = 1e-10)
   again <- spec379_capture(init_from(cfg2, fit), "init_from_no_rows")
   expect_identical(again$n, 0L)
   f <- spec379_rows(again$value, "initial_f")
@@ -90,10 +92,28 @@ test_that("the printed call keeps the rows of the other initial-state argument",
   expect_match(out$text, "init_rdev_a", fixed = TRUE)
   expect_no_match(out$text, "log_init_F_f", fixed = TRUE)
   cfg2 <- spec379_run(spec379_calls(out$text), out$value)
+  f <- spec379_rows(cfg2, "initial_f")
+  expect_equal(f$init[match(c("ll", "ps"), f$target)], c(0.07, 0.08), tolerance = 1e-10)
   again <- spec379_capture(init_from(cfg2, fit), "init_from_no_rows")
   expect_identical(again$n, 0L)
   f <- spec379_rows(again$value, "initial_f")
   expect_equal(f$init[match(c("ll", "ps"), f$target)], c(0.07, 0.08), tolerance = 1e-10)
+})
+
+test_that("the printed initial_f call leaves the deviation rows and their b alone", {
+  cfg <- spec379_quiet(initial_state(spec379_config(), deviations = rep(c(0.1, 0), 12)))
+  cfg <- spec379_quiet(parameter_values(cfg, "initial_bias_adjustment", init = 0.5,
+                                        index = 2))
+  fit <- spec379_start(cfg)
+  fit$log_init_F_f <- log(c(0.1, 0.2, 1e-8))
+  out <- spec379_capture(init_from(cfg, fit), "init_from_no_rows")
+  expect_identical(out$n, 1L)
+  cfg2 <- spec379_run(spec379_calls(out$text), out$value)
+  for (parameter in c("initial_deviation", "initial_bias_adjustment")) {
+    expect_identical(spec379_rows(cfg2, parameter)$init,
+                     spec379_rows(out$value, parameter)$init)
+  }
+  expect_identical(spec379_capture(init_from(cfg2, fit), "init_from_no_rows")$n, 0L)
 })
 
 test_that("the printed call keeps the initial-state method", {
@@ -104,6 +124,13 @@ test_that("the printed call keeps the initial-state method", {
   expect_identical(out$n, 1L)
   cfg2 <- spec379_run(spec379_calls(out$text), out$value)
   expect_identical(setting(cfg2, "initial_state"), "equilibrium_catch")
+  expect_identical(cfg2$settings, out$value$settings)
+  other <- function(x) {
+    p <- x$parameters[x$parameters$quantity != "initial_state", ]
+    row.names(p) <- NULL
+    p
+  }
+  expect_identical(other(cfg2), other(out$value))
 })
 
 test_that("theta without rows: named, with a call that runs", {
@@ -214,4 +241,50 @@ test_that("an opal_obj with a fit is reported too, and the rebuilt model matches
   cfg3 <- spec379_quiet(parameter_values(again$value, "initial_deviation", estimate = TRUE))
   y <- spec379_build(cfg3)
   expect_equal(y$build$objective, x$fit$opt$objective, tolerance = 1e-8)
+})
+
+# A value and its b belong together: init_from() takes the b of a non-zero
+# value that it puts into a fixed row whose b is 0, and says so.
+
+# init_from() and the text of every message it raised.
+spec379_said <- function(expr) {
+  said <- character()
+  value <- withCallingHandlers(suppressWarnings(expr), message = function(m) {
+    said <<- c(said, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  })
+  list(value = value, text = paste(said, collapse = " "))
+}
+
+test_that("fixed non-zero initial deviations bring the fit's b with them", {
+  cfg <- spec379_config()
+  d <- rep(c(0.2, 0, -0.1, 0.15), 6)
+  original <- spec379_quiet(initial_state(cfg, initial_f = c(ll = 0.05, ps = 0.04),
+                                          deviations = d))
+  b <- as.numeric(d != 0)
+  b[4] <- 0.5  # a ramp value: taken from the fit's vector, not a default
+  original <- spec379_quiet(parameter_values(original, "initial_bias_adjustment", init = b))
+  x <- spec379_quiet(opal_fit(opal_obj(opal_setup(original)), check = FALSE,
+                              control = list(iter.max = 3, eval.max = 5)))
+  out <- spec379_capture(init_from(cfg, x), "init_from_no_rows")
+  expect_identical(out$n, 1L)
+  cfg2 <- spec379_run(spec379_calls(out$text), out$value)
+  again <- spec379_said(init_from(cfg2, x))
+  expect_match(again$text, "bias adjustment")
+  expect_identical(spec379_capture(init_from(cfg2, x), "init_from_no_rows")$n, 0L)
+  r <- spec379_rows(again$value, "initial_deviation")
+  expect_false(any(r$estimate))
+  expect_equal(spec379_b(again$value, "initial"), b)
+  expect_equal(spec379_build(again$value)$build$objective, x$fit$opt$objective,
+               tolerance = 1e-8)
+})
+
+test_that("a parameter list has no b: fixed recruitment deviations get the engine's 1", {
+  cfg <- spec379_quiet(parameter_values(spec379_config(), "recruitment_deviation",
+                                        estimate = FALSE))
+  fit <- spec379_start(cfg)
+  fit$rdev_y <- c(0.2, 0, -0.1, 0, 0.3, 0)
+  out <- spec379_said(init_from(cfg, fit))
+  expect_match(out$text, "bias adjustment")
+  expect_identical(spec379_b(out$value), c(1, 0, 1, 0, 1, 0))
 })

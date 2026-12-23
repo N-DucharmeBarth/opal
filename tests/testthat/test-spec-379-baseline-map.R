@@ -32,12 +32,11 @@ test_that("K multipliers: one message, and the printed call keeps the bundled ma
   env$parameters <- case$parameters
   kept <- spec379_capture(opal_build(eval(parse(text = calls), envir = env)), spec379_map_id)
   expect_identical(spec379_sel_free(kept$value), 21L)
-  # The map is supplied now: at most the bounds are still named.
-  expect_lte(kept$n, 1L)
-  if (kept$n) {
-    expect_match(kept$text, "bounds")
-    expect_no_match(kept$text, "opal_baseline_map[", fixed = TRUE)
-  }
+  # The map is supplied now: only the bounds are named, and the map call is
+  # not offered again.
+  expect_identical(kept$n, 1L)
+  expect_match(kept$text, "bounds")
+  expect_no_match(kept$text, "opal_baseline_map[", fixed = TRUE)
 })
 
 

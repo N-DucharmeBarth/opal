@@ -126,6 +126,16 @@ test_that("a prior the user set stays, silently", {
   }
 })
 
+test_that("an `init` equal to the old value moves nothing and says nothing", {
+  cfg <- spec379_config()
+  old <- spec379_rows(cfg, "catchability")$init
+  out <- spec379_capture(parameter_values(cfg, "catchability", init = old),
+                         "verb_prior_moved")
+  expect_identical(out$n, 0L)
+  expect_identical(spec379_priors_of(out$value, "catchability"),
+                   spec379_priors_of(cfg, "catchability"))
+})
+
 test_that("no `init`, no move", {
   cfg <- spec379_config()
   out <- spec379_capture(
