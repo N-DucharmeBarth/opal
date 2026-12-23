@@ -195,16 +195,11 @@
   if (!any(missing)) return(missing)
   comps <- cfg$data$compositions
   unused <- function(default) missing & abs(value - default) > 1e-8
-  # Composition dispersion matters only under a distribution that has it
-  # (switch 2 or 3), in `cfg` or in the fitted model; a multinomial fit's
-  # value is a placeholder.
+  # Composition dispersion, for a fleet with that composition type. A fitted
+  # multinomial model (switch 1) did not use its value: a placeholder.
   dispersed <- function(type, switch_name) {
-    lk <- cfg$likelihood
-    in_cfg <- lk$target[lk$component == paste0(type, "_composition") &
-                          lk$distribution %in% c("dirichlet", "dirichlet_multinomial")]
-    in_fit <- isTRUE(fit_data[[switch_name]] %in% c(2, 3))
-    unused(0) & lay$target %in% comps$fleet[comps$type == type] &
-      (in_fit | lay$target %in% in_cfg)
+    if (isTRUE(fit_data[[switch_name]] == 1)) return(logical(length(missing)))
+    unused(0) & lay$target %in% comps$fleet[comps$type == type]
   }
   switch(
     name,
@@ -213,11 +208,10 @@
     log_lf_tau = dispersed("length", "lf_switch"),
     log_wf_tau = dispersed("weight", "wf_switch"),
     par_sel = {
-      # Only the slots the fleet's selectivity form takes.
-      slots <- vapply(seq_len(ctx$n_fishery), function(f) {
-        entry <- .opal_form(ctx$sel_quantity[f], ctx$sel_form[f])
-        n <- if (is.null(entry)) 0 else suppressWarnings(as.numeric(entry$slots))
-        if (length(n) != 1L || is.na(n)) 0 else n
+      # Only the slots the fleet's selectivity form reads (the logistic form
+      # writes six and reads two).
+      slots <- vapply(ctx$sel_form, function(form) {
+        sum(.opal_selectivity_slots[[form]]$kind != "unused")
       }, numeric(1))
       missing & lay$index <= slots[rep(seq_len(ctx$n_fishery), length.out = length(missing))]
     },
@@ -314,12 +308,15 @@
     lk <- cfg$likelihood
     targets <- unique(items[[k]]$target)
     switch_value <- fit_data[[paste0(substr(type, 1L, 1L), "f_switch")]]
+    # The fitted model's distribution, else `cfg`'s when it has a dispersion,
+    # else the Dirichlet-multinomial (the only way to give the value rows).
     distribution <- if (isTRUE(switch_value %in% c(2, 3))) {
       rep(c("dirichlet", "dirichlet_multinomial")[switch_value - 1], length(targets))
     } else {
-      lk$distribution[match(paste(component, targets), paste(lk$component, lk$target))]
+      d <- lk$distribution[match(paste(component, targets), paste(lk$component, lk$target))]
+      d[!d %in% c("dirichlet", "dirichlet_multinomial")] <- "dirichlet_multinomial"
+      d
     }
-    if (anyNA(distribution)) next
     for (d in unique(distribution)) {
       calls <- c(calls, sprintf(
         "cfg <- weights(cfg, \"%s\", target = c(%s), distribution = \"%s\")", component,

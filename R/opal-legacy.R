@@ -1938,8 +1938,9 @@ opal_from_legacy <- function(data, calendar, parameters = NULL, map = NULL, boun
 #'   has no row for is not carried over, and a message names it, with the call
 #'   that adds its rows without changing anything else, or the rows to add
 #'   (unless it is the value the model takes without a row, e.g. an initial fishing mortality
-#'   of 1e-8, or a composition dispersion that no distribution in `cfg` or the
-#'   fitted model uses). The call for the initial state is
+#'   of 1e-8, or the composition dispersion of a fitted multinomial model).
+#'   The [weights()] call printed for a dispersion sets the distribution of
+#'   those fleets: check it is the one you want. The call for the initial state is
 #'   [initial_state()]; for composition dispersion, [weights()]; other rows
 #'   come from [form()], `opal_config(biology = )` or a direct edit. A
 #'   deviation added with `deviations = TRUE` is fixed: estimate it again with

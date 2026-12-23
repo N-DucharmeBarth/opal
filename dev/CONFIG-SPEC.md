@@ -1941,9 +1941,8 @@ opal_catchability(x)
   target that uses it. Rows the fit does not hold are unchanged. A value of
   the fit that `parameters` has no row for, and that differs from what the
   model takes without a row (`log_init_F_f` log(1e-8), `init_rdev_a` and
-  `log_k_mult` 0, composition dispersion 0, a fleet without that
-  composition type or one that neither `cfg` nor the fitted model weights with a
-  Dirichlet form, selectivity slots the form
+  `log_k_mult` 0, composition dispersion 0, or that of a fleet
+  without that composition type or of a fitted multinomial model, selectivity slots the form
   does not take), is not carried over and is named (`init_from_no_rows`;
   #379). A value other than 0 placed in a fixed deviation with a bias
   adjustment of 0 brings the fit's adjustment (its vector, else 1 for
