@@ -81,11 +81,11 @@ test_that("a rate is annual, B0 has the biomass unit, and at_bound follows the c
                    unname(.opal_sel_labels(z$fit)[z$fit$validation$fit$metrics$at_bounds$parameter]))
   expect_equal(.opal_parameter_from_engine(log(0.05), "initial_f", 0.25), 0.2)
   expect_identical(.opal_parameter_unit("initial_f", list()), "1/yr")
-  # Without a check or a stored gradient the flag is unknown.
+  # Without a check or an sdreport the flag is unknown; an sdreport's gradient gives it.
   bare <- z$fit
   bare$validation$fit <- NULL
-  bare$fit$diagnostics$optimisation$gradient <- NULL
-  expect_true(all(is.na(.opal_estimates_at_bound(bare, bare$fit$opt$par))))
+  expect_true(all(is.na(opal_estimates(bare, sdreport = FALSE)$at_bound)))
+  expect_identical(opal_estimates(bare)$at_bound, e$at_bound)
 })
 
 test_that("cfg names a fit that has no record", {
@@ -119,6 +119,9 @@ test_that("random effects are predictions with the random block's standard error
   expect_identical(nrow(random), length(summary(report, "random")[, 1]))
   expect_equal(random$se, unname(summary(report, "random")[, "Std. Error"]))
   expect_true(all(is.na(random$at_bound)))
+  # A random element is named by its place in the parameter.
+  expect_match(random$engine_name, "\\[[0-9]+\\]$")
+  expect_identical(anyDuplicated(random$engine_name), 0L)
   expect_identical(sum(e$effect == "fixed"), length(x$fit$opt$par))
 })
 
@@ -179,9 +182,11 @@ test_that("bounds, summary() and opal_compare() name parameters", {
   message <- conditionMessage(.opal_at_bounds_warning(named))
   expect_match(message, "llcpue:catchability (log_cpue_q) at its upper bound", fixed = TRUE)
   expect_match(.opal_sel_label_bounds(z$fit, "log_B0"), "^B0 [0-9.e+]+ t \\(log_B0\\)$")
-  # A legacy object keeps its table.
+  # A legacy object labels with the engine names.
   old <- nm_legacy()
-  expect_null(.opal_label_at_bounds(old, table)$label)
+  expect_identical(.opal_label_at_bounds(old, table)$label, table$parameter)
+  expect_no_match(conditionMessage(.opal_at_bounds_warning(.opal_label_at_bounds(old, table))),
+                  "log_cpue_q (", fixed = TRUE)
   expect_identical(.opal_sel_label_bounds(old, "log_B0"), "log_B0")
 })
 
@@ -255,4 +260,24 @@ test_that("an OSA table stored before the calendar columns still plots", {
     list(residuals = r[setdiff(names(r), c("season", "time"))])
   })
   expect_identical(plot_osa_residuals(x)$labels$x, "Model year")
+})
+
+test_that("labels that collide are told apart by quantity, else numbered", {
+  elements <- data.frame(block = c("a", "a", "b", "c"), position = c(2L, 1L, 1L, 1L),
+                         label = c("x", "x", "y", "y"), quantity = c("q", "q", "r", "s"))
+  expect_identical(.opal_unique_labels(elements)$label, c("x (2)", "x (1)", "y (r)", "y (s)"))
+})
+
+test_that("a diagnostic year is the calendar year the step starts in", {
+  cal <- as.data.frame(.opal_calendar(2001L, 2002L, 1, 10L)[c("year", "step_in_year", "t_start")])
+  expect_identical(.opal_step_time(list(calendar = cal, per_year = 1L), 1:2)$year,
+                   c(2000L, 2001L))
+})
+
+test_that("a cfg with other index names is not the fit's configuration", {
+  skip_on_cran()
+  z <- io_yft_named()
+  other <- z$fit
+  other$configuration$setup$index_names <- "another"
+  expect_error(opal_estimates(other, z$cfg, sdreport = FALSE), class = "opal_estimates_config")
 })

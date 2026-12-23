@@ -31,14 +31,7 @@
   }
   base <- unlist(ctx$base_version)
   base <- base[base != "base"]
-  # Spawning output is in the biomass unit where fecundity is opal's default
-  # (weight: mature biomass); other fecundity units are not known.
-  fecundity <- pt$origin[pt$parameter == "fecundity"]
-  b0_unit <- if (length(fecundity) && all(fecundity == "default") &&
-                 !any(pt$parameter == "spawning_potential")) {
-    .opal_biomass_unit_name(.opal_setting(cfg, "mass_units"), .opal_setting(cfg, "count_units"))
-  }
-  list(b0_unit = b0_unit, index_versions = as.character(ctx$index_split$version),
+  list(index_versions = as.character(ctx$index_split$version),
        stock_version = if (!identical(ctx$stock_version, .opal_default_pool)) ctx$stock_version,
        base_version = if (length(base)) base,
        k_mult_index = if (length(ctx$k_mult_ages)) as.integer(ctx$k_mult_ages - ctx$min_age + 1L),
@@ -78,10 +71,12 @@
        min_age = x$data$min_age %||% 1L, sel = sel)
 }
 
-# The unit of a parameter's table value (NA: unitless, or a unit the fit's
-# record does not know, such as B0's spawning output with a user's fecundity).
+# The unit of a parameter's table value (NA: unitless). B0 is in mass units
+# times count units, as opal displays spawning output elsewhere.
 .opal_parameter_unit <- function(parameter, record) {
-  if (parameter == "B0") return(record$b0_unit %||% NA_character_)
+  if (parameter == "B0") {
+    return(.opal_biomass_unit_name(record$mass_units, record$count_units))
+  }
   if (parameter %in% c("growth_L0", "growth_L1", "growth_L2", "growth_sd_1", "growth_sd_2")) {
     return(record$length_units %||% NA_character_)
   }
@@ -157,15 +152,13 @@
   if (quantity == "catchability") {
     versions <- record$index_versions
     if (length(versions) != n) {
-      # A record without the versions: the index names, numbered where an index
-      # is split.
-      versions <- ctx$index_names
-      twice <- versions %in% versions[duplicated(versions)]
-      versions[twice] <- paste0(versions[twice], "#",
-                                stats::ave(seq_along(versions), versions, FUN = seq_along)[twice])
-    }
+      # A record without the versions: an unsplit index's version has its name,
+      # a split one's is unknown (its labels are numbered).
+      index <- ctx$index_names
+      versions <- ifelse(index %in% index[duplicated(index)], NA_character_, index)
+      out$label <- sprintf("%s:%s", index, parameter)
+    } else out$label <- sprintf("%s:%s", versions, parameter)
     out$version <- versions
-    out$label <- sprintf("%s:%s", versions, parameter)
   } else if (quantity == "index_observation") {
     out$target <- ctx$index_names
     out$label <- sprintf("%s:%s", ctx$index_names, parameter)
@@ -216,7 +209,11 @@
     position <- as.integer(level)
     n_active <- nlevels(level)
     out <- .opal_element_names(name, n, ctx)
-    opt <- if (n_active == 1L) rep(name, n) else paste0(name, "[", position, "]")
+    # A fixed effect has its name in opt$par; a random one has no such name, so
+    # it takes its place among the parameter's elements.
+    opt <- if (name %in% random) {
+      if (n == 1L) name else paste0(name, "[", seq_len(n), "]")
+    } else if (n_active == 1L) rep(name, n) else paste0(name, "[", position, "]")
     opt[is.na(position)] <- NA_character_
     out$block <- name
     out$position <- position
@@ -232,18 +229,30 @@
   # Unnamed elements take the engine's name.
   unnamed <- is.na(out$label)
   out$label[unnamed] <- out$engine_name[unnamed]
-  # Labels stay unique: two quantities with a version of the same name.
-  labels <- paste(out$block, out$position)
-  shown <- out[!is.na(out$position) & !duplicated(labels), , drop = FALSE]
-  dup <- shown$label[duplicated(shown$label)]
-  again <- out$label %in% dup & !is.na(out$quantity)
-  out$label[again] <- sprintf("%s (%s)", out$label[again], out$quantity[again])
+  .opal_unique_labels(out)
+}
+
+# Labels are unique between estimates: estimates of different quantities with the
+# same label get the quantity added, any other collision a number in table order.
+.opal_unique_labels <- function(out) {
+  id <- paste(out$block, out$position)
+  first <- which(!is.na(out$position) & !duplicated(id))
+  first <- first[order(match(out$block, unique(out$block))[first], out$position[first])]
+  label <- out$label[first]
+  for (l in unique(label[duplicated(label)])) {
+    g <- first[label == l]
+    quantity <- out$quantity[g]
+    add <- if (!anyNA(quantity) && !anyDuplicated(quantity)) quantity else seq_along(g)
+    for (i in seq_along(g)) {
+      out$label[id == id[g[i]] & out$label == l] <- sprintf("%s (%s)", l, add[i])
+    }
+  }
   out
 }
 
 # One row per estimate, labelled by its first element; `shared` lists the other
-# labels held by the same estimate. Fixed effects first in opt$par order (block,
-# then map level), each random block at its place in the parameter list.
+# labels held by the same estimate. Blocks in the order of the parameter list
+# (fixed effects so in opt$par order), elements by map level.
 .opal_estimate_rows <- function(elements) {
   e <- elements[!is.na(elements$position), , drop = FALSE]
   if (!nrow(e)) return(cbind(e, shared = character()))
@@ -332,7 +341,9 @@
 .opal_step_time <- function(names, step) {
   cal <- names$calendar
   step <- as.integer(step)
-  list(year = as.integer(cal$year[step]),
+  # The calendar year the step starts in (the model year differs from it when
+  # year_start_month is not 1).
+  list(year = as.integer(floor(cal$t_start[step] + 1e-9)),
        season = if (names$per_year > 1L) names$slots[cal$step_in_year[step]] else
          rep(NA_character_, length(step)),
        time = cal$t_start[step])

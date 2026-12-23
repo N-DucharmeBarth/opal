@@ -255,7 +255,7 @@ test_that("opal_estimates() works on a legacy age-selectivity fit of the same co
     opal_from_legacy(fit$data, list(first_year = 1, dt = 0.25), fit$parameters, fit$map)))
   e <- opal_estimates(fit, cfg, sdreport = FALSE)
   expect_gt(nrow(e), 0L)
-  expect_true(all(e$unit[!is.na(e$unit)] == "yr"))
+  expect_true(all(e$unit[e$parameter %in% "selectivity" & !is.na(e$unit)] == "yr"))
   expect_true(all(is.na(e$se)))
   # The engine evaluates age selectivity at seq(min_age, length n_age): another min_age is an error.
   shifted <- cfg
@@ -494,7 +494,7 @@ test_that("summary() names parameters at bounds by slot with natural values", {
   z <- followup_fit()
   named <- .opal_sel_label_bounds(z$fit, c("par_sel[3]", "log_B0"))
   expect_match(named[1], "^fleet_3:peak [0-9.]+ cm \\(par_sel\\[3\\]\\)$")
-  expect_match(named[2], "^B0 [0-9.e+]+ \\(log_B0\\)$")
+  expect_match(named[2], "^B0 [0-9.e+]+ t \\(log_B0\\)$")
   expect_identical(.opal_sel_labels(z$fit)[["par_sel[3]"]], "fleet_3:peak")
 })
 
@@ -549,7 +549,7 @@ test_that("summary() and its print name a parameter at a bound by slot (the reco
   s <- summary(f)
   expect_identical(s$at_bounds, c("par_sel[3]", "log_B0"))
   expect_match(s$at_bounds_labelled[1], "^fleet_3:peak [0-9.]+ cm \\(par_sel\\[3\\]\\)$")
-  expect_match(s$at_bounds_labelled[2], "^B0 [0-9.e+]+ \\(log_B0\\)$")
+  expect_match(s$at_bounds_labelled[2], "^B0 [0-9.e+]+ t \\(log_B0\\)$")
   out <- paste(utils::capture.output(print(s)), collapse = "\n")
   expect_match(out, "fleet_3:peak", fixed = TRUE)
   expect_match(out, "at bounds:", fixed = TRUE)
@@ -571,7 +571,7 @@ test_that("the age-selectivity record path reads the engine ages (grid = ages * 
   with_cfg <- q(opal_estimates(fit, cfg, sdreport = FALSE))
   from_record <- q(opal_estimates(fit, sdreport = FALSE))
   expect_identical(from_record, with_cfg)
-  expect_true(all(from_record$unit[!is.na(from_record$unit)] == "yr"))
+  expect_true(all(from_record$unit[from_record$parameter %in% "selectivity" & !is.na(from_record$unit)] == "yr"))
   # fleet_01's peak is in years on the age grid (age classes of 0.25 yr), not in age steps.
   grid <- .opal_sel_fit_context(fit)$sel_grids$selectivity_age
   expect_equal(grid$mu, .opal_sel_grid(cfg, "selectivity_age")$mu)

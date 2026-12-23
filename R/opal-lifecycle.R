@@ -613,16 +613,21 @@ opal_attach_fit <- function(x, opt, check = TRUE, check_args = list(),
 .opal_at_bounds_shown <- function(at_bounds) {
   label <- at_bounds$label
   if (is.null(label)) return(at_bounds$parameter)
-  ifelse(is.na(label), at_bounds$parameter, sprintf("%s (%s)", label, at_bounds$parameter))
+  ifelse(label == at_bounds$parameter, label, sprintf("%s (%s)", label, at_bounds$parameter))
 }
 
-# The `label` column of a fit's at-bounds table (CONFIG-SPEC 5.12a): added for
-# models built from a configuration only, so other objects keep their table.
+# The `label` column of a fit's at-bounds table (CONFIG-SPEC 5.12a): the name
+# from the configuration, else the engine name.
 .opal_label_at_bounds <- function(x, at_bounds) {
-  named <- .opal_sel_labels(x)
-  if (is.null(named) || !is.data.frame(at_bounds)) return(at_bounds)
+  if (!is.data.frame(at_bounds)) return(at_bounds)
   # at_bounds names are opal_fit()'s expanded opt$par names.
-  at_bounds$label <- unname(named[at_bounds$parameter])
+  label <- at_bounds$parameter
+  named <- .opal_sel_labels(x)
+  if (!is.null(named)) {
+    known <- !is.na(named[label])
+    label[known] <- unname(named[label[known]])
+  }
+  at_bounds$label <- label
   at_bounds
 }
 

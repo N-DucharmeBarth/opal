@@ -43,12 +43,20 @@ by step) and \code{age} (rows by age, years).
 elements held by the same estimate, \code{"; "}-separated, or \code{NA}.
 \item \code{at_bound}: \code{TRUE} when a fixed effect is held at a bound by the rule of
 \code{\link[=opal_check]{opal_check()}}'s \code{metrics$at_bounds} (within tolerance of the bound with
-the gradient pointing out of it). \code{NA} for random effects, and for a fit
-with neither a current fit check nor a stored gradient.
+the gradient pointing out of it). The gradient is the current fit check's,
+else the \code{sdreport}'s (computed or given); with neither (an unchecked fit
+and \code{sdreport = FALSE}), and for random effects, \code{at_bound} is \code{NA}.
 \item \code{origin}: \code{"default"}, \code{"data"}, \code{"preset"} or \code{"user"}, the row's
 \code{origin} in the table when the model was built.
-\item \code{engine_name}.
+\item \code{engine_name}: an element of a vector has its place in it; a random effect
+(not in \code{opt$par}) its place among the parameter's elements.
 }
+
+\code{year} is the model year, as in \code{cfg$calendar$year} and the \verb{years =}
+argument of \code{\link[=parameter_values]{parameter_values()}}, and \code{step_in_year} the step within it (\code{1}
+for annual steps), so a row can be given back to the verbs. With
+\code{year_start_month} other than 1 the model year differs from the calendar
+year (a model year is named by the calendar year it ends in).
 }
 \description{
 \code{opal_estimates()} returns one row for every estimate of a fitted

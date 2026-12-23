@@ -71,11 +71,19 @@
 #'   elements held by the same estimate, `"; "`-separated, or `NA`.
 #' * `at_bound`: `TRUE` when a fixed effect is held at a bound by the rule of
 #'   [opal_check()]'s `metrics$at_bounds` (within tolerance of the bound with
-#'   the gradient pointing out of it). `NA` for random effects, and for a fit
-#'   with neither a current fit check nor a stored gradient.
+#'   the gradient pointing out of it). The gradient is the current fit check's,
+#'   else the `sdreport`'s (computed or given); with neither (an unchecked fit
+#'   and `sdreport = FALSE`), and for random effects, `at_bound` is `NA`.
 #' * `origin`: `"default"`, `"data"`, `"preset"` or `"user"`, the row's
 #'   `origin` in the table when the model was built.
-#' * `engine_name`.
+#' * `engine_name`: an element of a vector has its place in it; a random effect
+#'   (not in `opt$par`) its place among the parameter's elements.
+#'
+#' `year` is the model year, as in `cfg$calendar$year` and the `years =`
+#' argument of [parameter_values()], and `step_in_year` the step within it (`1`
+#' for annual steps), so a row can be given back to the verbs. With
+#' `year_start_month` other than 1 the model year differs from the calendar
+#' year (a model year is named by the calendar year it ends in).
 #' @family assessment workflow
 #' @export
 opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
@@ -120,14 +128,16 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
       if (!is.null(est)) random_se <- unname(est[, "Std. Error"])
     }
   }
-  suppressWarnings(.opal_estimates_table(cfg, par, se, fit, ctx, random_se))
+  suppressWarnings(.opal_estimates_table(cfg, par, se, fit, ctx, random_se,
+                                         if (!isFALSE(sdreport)) sdreport))
 }
 
 # The table behind opal_estimates(): `par` estimated engine parameters (named
 # as opt$par; those not given keep the fit's values, with no standard error),
 # `se` their standard errors, `random_se` those of the random effects (in
 # block, then map level order).
-.opal_estimates_table <- function(cfg, par, se, fit, ctx = NULL, random_se = NULL) {
+.opal_estimates_table <- function(cfg, par, se, fit, ctx = NULL, random_se = NULL,
+                                  sdreport = NULL) {
   if (is.null(ctx)) ctx <- .opal_estimates_context(cfg, fit)
   names_ctx <- .opal_names_context(fit, ctx, cfg)
   elements <- .opal_fit_elements(fit, names_ctx)
@@ -144,7 +154,7 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
   table <- .opal_table_values(rows, names_ctx$dt)
   row_se <- row_se * abs(table$slope)
   at_bound <- rep(NA, nrow(rows))
-  at_bound[fixed] <- .opal_estimates_at_bound(fit, fit$fit$opt$par)[
+  at_bound[fixed] <- .opal_estimates_at_bound(fit, fit$fit$opt$par, sdreport)[
     match(rows$engine_name[fixed], .opal_expand_parameter_names(names(fit$fit$opt$par)))]
   method <- table$method
   method[is.na(row_se)] <- NA_character_
@@ -159,16 +169,18 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
 }
 
 # Which fixed effects are held at a bound, by opal's one rule (.opal_kkt_held(),
-# that of metrics$at_bounds): the current fit check's list, else the gradient
-# stored with the fit. NA where neither exists; the model is not evaluated.
-.opal_estimates_at_bound <- function(fit, par) {
+# that of metrics$at_bounds): the current fit check's list, else the gradient of
+# the `sdreport` made at these parameters. NA where neither exists; the model is
+# not evaluated for this.
+.opal_estimates_at_bound <- function(fit, par, sdreport = NULL) {
   record <- fit$validation$fit
   if (!is.null(record) && is.data.frame(record$metrics$at_bounds) &&
       .opal_validation_current(fit, "fit")) {
     return(.opal_expand_parameter_names(names(par)) %in% record$metrics$at_bounds$parameter)
   }
-  gradient <- fit$fit$diagnostics$optimisation$gradient
-  if (length(gradient) != length(par) || !identical(names(gradient), names(par))) {
+  gradient <- as.vector(sdreport$gradient.fixed)
+  if (length(gradient) != length(par) ||
+      !isTRUE(all.equal(unname(sdreport$par.fixed), unname(par), tolerance = 1e-6))) {
     return(rep(NA, length(par)))
   }
   .opal_kkt_held(par, gradient, fit$bounds$lower, fit$bounds$upper)
@@ -202,6 +214,11 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
   s <- fit$configuration$setup
   if (!is.null(s$fleets) && !identical(as.character(s$fleets), as.character(ctx$fleets))) {
     fail("the fleets differ from the fit's record")
+  }
+  if (!is.null(cfg) && !is.null(s$index_names) && !identical(
+    as.character(s$index_names),
+    as.character(.opal_plot_tables(cfg, ctx$sel_version)$index_names))) {
+    fail("the indices differ from the fit's record")
   }
   if (!is.null(s$dt) && !isTRUE(all.equal(as.numeric(s$dt), as.numeric(ctx$dt)))) {
     fail(sprintf("dt is %s in `cfg` and %s in the fit's record", format(ctx$dt), format(s$dt)))
