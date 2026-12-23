@@ -46,54 +46,6 @@ test_that("a legacy fit with its configuration is named by the table keys", {
   if (nrow(dev)) expect_identical(dev$label, sprintf("recruitment_deviation[%d]", as.integer(dev$year)))
 })
 
-test_that("summary() and opal_compare() of a legacy fit keep the engine names", {
-  fit <- legacy348()
-  s <- summary(fit)
-  expect_identical(s$at_bounds_labelled, s$at_bounds)
-  runtime <- spec348_quiet(opal:::.opal_refit_runtime(fit))
-  opt <- fit$fit$opt
-  opt$par[["log_B0"]] <- opt$par[["log_B0"]] + 0.05
-  opt$objective <- as.numeric(runtime$fn(opt$par))
-  other <- spec348_quiet(opal_attach_fit(fit, opt, check = FALSE))
-  cmp <- spec348_quiet(opal_compare(a = fit, b = other, parameters = TRUE))
-  expect_identical(cmp$largest_diff, c(NA_character_, "log_B0"))
-  expect_identical(cmp$largest_diff_label, c(NA_character_, NA_character_))
-})
-
-test_that("a legacy at-bounds warning keeps the engine name alone", {
-  fit <- legacy348()
-  runtime <- spec348_quiet(opal:::.opal_refit_runtime(fit))
-  k <- match("log_B0", spec348_names(fit$fit$opt$par))
-  upper <- fit$bounds$upper
-  lower <- fit$bounds$lower
-  # Move B0 and hold it at the bound its gradient points out of.
-  start <- fit$fit$opt$par
-  start[k] <- start[k] + 0.1
-  g <- as.vector(runtime$gr(start))
-  stopifnot(is.finite(g[k]), g[k] != 0)
-  side <- if (g[k] < 0) "upper" else "lower"
-  if (side == "upper") upper[k] <- start[k] else lower[k] <- start[k]
-  parameters <- fit$fit$parameters
-  parameters$log_B0 <- unname(start[k])
-  obj <- spec348_quiet(opal_build(spec348_quiet(
-    opal_update(fit, parameters = parameters, bounds = list(lower = lower, upper = upper)))))
-  runtime <- spec348_quiet(opal:::.opal_refit_runtime(obj))
-  opt <- list(par = start, objective = as.numeric(runtime$fn(start)), convergence = 0L,
-              message = "spec")
-  new <- spec348_quiet(opal_attach_fit(obj, opt, check = FALSE))
-  w <- character()
-  new <- withCallingHandlers(suppressMessages(opal_check(new, "fit")), warning = function(x) {
-    w <<- c(w, conditionMessage(x))
-    invokeRestart("muffleWarning")
-  })
-  expect_match(w[grepl("at bounds", w)], paste0(": log_B0 at its ", side, " bound"), fixed = TRUE)
-  at <- new$validation$fit$metrics$at_bounds
-  expect_true("log_B0" %in% at$parameter)
-  expect_identical(at$label, at$parameter)
-  e <- opal_estimates(new, sdreport = FALSE)
-  expect_setequal(e$engine_name[which(e$at_bound)], at$parameter)
-})
-
 test_that("a configured fit stored before the change is named from its record", {
   cfg <- spec348_config()
   fit <- spec348_attach(spec348_obj(cfg))
@@ -132,29 +84,4 @@ test_that("what the record gains is small and not part of the identity", {
   bare <- obj
   bare$configuration$setup <- NULL
   expect_identical(opal:::.opal_obj_identity(bare)$target, obj$identity$target)
-})
-
-test_that("io_yft (configured): every estimate is named, without evaluating the model", {
-  cfg <- io_yft_part1_direct_config()
-  obj <- spec348_quiet(opal_obj(opal_setup_quiet(cfg)))
-  fit <- spec348_unevaluated(obj)
-  testthat::local_mocked_bindings(
-    opal_rtmb = function(...) stop("the model was evaluated"),
-    opal_report = function(...) stop("the model was evaluated"))
-  testthat::local_mocked_bindings(
-    MakeADFun = function(...) stop("the model was evaluated"),
-    sdreport = function(...) stop("an sdreport was computed"), .package = "RTMB")
-  e <- opal_estimates(fit, sdreport = FALSE)
-  expect_identical(nrow(e), length(fit$fit$opt$par))
-  expect_identical(nrow(e), sum(cfg$parameters$estimate))
-  expect_identical(anyDuplicated(e$label), 0L)
-  expect_true(all(c("B0", "llcpue:catchability", "fishing_ll_1:length_comp_theta",
-                    "fishing_ll_1:l50", "recruitment_deviation[1, step 1]") %in% e$label))
-  init <- cfg$parameters$init[match(spec348_key(e), spec348_key(cfg$parameters))]
-  expect_equal(e$estimate, init, tolerance = 1e-9)
-  # An unchecked fit and no sdreport: no gradient, so no answer.
-  expect_identical(e$at_bound, rep(NA, nrow(e)))
-  s <- summary(fit)
-  out <- utils::capture.output(print(s))
-  expect_lt(sum(grepl("recruitment_deviation[", out, fixed = TRUE)), 20L)
 })

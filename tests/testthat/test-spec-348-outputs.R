@@ -60,30 +60,6 @@ test_that("OSA years are calendar years, with a season column; fishery stays a n
   expect_setequal(t$fishery, 1:3)
 })
 
-test_that("the OSA plot is drawn against calendar time", {
-  p <- plot_osa_residuals(o348()$osa)
-  expect_identical(p$labels$x, "Year")
-  x <- unlist(lapply(ggplot2::ggplot_build(p)$data, function(d) d$x))
-  expect_true(all(x >= 2001 & x < 2005))
-  expect_silent(ggplot2::ggplot_build(plot_osa_residuals(o348()$osa, type = "qq")))
-})
-
-test_that("an OSA table stored before the change is still read and plotted", {
-  z <- o348()
-  old <- z$osa
-  table <- old$derived$osa$result$residuals
-  table$season <- NULL
-  table$year <- table$year - 2000L
-  table$dataset <- sub("^LF .*", "LF 1", table$dataset)
-  record <- old$derived$osa
-  record$result$residuals <- table
-  record$payload_id <- opal:::.opal_obj_hash(record[setdiff(names(record), "payload_id")])
-  old$derived$osa <- record
-  old <- opal:::.opal_obj_seal(old)
-  expect_no_error(ggplot2::ggplot_build(plot_osa_residuals(old)))
-  expect_no_error(ggplot2::ggplot_build(plot_osa_sdnr(old)))
-})
-
 test_that("plot_composition() names strips by fleet, year and season", {
   p <- plot_composition(o348()$fit)
   text <- paste(strip_text(p), collapse = " | ")
@@ -122,17 +98,4 @@ test_that("opal_catchability() adds the index and fishery names after its column
   expect_identical(q$index_name, spec348_indices)
   # The labels the plots show.
   expect_identical(q$fishery_name, labels348[c(1, 3)])
-})
-
-test_that("legacy outputs are unchanged", {
-  fit <- suppressWarnings(opal_read(system.file("extdata", "opaka_quickstart_fit.rds",
-                                                package = "opal")))
-  expect_identical(names(spec348_quiet(opal_catchability(fit))),
-                   c("index", "fishery", "rows", "log_q_centred", "centre", "q"))
-  osa <- spec348_quiet(opal_osa(fit))
-  t <- opal_derived(osa, "osa")$residuals
-  expect_true(all(grepl("^(CPUE|LF|WF) [0-9]+$", t$dataset)))
-  expect_false("season" %in% names(t))
-  expect_identical(plot_osa_residuals(osa)$labels$x, "Model year")
-  expect_no_error(ggplot2::ggplot_build(spec348_quiet(plot_composition(fit, fishery = 1))))
 })

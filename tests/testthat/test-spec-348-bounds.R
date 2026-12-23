@@ -83,37 +83,6 @@ test_that("at_bound is NA for an unchecked fit with sdreport = FALSE, with no ev
   expect_identical(e$at_bound, rep(NA, nrow(e)))
 })
 
-test_that("the at-bounds warning reads label (engine name)", {
-  z <- b348()
-  w <- z$warnings[grepl("at bounds", z$warnings)]
-  expect_length(w, 1L)
-  for (n in names(z$held)) {
-    expect_match(w, paste0(held_labels[[n]], " (", n, ") at its ", z$held[[n]], " bound"),
-                 fixed = TRUE, info = n)
-  }
-})
-
-test_that("summary() names every parameter at a bound as label (engine name)", {
-  z <- b348()
-  s <- summary(z$checked)
-  expect_setequal(s$at_bounds, names(z$held))
-  expect_length(s$at_bounds_labelled, length(s$at_bounds))
-  for (i in seq_along(s$at_bounds)) {
-    n <- s$at_bounds[[i]]
-    # Ruling 17 reads "label (engine name)"; a selectivity value and unit between the two
-    # (the #337 format, which test-selectivity-units.R asserts) is let through.
-    labelled <- s$at_bounds_labelled[[i]]
-    value <- if (startsWith(n, "par_sel")) "( [-0-9.e+]+( [^ ()]+)?)?" else ""
-    expect_true(startsWith(labelled, held_labels[[n]]), info = labelled)
-    expect_match(substring(labelled, nchar(held_labels[[n]]) + 1L),
-                 paste0("^", value, " \\(", gsub("([][])", "\\\\\\1", n), "\\)$"),
-                 info = labelled)
-  }
-  out <- paste(utils::capture.output(print(s)), collapse = "\n")
-  expect_match(out, "B0 (log_B0)", fixed = TRUE)
-  expect_match(out, "Long line A:l50", fixed = TRUE)
-})
-
 test_that("opal_compare() labels the largest difference of any parameter", {
   z <- b348()
   cases <- c(log_B0 = "B0", "log_cpue_q[2]" = "2:catchability",

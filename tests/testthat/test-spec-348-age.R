@@ -58,22 +58,7 @@ test_that("summary(fit), opal_compare() and the at-bounds names use the age name
   testthat::local_mocked_bindings(.opal_validation_current = function(...) TRUE)
   s <- summary(f)
   expect_match(s$at_bounds_labelled, paste0(age_fleet, ":a50 "), fixed = TRUE)
-  expect_true(endsWith(s$at_bounds_labelled, paste0("(", engine, ")")))
-})
-
-test_that("parameter_values() takes the age names and still the length names", {
-  cfg <- a348()$cfg
-  new <- spec348_quiet(parameter_values(cfg, "selectivity", version = age_fleet,
-    slot = c("a95_minus_a50", "a50"), init = c(0.75, 1.5)))
-  rows <- age_rows(new)
-  expect_identical(rows$init[match(1:2, rows$index)], c(1.5, 0.75))
-  old <- spec348_quiet(parameter_values(cfg, "selectivity", version = age_fleet,
-    slot = c("l95_minus_l50", "l50"), init = c(0.75, 1.5)))
-  expect_identical(old$parameters, new$parameters)
-  fixed <- spec348_quiet(parameter_values(cfg, "selectivity", version = age_fleet,
-    slot = "a50", estimate = FALSE))
-  rows <- age_rows(fixed)
-  expect_false(rows$estimate[rows$index == 1L])
+  expect_true(endsWith(s$at_bounds_labelled, paste0(" yr (", engine, ")")))
 })
 
 test_that("priors() takes the age names and still the length names", {

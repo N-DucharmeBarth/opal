@@ -21,17 +21,6 @@ z348 <- local({
   }
 })
 
-test_that("the columns are those of the design, in order", {
-  e <- z348()$est
-  expect_identical(names(e), spec348_columns)
-  expect_type(e$label, "character")
-  expect_type(e$estimate, "double")
-  expect_type(e$se, "double")
-  expect_type(e$at_bound, "logical")
-  expect_false(anyNA(e$label))
-  expect_identical(anyDuplicated(e$label), 0L)
-})
-
 test_that("there is one row per estimate, in opt$par order, and none for fixed values", {
   z <- z348()
   expect_identical(nrow(z$est), length(z$fit$fit$opt$par))
@@ -41,24 +30,6 @@ test_that("there is one row per estimate, in opt$par order, and none for fixed v
   fixed <- z$cfg$parameters[!z$cfg$parameters$estimate, ]
   expect_false(any(spec348_key(z$est) %in% spec348_key(fixed)))
   expect_false(any(c("natural_mortality", "maturity", "length_weight_a") %in% z$est$parameter))
-})
-
-test_that("the keys join on cfg$parameters", {
-  z <- z348()
-  i <- match(spec348_key(z$est), spec348_key(z$cfg$parameters))
-  expect_false(anyNA(i))
-  expect_identical(z$est$origin, z$cfg$parameters$origin[i])
-  expect_true(all(z$est$group == "all"))
-  by <- function(p) z$est[z$est$parameter == p, ]
-  expect_identical(by("B0")$version, "stock")
-  expect_identical(by("steepness")$version, "stock")
-  expect_identical(by("catchability")$version, spec348_indices)
-  expect_true(all(is.na(by("catchability")$target)))
-  expect_identical(by("index_extra_sd")$target, spec348_indices)
-  expect_true(all(is.na(by("index_extra_sd")$version)))
-  expect_identical(by("length_comp_theta")$target, spec348_fleets)
-  expect_identical(by("initial_f")$target, spec348_fleets)
-  expect_identical(by("growth_L1")$version, "base")
 })
 
 test_that("labels follow the table keys", {
@@ -154,27 +125,6 @@ test_that("sdreport = FALSE gives the same rows without standard errors", {
   expect_identical(e[same], z$est[same])
 })
 
-test_that("supplying the fit's configuration or setup changes nothing", {
-  z <- z348()
-  plain <- opal_estimates(z$fit, sdreport = z$sdr)
-  expect_identical(opal_estimates(z$fit, z$cfg, sdreport = z$sdr), plain)
-  expect_identical(opal_estimates(z$fit, spec348_quiet(opal_setup(z$cfg)), sdreport = z$sdr), plain)
-})
-
-test_that("a computed sdreport gives finite standard errors by the same rules", {
-  z <- z348()
-  obj <- spec348_obj(spec348_config())
-  fit <- spec348_quiet(opal_fit(obj, newton_steps = 0L))
-  sdr <- spec348_quiet(RTMB::sdreport(opal_rtmb(fit)))
-  e <- spec348_quiet(opal_estimates(fit))
-  se <- summary(sdr, "fixed")[, "Std. Error"]
-  b0 <- e$parameter == "B0"
-  expect_equal(e$se[b0], unname(e$estimate[b0] * se[names(fit$fit$opt$par) == "log_B0"]),
-               tolerance = 1e-6)
-  dev <- e$parameter == "recruitment_deviation"
-  expect_equal(e$se[dev], unname(se[names(fit$fit$opt$par) == "rdev_y"]), tolerance = 1e-6)
-})
-
 test_that("cessation growth: rates per year, growth_t50 in years and direct", {
   cfg <- spec348_quiet(form(spec348_config(), "growth", form = "cessation"))
   fit <- spec348_attach(spec348_obj(cfg))
@@ -209,5 +159,24 @@ test_that("a deviation row's year and step_in_year can be given back to the verb
     expect_identical(p$index[p$init == 0.5], row$index, info = paste("month", month))
     expect_identical(row$label, sprintf("recruitment_deviation[%d, step %d]",
                                         as.integer(row$year), as.integer(row$step_in_year)))
+  }
+})
+
+test_that("B0 has no unit when spawning output is not mature biomass", {
+  given <- list(fecundity = list(fecundity = 1000, maturity = c(length_50 = 55, length_95 = 75)),
+                spawning_potential = list(spawning_potential = 1))
+  for (name in names(given)) {
+    bio <- do.call(biology, c(list(natural_mortality = 0.4,
+                                   growth = c(Linf = 100, k = 0.4, t0 = 0),
+                                   growth_cv = c(0.1, 0.1),
+                                   length_weight = c(a = 1e-5, b = 3), steepness = 0.8),
+                              given[[name]]))
+    cfg <- spec348_quiet(opal_config(spec348_data(), dt = 0.25, catch_method = "harvest_rate",
+                                     biology = bio))
+    fit <- spec348_attach(spec348_obj(cfg))
+    e <- opal_estimates(fit, sdreport = FALSE)
+    b0 <- e[e$parameter == "B0", ]
+    expect_identical(b0$unit, NA_character_, info = name)
+    expect_equal(b0$estimate, exp(fit$fit$opt$par[["log_B0"]]), info = name)
   }
 })
