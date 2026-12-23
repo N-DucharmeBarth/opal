@@ -37,7 +37,6 @@
   list(b0_unit = b0_unit, index_versions = as.character(ctx$index_split$version),
        stock_version = if (!identical(ctx$stock_version, .opal_default_pool)) ctx$stock_version,
        base_version = if (length(base)) base,
-       k_mult_index = if (length(ctx$k_mult_ages)) as.integer(ctx$k_mult_ages - ctx$min_age + 1L),
        origin = origin)
 }
 
@@ -48,14 +47,23 @@
 # over the length distribution at age for a fecundity at age.
 .opal_spawning_is_biomass <- function(cfg) {
   pt <- cfg$parameters
+  used_versions <- function(quantity) {
+    unique(cfg$version_map$version[cfg$version_map$quantity == quantity])
+  }
+  # A parameter's rows, those of the versions in use only.
   rows <- function(name) {
     r <- pt[pt$parameter == name, , drop = FALSE]
+    keep <- vapply(seq_len(nrow(r)), function(i) {
+      used <- used_versions(r$quantity[i])
+      !length(used) || r$version[i] %in% used
+    }, logical(1))
+    r <- r[keep, , drop = FALSE]
     r[order(r$index), , drop = FALSE]
   }
   fecundity <- rows("fecundity")
   if (!nrow(fecundity) || any(fecundity$origin != "default") ||
       nrow(rows("spawning_potential"))) return(FALSE)
-  used <- unique(cfg$version_map$version[cfg$version_map$quantity == "fecundity"])
+  used <- used_versions("fecundity")
   if (length(used) != 1L) return(FALSE)
   value <- fecundity$init[fecundity$version == used]
   same <- function(x) isTRUE(all.equal(as.numeric(x), as.numeric(value), tolerance = 1e-8))
@@ -107,7 +115,7 @@
   if (is.null(meta)) return(NULL)
   list(record = s, calendar = meta$calendar, per_year = meta$per_year, dt = s$dt,
        fleets = as.character(s$fleets), index_names = as.character(s$index_names),
-       min_age = x$data$min_age %||% 1L, sel = sel)
+       min_age = x$data$min_age %||% 1L, k_mult_ages = x$data$k_mult_ages, sel = sel)
 }
 
 # The unit of a parameter's table value (NA: unitless, or a unit opal does not
@@ -229,9 +237,11 @@
     out$label <- sprintf("%s[age %s]", parameter, format(signif(out$age, 6), trim = TRUE,
                                                          drop0trailing = TRUE))
   } else if (parameter == "growth_k_multiplier") {
+    # The ages the engine used, one per multiplier; else the elements are not named.
+    ages <- ctx$k_mult_ages
+    if (length(ages) != n) return(.opal_engine_elements(n))
     out$version <- record$base_version[["growth"]] %||% "base"
-    index <- record$k_mult_index
-    out$index <- if (length(index) == n) as.integer(index) else seq_len(n)
+    out$index <- as.integer(round(ages - ctx$min_age + 1))
     out$age <- (ctx$min_age + out$index - 1L) * ctx$dt
     out$label <- sprintf("%s[age %s]", parameter, format(signif(out$age, 6), trim = TRUE,
                                                          drop0trailing = TRUE))
@@ -329,6 +339,15 @@
 # (`par_sel[14]`, `log_B0`): NULL when the object has no record; an element
 # that cannot be named is left out.
 .opal_sel_labels <- function(x) {
+  rows <- .opal_named_rows(x)$rows
+  rows <- rows[rows$label != rows$engine_name, , drop = FALSE]
+  if (!NROW(rows)) return(NULL)
+  stats::setNames(rows$label, rows$engine_name)
+}
+
+# The rows of a fit's estimated fixed effects and the fit's dt, from its record;
+# NULL without one.
+.opal_named_rows <- function(x) {
   if (is.null(x$configuration$setup) || is.null(x$parameters) && is.null(x$fit$parameters)) {
     return(NULL)
   }
@@ -337,10 +356,7 @@
   if (is.null(ctx)) return(NULL)
   elements <- tryCatch(.opal_fit_elements(x, ctx), error = function(e) NULL)
   if (is.null(elements)) return(NULL)
-  rows <- .opal_estimate_rows(elements[!elements$random, , drop = FALSE])
-  rows <- rows[rows$label != rows$engine_name, , drop = FALSE]
-  if (!nrow(rows)) return(NULL)
-  stats::setNames(rows$label, rows$engine_name)
+  list(rows = .opal_estimate_rows(elements[!elements$random, , drop = FALSE]), dt = ctx$dt)
 }
 
 # The table value, standard-error factor and method of estimate rows.

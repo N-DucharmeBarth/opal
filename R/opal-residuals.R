@@ -149,7 +149,7 @@
       input_row <- if (is.null(input_rows)) row_id else input_rows[[j]][i]
       prediction <- if (length(row_predictions)) row_predictions[[row_id]] else predictions[[j]][i, ]
       out[[row_id]] <- list(type = type, family = family, row = input_row, fishery = f,
-        year = year, step = year_index, bin = bins, bin_lower = head(edges, -1L), bin_upper = tail(edges, -1L),
+        year = year, step = as.integer(year_index), bin = bins, bin_lower = head(edges, -1L), bin_upper = tail(edges, -1L),
         observed = obs, predicted = prediction,
         concentration = concentration, include = include,
         reason = if (lambda_zero) "lambda = 0" else
