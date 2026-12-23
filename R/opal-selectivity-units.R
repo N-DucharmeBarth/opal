@@ -147,7 +147,17 @@
        selectivity_age = .opal_sel_grid(cfg, "selectivity_age"))
 }
 
-# Per row of selectivity rows: the form, slot name and kind and the grid
+# A slot as messages and outputs name it: `selectivity_age` shows the age names
+# (a50, a95_minus_a50, ascending_a50, ...). `slot` is the registry's (length)
+# name, which stays the key inside the package and is still accepted as input.
+.opal_slot_display <- function(slot, form, quantity) {
+  tab <- .opal_selectivity_slots[[form]]
+  if (is.null(tab) || !identical(as.character(quantity), "selectivity_age")) return(slot)
+  i <- match(slot, tab$slot)
+  if (is.na(i)) slot else tab$age[i]
+}
+
+# Per row of selectivity rows: the form, slot name (as shown) and kind and the grid
 # statistics of its version. `rows` need `quantity`, `version` and `index`;
 # `grids` is .opal_sel_grids(). Rows of a version without a parametric form
 # or without a grid get NA kind and mu, s.
@@ -166,7 +176,7 @@
     i <- which(form == f)
     j <- ifelse(idx[i] >= 1L & idx[i] <= nrow(tab), idx[i], NA_integer_)
     kind[i] <- tab$kind[j]
-    slot[i] <- tab$slot[j]
+    slot[i] <- ifelse(rows$quantity[i] == "selectivity_age", tab$age[j], tab$slot[j])
   }
   for (q in unique(rows$quantity)) {
     g <- grids[[q]]
@@ -284,11 +294,11 @@
   out <- list()
   shown <- function(x) format(signif(x, 6))
   unit <- grid$unit
-  a95 <- if (identical(quantity, "selectivity_age")) "A95" else "L95"
+  a95 <- if (identical(quantity, "selectivity_age")) "a95" else "L95"
   add <- function(slot, text, shape) {
     if (isTRUE(estimated[[slot]])) {
-      out[[length(out) + 1L]] <<- list(slot = slot, value = named[[slot]], text = text,
-                                       shape = shape)
+      out[[length(out) + 1L]] <<- list(slot = .opal_slot_display(slot, form, quantity),
+                                       value = named[[slot]], text = text, shape = shape)
     }
   }
   upper95 <- function(l50, width) {
@@ -402,7 +412,8 @@
       if (x < grid$xmin || x > grid$xmax) {
         .opal_inform("setup_selectivity_outside_grid", sprintf(
           "%s of '%s' is %s %s, outside the range of the model grid's bin midpoints (%s-%s %s); %s.",
-          slot, version, shown(x), unit, shown(grid$xmin), shown(grid$xmax), unit, what))
+          .opal_slot_display(slot, form, q), version, shown(x), unit, shown(grid$xmin),
+          shown(grid$xmax), unit, what))
       }
     }
     if (form == "logistic") {
@@ -423,7 +434,7 @@
       edge <- function(slot, near) {
         issue("setup_selectivity_value", sprintf(
           "Selectivity '%s' of '%s' is %s %s, within 1e-6 of its limb's width of the grid edge; move the peak off the grid edge or narrow the limb.",
-          slot, version, shown(near), unit))
+          .opal_slot_display(slot, form, q), version, shown(near), unit))
       }
       if (abs(peak - grid$xmin) < 1e-6 * aw) edge("peak", peak)
       if (abs(peak2 - grid$xmax) < 1e-6 * dw) edge("peak2", peak2)
@@ -490,7 +501,7 @@
     value <- stats::setNames(r$init, tab$slot)
     derived <- if (is.null(grid) || anyNA(value[tab$kind != "unused"])) "" else switch(
       form,
-      logistic = sprintf("%s %s %s", if (q == "selectivity_age") "A95" else "L95",
+      logistic = sprintf("%s %s %s", if (q == "selectivity_age") "a95" else "L95",
                          fmt(value[["l50"]] + value[["l95_minus_l50"]]), unit),
       double_normal = {
         room <- 0.99 * grid$xmax - value[["peak"]] - grid$bw
@@ -498,7 +509,7 @@
                 unit)
       },
       double_richards = sprintf("%s of the descending limb %s %s",
-                                if (q == "selectivity_age") "A50" else "L50",
+                                if (q == "selectivity_age") "a50" else "L50",
                                 fmt(value[["ascending_l50"]] + value[["descending_offset"]]),
                                 unit))
     fleets <- unique(vm$target[vm$quantity == q & vm$version == version])

@@ -360,7 +360,7 @@ test_that("width findings use the right wording for each form and age (B2, N4)",
     c(l50 = FALSE, l95_minus_l50 = TRUE, unused_3 = FALSE, unused_4 = FALSE, unused_5 = FALSE,
       unused_6 = FALSE), grid, "selectivity_age")
   expect_length(f, 1L)
-  expect_match(.opal_sel_width_message("v", f[[1]], grid), "A95 of 12 yr", fixed = TRUE)
+  expect_match(.opal_sel_width_message("v", f[[1]], grid), "a95 of 12 yr", fixed = TRUE)
   rich <- c(ascending_l50 = 5, ascending_l95_minus_l50 = 20, ascending_shape = 1,
             descending_offset = 20, descending_l05_minus_l50 = 20, descending_shape = 1)
   f <- .opal_sel_width_findings("double_richards", rich, rep(TRUE, 6) |> stats::setNames(names(rich)),
@@ -478,6 +478,7 @@ test_that("a fit without the record gives engine names, not an error", {
                                                 package = "opal")))
   expect_null(old$configuration$setup$sel_versions)
   e <- opal_estimates(old, sdreport = FALSE)
+  e <- e[grepl("^par_sel", e$engine_name), ]
   expect_identical(e$label, paste0("par_sel[", 1:5, "]"))
   expect_true(all(is.na(e$unit)))
 })
@@ -485,16 +486,16 @@ test_that("a fit without the record gives engine names, not an error", {
 test_that("summary() names parameters at bounds by slot with natural values", {
   skip_on_cran()
   z <- followup_fit()
-  named <- .opal_sel_label_bounds(z$fit, c("par_sel[3]", "log_B0"))
+  named <- .opal_label_bounds(z$fit, c("par_sel[3]", "log_B0"))
   expect_match(named[1], "^fleet_3:peak [0-9.]+ cm \\(par_sel\\[3\\]\\)$")
-  expect_identical(named[2], "log_B0")
-  expect_identical(.opal_sel_labels(z$fit)[["par_sel[3]"]], "fleet_3:peak")
+  expect_match(named[2], "^B0 [0-9.e+]+ \\(log_B0\\)$")
+  expect_identical(.opal_par_labels(z$fit)[["par_sel[3]"]], "fleet_3:peak")
 })
 
 test_that("a fit without the record keeps the engine names at bounds", {
   old <- suppressWarnings(opal_read(system.file("extdata", "opaka_quickstart_fit.rds",
                                                 package = "opal")))
-  expect_identical(.opal_sel_label_bounds(old, "par_sel[3]"), "par_sel[3]")
+  expect_identical(.opal_label_bounds(old, "par_sel[3]"), "par_sel[3]")
 })
 
 test_that("opal_compare(parameters = TRUE) always has largest_diff_label, naming a selectivity element by its slot", {
@@ -513,14 +514,14 @@ test_that("opal_compare(parameters = TRUE) always has largest_diff_label, naming
   sel_diff <- q(opal_compare(a = z$fit, b = shifted(5, 3L), parameters = TRUE))
   expect_identical(sel_diff$largest_diff, c(NA_character_, "par_sel[3]"))
   expect_identical(sel_diff$largest_diff_label, c(NA_character_, "fleet_3:peak"))
-  # The largest difference is another parameter: the column is there, NA.
+  # The largest difference is another parameter: it is named by its table key (#348).
   opt <- z$fit$fit$opt
   opt$par[["log_B0"]] <- opt$par[["log_B0"]] + 0.05
   opt$objective <- as.numeric(runtime$fn(opt$par))
   other <- q(opal_compare(a = z$fit, b = q(opal_attach_fit(z$obj, opt, check = FALSE)),
                           parameters = TRUE))
   expect_identical(other$largest_diff, c(NA_character_, "log_B0"))
-  expect_identical(other$largest_diff_label, c(NA_character_, NA_character_))
+  expect_identical(other$largest_diff_label, c(NA_character_, "B0"))
   # The schema does not depend on the fits: the two comparisons bind into one table.
   expect_identical(names(sel_diff), names(other))
   expect_identical(nrow(rbind(as.data.frame(sel_diff), as.data.frame(other))), 4L)
@@ -542,7 +543,7 @@ test_that("summary() and its print name a parameter at a bound by slot (the reco
   s <- summary(f)
   expect_identical(s$at_bounds, c("par_sel[3]", "log_B0"))
   expect_match(s$at_bounds_labelled[1], "^fleet_3:peak [0-9.]+ cm \\(par_sel\\[3\\]\\)$")
-  expect_identical(s$at_bounds_labelled[2], "log_B0")
+  expect_match(s$at_bounds_labelled[2], "^B0 [0-9.e+]+ \\(log_B0\\)$")
   out <- paste(utils::capture.output(print(s)), collapse = "\n")
   expect_match(out, "fleet_3:peak", fixed = TRUE)
   expect_match(out, "at bounds:", fixed = TRUE)

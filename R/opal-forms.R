@@ -114,7 +114,7 @@
   logistic = data.frame(
     slot = c("l50", "l95_minus_l50", paste0("unused_", 3:6)),
     kind = c("loc", "width", rep("unused", 4L)),
-    age = c("A50", "A95_minus_A50", paste0("unused_", 3:6)), stringsAsFactors = FALSE),
+    age = c("a50", "a95_minus_a50", paste0("unused_", 3:6)), stringsAsFactors = FALSE),
   double_normal = data.frame(
     slot = c("peak", "plateau_fraction", "ascending_width", "descending_width", "start", "end"),
     kind = c("loc", "prob", "dnwidth", "dnwidth", "prob", "prob"),

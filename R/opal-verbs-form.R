@@ -59,7 +59,10 @@
 #'     normal's `start` and `end` at 0.000123). Estimated: logistic `l50` and
 #'     `l95_minus_l50`; double normal `peak`, `plateau_fraction` and the two
 #'     widths; double Richards `ascending_l50`, `ascending_l95_minus_l50`,
-#'     `descending_offset` and `descending_l05_minus_l50`. Without a length grid
+#'     `descending_offset` and `descending_l05_minus_l50` (for
+#'     `selectivity_age` the slots are `a50`, `a95_minus_a50`,
+#'     `ascending_a50`, `ascending_a95_minus_a50` and
+#'     `descending_a05_minus_a50`). Without a length grid
 #'     (`opal_config(length_bins = )`) or, for age selectivity, without `n_age`
 #'     (`biology(n_age = )`), no rows are written, with a message.
 #'     `"fixed"` (values given): one

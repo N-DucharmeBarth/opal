@@ -422,7 +422,7 @@ opal_obj <- function(data, parameters = NULL, map = NULL, random = character(),
                   metadata = metadata, phases = inputs$phases)
     # The tables that name the engine's steps, fleets and indices, for the
     # plots (#342); not part of the model identity.
-    x$configuration$setup <- .opal_plot_tables(data$config, data$sel_versions)
+    x$configuration$setup <- c(.opal_plot_tables(data$config, data$sel_versions), data$names)
     # Where the B0 start came from, for the message of a non-finite start (#347).
     b0 <- data$config$parameters$origin[data$config$parameters$parameter == "B0"]
     x$configuration$setup$b0_origin <- if (length(b0)) as.character(b0[1]) else NA_character_
@@ -1236,7 +1236,7 @@ summary.opal_obj <- function(object, ...) {
     mcmc = if (is.null(object$mcmc)) NULL else list(chains = object$mcmc$chains,
       retained = object$mcmc$iter,
       predates_fit = !identical(object$mcmc$fit_id, object$identity$fit)),
-    at_bounds = at_bounds, at_bounds_labelled = .opal_sel_label_bounds(object, at_bounds),
+    at_bounds = at_bounds, at_bounds_labelled = .opal_label_bounds(object, at_bounds),
     attempts = length(object$mcmc_history), metadata = object$provenance$metadata,
     phases = .opal_phases_summary(object)),
     class = c("summary.opal_obj", "list"))

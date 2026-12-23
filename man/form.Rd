@@ -53,7 +53,10 @@ starts are opal 0.2.0's, expressed in natural units (the double
 normal's \code{start} and \code{end} at 0.000123). Estimated: logistic \code{l50} and
 \code{l95_minus_l50}; double normal \code{peak}, \code{plateau_fraction} and the two
 widths; double Richards \code{ascending_l50}, \code{ascending_l95_minus_l50},
-\code{descending_offset} and \code{descending_l05_minus_l50}. Without a length grid
+\code{descending_offset} and \code{descending_l05_minus_l50} (for
+\code{selectivity_age} the slots are \code{a50}, \code{a95_minus_a50},
+\code{ascending_a50}, \code{ascending_a95_minus_a50} and
+\code{descending_a05_minus_a50}). Without a length grid
 (\code{opal_config(length_bins = )}) or, for age selectivity, without \code{n_age}
 (\code{biology(n_age = )}), no rows are written, with a message.
 \code{"fixed"} (values given): one

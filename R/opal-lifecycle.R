@@ -604,8 +604,26 @@ opal_attach_fit <- function(x, opt, check = TRUE, check_args = list(),
 # then "and k more" (#288).
 .opal_at_bounds_names <- function(at_bounds) {
   n <- nrow(at_bounds)
-  names <- paste(at_bounds$parameter[seq_len(min(n, 5L))], collapse = ", ")
+  names <- paste(.opal_at_bounds_shown(at_bounds)[seq_len(min(n, 5L))], collapse = ", ")
   if (n > 5L) paste0(names, " and ", n - 5L, " more") else names
+}
+
+# A parameter at a bound as messages name it: "<label> (<engine name>)" where the
+# configuration names it, else the engine name.
+.opal_at_bounds_shown <- function(at_bounds) {
+  label <- at_bounds$label
+  if (is.null(label)) return(at_bounds$parameter)
+  ifelse(is.na(label), at_bounds$parameter, sprintf("%s (%s)", label, at_bounds$parameter))
+}
+
+# The `label` column of a fit's at-bounds table (CONFIG-SPEC 5.12a): added for
+# models built from a configuration only, so other objects keep their table.
+.opal_label_at_bounds <- function(x, at_bounds) {
+  named <- .opal_par_labels(x)
+  if (is.null(named) || !is.data.frame(at_bounds)) return(at_bounds)
+  # at_bounds names are opal_fit()'s expanded opt$par names.
+  at_bounds$label <- unname(named[at_bounds$parameter])
+  at_bounds
 }
 
 # The test a BLAS fault breaks, for the advice: the Hessian test when it
@@ -622,7 +640,8 @@ opal_attach_fit <- function(x, opt, check = TRUE, check_args = list(),
                                   listed = TRUE) {
   n <- nrow(at_bounds)
   shown <- seq_len(min(n, 5L))
-  where <- paste0(paste0(at_bounds$parameter[shown], " at its ", at_bounds$bound[shown],
+  where <- paste0(paste0(.opal_at_bounds_shown(at_bounds)[shown], " at its ",
+                         at_bounds$bound[shown],
                          " bound (", vapply(at_bounds$bound_value[shown], format,
                                             character(1), digits = 6), ")"),
                   collapse = ", ")
@@ -956,8 +975,9 @@ opal_check <- function(x, scope = c("fit", "mcmc"), gradient_tolerance = 1e-3,
       metrics <- list(convergence = x$fit$opt$convergence,
         max_gradient = kkt$max_gradient, max_gradient_kkt = kkt$max_gradient_kkt,
         kkt_masked = kkt$kkt_masked,
-        at_bounds = .opal_at_bounds(par, gradient, x$bounds$lower, x$bounds$upper,
-                                    held, .opal_expand_parameter_names(names(par))),
+        at_bounds = .opal_label_at_bounds(x, .opal_at_bounds(
+          par, gradient, x$bounds$lower, x$bounds$upper, held,
+          .opal_expand_parameter_names(names(par)))),
         positive_hessian = positive, positive_hessian_full = positive_full,
         inside_bounds = all(par >= x$bounds$lower & par <= x$bounds$upper),
         valid_population = all(is.finite(report$number_ysa)) && all(report$number_ysa >= 0))
