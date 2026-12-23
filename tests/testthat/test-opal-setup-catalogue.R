@@ -38,7 +38,8 @@ setup_catalogue_elsewhere <- c(
   setup_dispersion_unused = "test-verb-gaps.R",
   setup_composition_samples = "test-setup-start-messages.R",
   setup_dm_integerization = "test-setup-start-messages.R",
-  config_selectivity_clamped = "test-opal-legacy.R")
+  config_selectivity_clamped = "test-opal-legacy.R",
+  setup_bias_adjustment_fixed = "test-silent-changes.R")
 
 # The source tree: OPAL_SOURCE_ROOT (set in CI, where R CMD check and covr
 # run the tests from the installed package), else the checkout the tests run

@@ -1934,6 +1934,22 @@ opal_from_legacy <- function(data, calendar, parameters = NULL, map = NULL, boun
 #'   them, so versions added afterwards keep their own `init` (new versions
 #'   copy the values of the version they come from).
 #'
+#'   **Parameters without rows.** A value of the fit that the configuration
+#'   has no row for is not carried over, and a message names it (unless it is
+#'   the value the model takes without a row, e.g. an initial fishing mortality
+#'   of 1e-8, or a composition dispersion that no distribution in `cfg` or the
+#'   fitted model uses). Add the rows and call `init_from()` again:
+#'   [initial_state()]`(cfg, initial_f = , deviations = TRUE)` for the initial
+#'   fishing mortality and initial-age deviations (then
+#'   [parameter_values()]`(cfg, "initial_deviation", estimate = TRUE)` if the
+#'   fit estimated them: a deviation left fixed keeps the bias adjustment of its
+#'   row, 0 after `deviations = TRUE`); [weights()]`(cfg, "length_composition",
+#'   distribution = "dirichlet_multinomial")` for composition dispersion; [form()] or
+#'   `opal_config(biology = )` for the others.
+#'
+#'   **Priors** do not move with `init_from()`, so the rebuilt model has the
+#'   fitted model's objective.
+#'
 #'   The list form is the one of opal 0.2.0's engine, keyed by its
 #'   parameter names (`log_B0`, `par_sel`, ...). A form keyed by the
 #'   parameters table's columns follows with the stage 1b engine, whose
@@ -1998,6 +2014,8 @@ init_from <- function(cfg, fit) {
   # wrong rows: stop, listing every such element (a single value is
   # recycled, below).
   .opal_legacy_check_shapes(values, ctx)
+  # Values the configuration has no rows for, to say so once (#379).
+  lost <- lost_names <- character()
   for (name in names(values)) {
     spec <- .opal_legacy_spec(name)
     given <- values[[name]]
@@ -2008,6 +2026,12 @@ init_from <- function(cfg, fit) {
     lay <- .opal_legacy_slots(name, length(value), ctx)
     i <- match(key(lay$quantity, spec$parameter, lay$version, lay$target, lay$index), row_key)
     keep <- !is.na(i) & !duplicated(i)
+    gone <- .opal_init_lost(name, value, lay, is.na(i), cfg, ctx,
+                            if (inherits(fit, "opal_obj")) fit$data)
+    if (any(gone)) {
+      lost <- c(lost, .opal_init_lost_text(name, lay, gone, cfg))
+      lost_names <- c(lost_names, name)
+    }
     new <- if (name == "par_sel") {
       sc <- .opal_sel_context(cfg, pt[i[keep], , drop = FALSE], ctx$sel_grids)
       ok <- !is.na(sc$kind) & !is.na(sc$s)
@@ -2033,6 +2057,7 @@ init_from <- function(cfg, fit) {
     pt$init[i[keep]] <- new
     if (changed) pt$origin[rows] <- "user"
   }
+  if (length(lost)) .opal_init_message(lost, lost_names)
   cfg$parameters <- pt
   cfg
 }

@@ -29,6 +29,21 @@ versions with \code{\link[=vary]{vary()}}): elements are placed as the fit's mod
 them, so versions added afterwards keep their own \code{init} (new versions
 copy the values of the version they come from).
 
+\strong{Parameters without rows.} A value of the fit that the configuration
+has no row for is not carried over, and a message names it (unless it is
+the value the model takes without a row, e.g. an initial fishing mortality
+of 1e-8, or a composition dispersion that no distribution in \code{cfg} or the
+fitted model uses). Add the rows and call \code{init_from()} again:
+\code{\link[=initial_state]{initial_state()}}\verb{(cfg, initial_f = , deviations = TRUE)} for the initial
+fishing mortality and initial-age deviations (then
+\code{\link[=parameter_values]{parameter_values()}}\verb{(cfg, "initial_deviation", estimate = TRUE)} if the
+fit estimated them: a deviation left fixed keeps the bias adjustment of its
+row, 0 after \code{deviations = TRUE}); \code{\link[=weights]{weights()}}\verb{(cfg, "length_composition", distribution = "dirichlet_multinomial")} for composition dispersion; \code{\link[=form]{form()}} or
+\code{opal_config(biology = )} for the others.
+
+\strong{Priors} do not move with \code{init_from()}, so the rebuilt model has the
+fitted model's objective.
+
 The list form is the one of opal 0.2.0's engine, keyed by its
 parameter names (\code{log_B0}, \code{par_sel}, ...). A form keyed by the
 parameters table's columns follows with the stage 1b engine, whose
