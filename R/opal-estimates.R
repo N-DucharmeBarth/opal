@@ -66,7 +66,9 @@
 #' * `quantity`, `parameter`, `version`, `target`, `group`, `index`: the keys
 #'   of `cfg$parameters`; `slot` (selectivity), `year` and `step_in_year` (rows
 #'   by step) and `age` (rows by age, years).
-#' * `unit`, `estimate`, `se`, `se_method` (see above).
+#' * `unit`, `estimate`, `se`, `se_method` (see above). `B0` has the biomass
+#'   unit only while spawning output is mature biomass (default fecundity, no
+#'   user spawning potential); else its unit is `NA`.
 #' * `effect` (`"fixed"` or `"random"`) and `shared`: the labels of the other
 #'   elements held by the same estimate, `"; "`-separated, or `NA`.
 #' * `at_bound`: `TRUE` when a fixed effect is held at a bound by the rule of

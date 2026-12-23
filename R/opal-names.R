@@ -31,7 +31,14 @@
   }
   base <- unlist(ctx$base_version)
   base <- base[base != "base"]
-  list(index_versions = as.character(ctx$index_split$version),
+  # Spawning output is mature biomass, in the biomass unit, only with opal's
+  # default fecundity (weight at length) and no user spawning potential.
+  fecundity <- pt$origin[pt$parameter == "fecundity"]
+  b0_unit <- if (length(fecundity) && all(fecundity == "default") &&
+                 !any(pt$parameter == "spawning_potential")) {
+    .opal_biomass_unit_name(.opal_setting(cfg, "mass_units"), .opal_setting(cfg, "count_units"))
+  }
+  list(b0_unit = b0_unit, index_versions = as.character(ctx$index_split$version),
        stock_version = if (!identical(ctx$stock_version, .opal_default_pool)) ctx$stock_version,
        base_version = if (length(base)) base,
        k_mult_index = if (length(ctx$k_mult_ages)) as.integer(ctx$k_mult_ages - ctx$min_age + 1L),
@@ -71,12 +78,10 @@
        min_age = x$data$min_age %||% 1L, sel = sel)
 }
 
-# The unit of a parameter's table value (NA: unitless). B0 is in mass units
-# times count units, as opal displays spawning output elsewhere.
+# The unit of a parameter's table value (NA: unitless, or a unit opal does not
+# know, such as B0's spawning output with a user's fecundity).
 .opal_parameter_unit <- function(parameter, record) {
-  if (parameter == "B0") {
-    return(.opal_biomass_unit_name(record$mass_units, record$count_units))
-  }
+  if (parameter == "B0") return(record$b0_unit %||% NA_character_)
   if (parameter %in% c("growth_L0", "growth_L1", "growth_L2", "growth_sd_1", "growth_sd_2")) {
     return(record$length_units %||% NA_character_)
   }

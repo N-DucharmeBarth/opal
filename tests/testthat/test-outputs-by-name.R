@@ -281,3 +281,23 @@ test_that("a cfg with other index names is not the fit's configuration", {
   other$configuration$setup$index_names <- "another"
   expect_error(opal_estimates(other, z$cfg, sdreport = FALSE), class = "opal_estimates_config")
 })
+
+test_that("B0 has a mass unit only while spawning output is mature biomass", {
+  skip_on_cran()
+  z <- io_yft_named()
+  bare <- z$fit
+  bare$configuration$setup <- NULL
+  unit <- function(cfg) {
+    e <- opal_estimates(bare, cfg, sdreport = FALSE)
+    e$unit[e$label == "B0"]
+  }
+  expect_identical(unit(z$cfg), "t")
+  user <- z$cfg
+  user$parameters$origin[user$parameters$parameter == "fecundity"] <- "user"
+  expect_identical(unit(user), NA_character_)
+  potential <- z$cfg
+  row <- which(potential$parameters$parameter == "fecundity")[1]
+  potential$parameters$parameter[row] <- "spawning_potential"
+  names_record <- .opal_names_record(potential, .opal_adapter_context(z$cfg), list())
+  expect_null(names_record$b0_unit)
+})

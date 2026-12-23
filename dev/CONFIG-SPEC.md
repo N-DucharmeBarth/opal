@@ -1712,8 +1712,9 @@ changing the fit object's identity or its engine side (#337, #342, #348).
   catchability is the centred q. `at_bound` follows the one rule of
   `metrics$at_bounds` (from the current fit check, else the gradient of the
   `sdreport`; `NA` with neither); nothing is evaluated for it. Elements
-  sharing an estimate can differ in table value; the row is the first's. `B0`
-  is in mass units times count units. `year` is the model year, the value
+  sharing an estimate can differ in table value; the row is the first's. `B0` has
+  the unit mass units times count units only while spawning output is mature
+  biomass (default fecundity, no user spawning potential), else `NA`. `year` is the model year, the value
   `parameter_values(years =)` takes, and `step_in_year` the step within it
   (1 for annual steps). Labels are unique: two quantities with one label get
   the quantity added, any other collision a number in table order

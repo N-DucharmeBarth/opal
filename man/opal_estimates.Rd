@@ -38,7 +38,9 @@ collide the quantity is added.
 \item \code{quantity}, \code{parameter}, \code{version}, \code{target}, \code{group}, \code{index}: the keys
 of \code{cfg$parameters}; \code{slot} (selectivity), \code{year} and \code{step_in_year} (rows
 by step) and \code{age} (rows by age, years).
-\item \code{unit}, \code{estimate}, \code{se}, \code{se_method} (see above).
+\item \code{unit}, \code{estimate}, \code{se}, \code{se_method} (see above). \code{B0} has the biomass
+unit only while spawning output is mature biomass (default fecundity, no
+user spawning potential); else its unit is \code{NA}.
 \item \code{effect} (\code{"fixed"} or \code{"random"}) and \code{shared}: the labels of the other
 elements held by the same estimate, \code{"; "}-separated, or \code{NA}.
 \item \code{at_bound}: \code{TRUE} when a fixed effect is held at a bound by the rule of
