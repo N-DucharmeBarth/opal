@@ -54,8 +54,12 @@
 #'   versions, or one the engine cannot run) is an error
 #'   (`opal_estimates_config`), as is one with another number of model steps,
 #'   indices or age classes. A fit without the record cannot tell two periods of
-#'   the same length apart: check that the years are the fit's.
-#' @param sdreport The `RTMB::sdreport()` of the fit, or `NULL` to compute it.
+#'   the same length apart: check that the years are the fit's. Nor can it
+#'   recognise a `cfg` with the same number of fleets or indices in another order
+#'   (or with other names), so check those too.
+#' @param sdreport The `RTMB::sdreport()` of the fit, or `NULL` to compute it at
+#'   the fit's estimates
+#'   (`RTMB::sdreport(opal_rtmb(fit), par.fixed = fit$fit$opt$par)`).
 #'   One made at other parameter values is an error
 #'   (`opal_estimates_argument`).
 #'   Standard errors are `NA` when it cannot be computed.
@@ -125,7 +129,7 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
   random_se <- NULL
   if (!isFALSE(sdreport) && (length(par) || length(fit$random))) {
     if (is.null(sdreport)) {
-      sdreport <- tryCatch(suppressWarnings(RTMB::sdreport(opal_rtmb(fit))),
+      sdreport <- tryCatch(suppressWarnings(.opal_estimates_sdreport(fit)),
                            error = function(e) NULL)
     }
     # A supplied sdreport of another point would give its standard errors to
@@ -134,7 +138,7 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
         !isTRUE(all.equal(unname(sdreport$par.fixed), unname(par), tolerance = 1e-6))) {
       .opal_abort("estimates_argument", paste0(
         "opal_estimates(): `sdreport` was not made at this fit's estimates; leave it NULL, or ",
-        "give RTMB::sdreport(opal_rtmb(fit))."))
+        "give RTMB::sdreport(opal_rtmb(fit), par.fixed = fit$fit$opt$par)."))
     }
     est <- tryCatch(suppressWarnings(summary(sdreport, "fixed")), error = function(e) NULL)
     if (!is.null(est) && nrow(est) == length(par)) se[] <- est[, "Std. Error"]
@@ -145,6 +149,21 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
   }
   suppressWarnings(.opal_estimates_table(cfg, par, se, fit, ctx, random_se,
                                          if (!isFALSE(sdreport)) sdreport))
+}
+
+# The sdreport at the fit's own estimates. The cached objective may hold a
+# better point that a user evaluated, which sdreport() would take by default;
+# its record of the best point is left as it was.
+.opal_estimates_sdreport <- function(fit) {
+  obj <- opal_rtmb(fit)
+  env <- obj$env
+  best <- env$last.par.best
+  value <- env$value.best
+  on.exit({
+    env$last.par.best <- best
+    env$value.best <- value
+  })
+  RTMB::sdreport(obj, par.fixed = fit$fit$opt$par)
 }
 
 # The table behind opal_estimates(): `par` estimated engine parameters (named

@@ -287,7 +287,7 @@
 }
 
 # The width findings of a version (CONFIG-SPEC 9.4 setup_selectivity_implausible_width),
-# shared by opal_setup() and opal_estimates(): `named` the six natural values by
+# used by opal_setup(): `named` the six natural values by
 # slot name, `estimated` a named logical, `grid` the version's grid. Returns a list
 # of list(slot, value, text, shape); only estimated slots are reported.
 .opal_sel_width_findings <- function(form, named, estimated, grid, quantity) {

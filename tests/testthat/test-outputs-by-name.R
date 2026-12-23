@@ -446,3 +446,24 @@ test_that("each element keeps its own row's origin", {
   expect_identical(origin, p$origin[match(fleets, p$target)])
   expect_gt(length(unique(origin)), 1L)
 })
+
+test_that("standard errors are at the fit's estimates after a better point was evaluated", {
+  skip_on_cran()
+  for (random in c(FALSE, TRUE)) {
+    x <- nm_quiet(opal_fit(small_opal_object(random = random), newton_steps = 0L,
+                           control = list(iter.max = 2, eval.max = 4)))
+    expected <- nm_quiet(opal_estimates(x, sdreport = RTMB::sdreport(
+      opal_rtmb(x, fresh = TRUE), par.fixed = x$fit$opt$par)))
+    obj <- opal_rtmb(x)
+    nm_quiet(stats::nlminb(x$fit$opt$par, obj$fn, obj$gr, control = list(iter.max = 20)))
+    best <- obj$env$last.par.best
+    value <- obj$env$value.best
+    fixed <- if (random) best[-obj$env$random] else best
+    expect_false(isTRUE(all.equal(unname(fixed), unname(x$fit$opt$par), tolerance = 1e-6)),
+                 info = paste("random", random))
+    e <- nm_quiet(opal_estimates(x))
+    expect_equal(e$se, expected$se, tolerance = 1e-6, info = paste("random", random))
+    expect_identical(obj$env$last.par.best, best)
+    expect_identical(obj$env$value.best, value)
+  }
+})

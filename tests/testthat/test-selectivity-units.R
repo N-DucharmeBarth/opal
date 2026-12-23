@@ -314,6 +314,8 @@ test_that("width findings use the right wording for each form and age (B2, N4)",
       unused_6 = FALSE), grid, "selectivity_age")
   expect_length(f, 1L)
   expect_match(.opal_sel_width_message("v", f[[1]], grid), "a95 of 12 yr", fixed = TRUE)
+  expect_match(.opal_sel_width_message("v", f[[1]], grid),
+               "the curve never reaches 95% within the grid", fixed = TRUE)
   rich <- c(ascending_l50 = 5, ascending_l95_minus_l50 = 20, ascending_shape = 1,
             descending_offset = 20, descending_l05_minus_l50 = 20, descending_shape = 1)
   f <- .opal_sel_width_findings("double_richards", rich, rep(TRUE, 6) |> stats::setNames(names(rich)),

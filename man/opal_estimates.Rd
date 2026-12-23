@@ -22,9 +22,13 @@ is not the fit's (other fleets, forms, bases, grids, \code{dt}, length units or
 versions, or one the engine cannot run) is an error
 (\code{opal_estimates_config}), as is one with another number of model steps,
 indices or age classes. A fit without the record cannot tell two periods of
-the same length apart: check that the years are the fit's.}
+the same length apart: check that the years are the fit's. Nor can it
+recognise a \code{cfg} with the same number of fleets or indices in another order
+(or with other names), so check those too.}
 
-\item{sdreport}{The \code{RTMB::sdreport()} of the fit, or \code{NULL} to compute it.
+\item{sdreport}{The \code{RTMB::sdreport()} of the fit, or \code{NULL} to compute it at
+the fit's estimates
+(\code{RTMB::sdreport(opal_rtmb(fit), par.fixed = fit$fit$opt$par)}).
 One made at other parameter values is an error
 (\code{opal_estimates_argument}).
 Standard errors are \code{NA} when it cannot be computed.}
