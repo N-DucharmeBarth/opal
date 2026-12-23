@@ -2453,6 +2453,7 @@ id.
 |---|---|---|
 | `attach_eval_error` | E | `opal_fit()` or `opal_attach_fit()`: at `opt$par` the objective is not finite or does not reproduce `opt$objective`. In `opal_fit()` with random effects this first failure is retried when the fitted random effects are finite (next row); if the retry fails too, the error has no id |
 | `fit_attach_retry` | M | `opal_fit()` with random effects: the final attach from the configured random effects failed and is retried from the fitted ones |
+| `fit_object_not_rebuilt` | W | `opal_fit_object()`, and so `opal_fit_report()` and `update_opal_fit()`, once per fit: a legacy fit whose map fixes random deviations could not be rebuilt from its stored data, or the rebuilt model gives other values, so the object given to `opal_fit()` is used (#356) |
 | `init_bias_adj_default` | M | `opal_check(scope = "fit")`, also as run by a fit, and once per `opal_multistart()`: initial deviations are estimated and the data have no `init_bias_adj_a`, so 0 applies (#358); not repeated when `bias_adjust_below_one` (9.7) has said so |
 | `converged_at_bounds` | W | `opal_check(scope = "fit")`, also as run by a fit: parameters are held at their bounds, that is, the gradient points out of them (#288). Raised for a fit that fails the check too |
 | `posterior_at_bounds` | W | `opal_mcmc()`: parameters are held at their bounds at the fitted point, so their posterior is truncated (#288) |
