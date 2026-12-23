@@ -97,6 +97,15 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
   # The configuration must be the fit's before anything expensive runs.
   ctx <- .opal_estimates_context(cfg, fit)
   par <- opt$par
+  if (!is.null(fit$parameters) && !is.null(fit$map) &&
+      length(par) != sum(vapply(setdiff(names(fit$parameters), fit$random), function(name) {
+        map <- fit$map[[name]]
+        if (is.null(map)) length(fit$parameters[[name]]) else nlevels(factor(map))
+      }, integer(1)))) {
+    .opal_abort("estimates_argument", paste0(
+      "opal_estimates(): the fit's estimated parameters do not match its parameter list and map ",
+      "(was it changed after the fit?); refit it with opal_fit()."))
+  }
   se <- stats::setNames(rep(NA_real_, length(par)), names(par))
   random_se <- NULL
   if (!isFALSE(sdreport) && (length(par) || length(fit$random))) {
@@ -114,9 +123,10 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
   suppressWarnings(.opal_estimates_table(cfg, par, se, fit, ctx, random_se))
 }
 
-# The table behind opal_estimates(): `par` the fit's estimated engine
-# parameters (named as opt$par), `se` their standard errors, `random_se` those
-# of the random effects (in block, then map level order).
+# The table behind opal_estimates(): `par` estimated engine parameters (named
+# as opt$par; those not given keep the fit's values, with no standard error),
+# `se` their standard errors, `random_se` those of the random effects (in
+# block, then map level order).
 .opal_estimates_table <- function(cfg, par, se, fit, ctx = NULL, random_se = NULL) {
   if (is.null(ctx)) ctx <- .opal_estimates_context(cfg, fit)
   names_ctx <- .opal_names_context(fit, ctx, cfg)
@@ -124,20 +134,18 @@ opal_estimates <- function(fit, cfg = NULL, sdreport = NULL) {
   rows <- if (is.null(elements)) NULL else .opal_estimate_rows(elements)
   if (is.null(rows) || !nrow(rows)) return(.opal_estimates_empty())
   fixed <- which(!rows$random)
-  # The fixed-effect values and standard errors are opt$par's own.
-  if (length(fixed) != length(par)) {
-    .opal_abort("estimates_argument", paste0(
-      "opal_estimates(): the fit's estimated parameters do not match its parameter list and map ",
-      "(was it changed after the fit?); refit it with opal_fit()."))
-  }
-  rows$value[fixed] <- unname(par)
+  # The fixed-effect values and standard errors are opt$par's own, matched by
+  # opt$par's names (`name[i]` where a name repeats).
+  given <- match(rows$engine_name[fixed], .opal_expand_parameter_names(names(par)))
+  rows$value[fixed[!is.na(given)]] <- unname(par)[given[!is.na(given)]]
   row_se <- rep(NA_real_, nrow(rows))
-  row_se[fixed] <- unname(se)
+  row_se[fixed] <- unname(se)[given]
   if (length(random_se) == sum(rows$random)) row_se[rows$random] <- random_se
   table <- .opal_table_values(rows, names_ctx$dt)
   row_se <- row_se * abs(table$slope)
   at_bound <- rep(NA, nrow(rows))
-  at_bound[fixed] <- .opal_estimates_at_bound(fit, par)
+  at_bound[fixed] <- .opal_estimates_at_bound(fit, fit$fit$opt$par)[
+    match(rows$engine_name[fixed], .opal_expand_parameter_names(names(fit$fit$opt$par)))]
   method <- table$method
   method[is.na(row_se)] <- NA_character_
   data.frame(label = rows$label, quantity = rows$quantity, parameter = rows$parameter,
