@@ -12,9 +12,11 @@ rec <- function(inputs) {
 show <- function(x, y, what) {
   bad <- FALSE
   for (p in names(x$points)) for (q in names(x$points[[p]]$values)) {
-    u <- x$points[[p]]$values[[q]]; v <- y$points[[p]]$values[[q]]
-    if (!identical(as.numeric(u), as.numeric(v))) { bad <- TRUE
-      cat("  DIFF", label, what, p, q, sum(u != v), "of", length(u), "max abs", max(abs(u - v)), "\n") }
+    u <- unlist(x$points[[p]]$values[[q]]); v <- unlist(y$points[[p]]$values[[q]])
+    if (!identical(as.vector(u), as.vector(v))) { bad <- TRUE
+      same <- length(u) == length(v) && is.numeric(u) && is.numeric(v)
+      cat("  DIFF", label, what, p, q, if (same) c(sum(u != v, na.rm = TRUE), "of", length(u), "max abs",
+          max(abs(u - v), na.rm = TRUE)) else "not comparable", "\n") }
   }
   bad
 }
