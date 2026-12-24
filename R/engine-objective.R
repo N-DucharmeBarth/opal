@@ -1,0 +1,184 @@
+# The objective of the new engine (#300) ------------------------------------------------
+#
+# dev/ENGINE-SPEC.md section 6. .opal_engine_objective() is the sum of seven terms, each
+# minus a log density or a penalty, times its weight (lambda): the deviations of recruitment
+# and of the initial ages, priors, penalties, indices, and length and weight compositions
+# (R/engine-likelihood.R). A weight of 0 gives 0, also for a term that is infinite.
+#
+# Sources
+# * Index: opal 0.2.0 (get_cpue_like()), from Darcy Webber's package sbt.
+# * Priors: opal 0.2.0 (evaluate_priors()), from sbt.
+# * Deviations: normal with SD sigma_r; their bias adjustment (Methot and Taylor 2011) is in
+#   the walk, not here.
+
+# Minus the log densities of normal data times `lambda`. As a function of the data, lambda
+# times the log density of a normal is that of one with SD / sqrt(lambda), so data are
+# simulated with that SD (R7). A lambda of 0 is simulated as 1; the caller warns.
+.opal_normal_terms <- function(x, mean, sd, lambda) {
+  if (inherits(x, "simref")) {
+    RTMB::dnorm(x, mean, sd / sqrt(.opal_drawn_lambda(lambda)), log = TRUE)
+    return(rep(0, length(lambda)))
+  }
+  .opal_weight_likelihood(-RTMB::dnorm(x, mean, sd, log = TRUE), lambda)
+}
+
+.opal_drawn_lambda <- function(lambda) ifelse(lambda == 0, 1, lambda)
+
+# Indices ------------------------------------------------------------------------------
+
+# The log prediction and the SD of each row of `index_records`; `vulnerable` is the walk's.
+# Under `catchability_unit` "centred" the log of the mean prediction of the rows that use one
+# version of catchability is taken off before q is added (R37).
+.opal_index_expected <- function(vulnerable, parameters, inputs) {
+  "[<-" <- ADoverload("[<-")
+  r <- inputs$index_records
+  # The value of a parameter by row, `none` for the rows that have no such parameter.
+  value <- function(name, at, none, f = exp) {
+    out <- rep(none, nrow(r))
+    k <- which(!is.na(at))
+    if (length(k)) out[k] <- f(parameters[[name]][at[k]])
+    out
+  }
+  creep <- value("cpue_creep", r$creep, 0, identity)
+  omega <- value("log_cpue_omega", r$hyperstability, 1)
+  tau <- value("log_cpue_tau", r$extra_sd, 0)
+  log_pred <- log(1 + creep * r$creep_step) + omega * log(vulnerable)
+  centred <- identical(inputs$options$catchability_unit, "centred")
+  for (v in unique(r$catchability)) {
+    k <- which(r$catchability == v)
+    log_q <- .opal_engine_version_values(v, parameters, inputs)$par$log_cpue_q
+    if (centred) log_pred[k] <- log_pred[k] - log(mean(exp(log_pred[k])))
+    log_pred[k] <- log_pred[k] + log_q
+  }
+  list(mean = log_pred, sd = sqrt(r$sd_log^2 + tau^2))
+}
+
+# The weighted term of each row of `index_records`; `index_obs` is marked by the objective.
+.opal_index_terms <- function(index_obs, vulnerable, parameters, inputs) {
+  r <- inputs$index_records
+  if (!nrow(r)) return(0)
+  if (inherits(index_obs, "simref") && any(r$lambda == 0)) {
+    warning("Index values are simulated without the weight (lambda) of 0 of ",
+            .opal_enumerate(r$index[r$lambda == 0], 10L), ".", call. = FALSE)
+  }
+  expected <- .opal_index_expected(vulnerable, parameters, inputs)
+  .opal_normal_terms(index_obs, expected$mean, expected$sd, r$lambda)
+}
+
+# The residuals of the indices of a model without random effects, exact, with the SD that the
+# weight implies. `indices` is the configuration's table, whose rows `index_records$row`
+# names.
+.opal_index_residuals <- function(inputs, parameters, indices, fleets = NULL, years = NULL) {
+  if (length(inputs$random)) {
+    stop("The new engine has no index residuals for models with random effects yet.",
+         call. = FALSE)
+  }
+  r <- inputs$index_records
+  expected <- .opal_index_expected(.opal_engine(parameters, inputs)$vulnerable, parameters,
+                                   inputs)
+  d <- indices[r$row, , drop = FALSE]
+  chosen <- (is.null(fleets) | d$fleet %in% fleets) & (is.null(years) | d$year %in% years)
+  z <- (inputs$index_obs - expected$mean) / expected$sd * sqrt(r$lambda)
+  reason <- ifelse(r$lambda == 0, "lambda = 0", ifelse(!chosen, "not calculated",
+    ifelse(is.finite(z), "", "non-finite residual")))
+  z[reason != ""] <- NA
+  data.frame(index = r$index, fleet = d$fleet, year = d$year, observed = exp(inputs$index_obs),
+             predicted = exp(expected$mean), residual = z, include = reason == "",
+             reason = reason)
+}
+
+# Deviations ---------------------------------------------------------------------------
+
+# The weighted term of the deviations `x`, `name` in the parameter list, independent normal with SD `sigma_r`. It counts
+# every element, also fixed and shared ones, as opal 0.2.0; #361 changes that (R33). Under
+# simulate() random deviations are drawn here, before the walk reads them, and those that the
+# map fixes keep their values.
+.opal_deviation_term <- function(x, name, sigma_r, inputs, lambda) {
+  if (!length(x)) return(0)
+  if (inherits(x, "simref")) {
+    if (lambda == 0) {
+      warning("The deviations '", name, "' are simulated without their weight (lambda) of 0.",
+              call. = FALSE)
+    }
+    fixed <- .opal_fixed_deviations(inputs$map, inputs$parameters, name)[[name]]
+    get_recruitment_prior(x, sigma_r / sqrt(.opal_drawn_lambda(lambda)), fixed)
+    return(0)
+  }
+  if (lambda == 0) 0 else lambda * get_recruitment_prior(x, sigma_r)
+}
+
+# Priors -------------------------------------------------------------------------------
+
+# The log density of a prior at `x`, on the scale on which the parameter is estimated, without
+# a Jacobian. `student` has 3 degrees of freedom, `beta` a mean and a precision.
+.opal_prior_density <- function(distribution, x, par1, par2) {
+  switch(distribution,
+    normal = RTMB::dnorm(x, par1, par2, log = TRUE),
+    student = RTMB::dt((x - par1) / par2, 3, log = TRUE) - log(par2),
+    lognormal = RTMB::dlnorm(x, par1, par2, log = TRUE),
+    beta = RTMB::dbeta(x, par1 * par2, (1 - par1) * par2, log = TRUE),
+    stop("internal: no prior '", distribution, "'."))
+}
+
+# The weighted term of the table `priors`.
+.opal_prior_term <- function(parameters, priors, lambda) {
+  k <- which(priors$use & priors$lambda != 0)
+  if (!length(k) || lambda == 0) return(0)
+  term <- lapply(split(k, .opal_key(priors$parameter[k], priors$distribution[k])), function(k) {
+    x <- parameters[[priors$parameter[k[1L]]]]
+    if (inherits(x, "simref")) {
+      stop("simulate() cannot draw '", priors$parameter[k[1L]], "', random effects that have a ",
+           "prior: two densities do not say which one to draw from.", call. = FALSE)
+    }
+    sum(priors$lambda[k] * .opal_prior_density(priors$distribution[k[1L]], x[priors$position[k]],
+                                               priors$par1[k], priors$par2[k]))
+  })
+  -lambda * Reduce(`+`, term)
+}
+
+# The sum ------------------------------------------------------------------------------
+
+# The seven weighted terms. The deviations come first: simulate() draws them where their
+# density is evaluated, and the walk needs them. The observations are marked here, once each.
+# RTMB finds what it simulates by its name in a running function, so `rdev_y`, `init_rdev_a`,
+# `index_obs` and `comp_obs` have to be variables here.
+.opal_engine_terms <- function(parameters, inputs) {
+  o <- inputs$options
+  sigma_r <- exp(parameters$log_sigma_r)
+  rdev_y <- parameters$rdev_y
+  init_rdev_a <- parameters$init_rdev_a
+  recruitment <- .opal_deviation_term(rdev_y, "rdev_y", sigma_r, inputs, o$lambda_recruitment)
+  initial <- .opal_deviation_term(init_rdev_a, "init_rdev_a", sigma_r, inputs,
+                                  o$lambda_initial_recruitment)
+  prior <- .opal_prior_term(parameters, inputs$priors, o$lambda_prior)
+  index_obs <- inputs$index_obs
+  index_obs <- OBS(index_obs)
+  comp_obs <- inputs$comp_obs
+  comp_obs <- OBS(comp_obs)
+  walk <- .opal_engine(parameters, inputs)
+  .opal_sum_terms(walk, index_obs, comp_obs, parameters, inputs,
+                  list(recruitment = recruitment, initial_recruitment = initial, prior = prior))
+}
+
+# The other four terms after `terms`. `walk$penalty` includes that of the initial state.
+.opal_sum_terms <- function(walk, index_obs, comp_obs, parameters, inputs, terms) {
+  lambda <- inputs$options$lambda_penalty
+  terms$penalty <- if (lambda == 0) 0 else lambda * walk$penalty
+  terms$index <- sum(.opal_index_terms(index_obs, walk$vulnerable, parameters, inputs))
+  compositions <- .opal_composition_terms(comp_obs, walk, parameters, inputs)
+  type <- inputs$composition_records$type
+  for (name in c("length", "weight")) {
+    terms[[paste0(name, "_composition")]] <- if (any(type == name)) {
+      sum(compositions[type == name])
+    } else {
+      0
+    }
+  }
+  terms
+}
+
+.opal_engine_objective <- function(parameters, inputs) {
+  objective_terms <- .opal_engine_terms(parameters, inputs)
+  REPORT(objective_terms)
+  Reduce(`+`, objective_terms)
+}
