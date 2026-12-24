@@ -1,0 +1,131 @@
+Getting Qinv and stats for fixed effects...
+Qinv is 0.65% sparse | Ratio of marginal SDs=260.8 | Max abs cor >=0.9838
+log-posterior at inits=(-15423.38,-16517.22,-15605.95,-14986.92); at conditional mode=-14125.524
+Starting MCMC sampling...
+Preparing parallel workspace...
+Chain 1: # Bootstrapping renv 1.3.1 ---------------------------------------------------
+Chain 2: # Bootstrapping renv 1.3.1 ---------------------------------------------------
+Chain 3: # Bootstrapping renv 1.3.1 ---------------------------------------------------
+Chain 4: # Bootstrapping renv 1.3.1 ---------------------------------------------------
+Chain 1: - Downloading renv ... FAILED
+Chain 4: - Downloading renv ... FAILED
+Chain 2: - Downloading renv ... FAILED
+Chain 3: - Downloading renv ... FAILED
+Chain 1: Gradient evaluation took 0.015292 seconds
+Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 152.92 seconds.
+Chain 1: Adjust your expectations accordingly!
+Chain 1: Iteration:    1 / 2000 [  0%]  (Warmup)
+Chain 4: Gradient evaluation took 0.030464 seconds
+Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 304.64 seconds.
+Chain 4: Adjust your expectations accordingly!
+Chain 2: Gradient evaluation took 0.017487 seconds
+Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 174.87 seconds.
+Chain 2: Adjust your expectations accordingly!
+Chain 4: Iteration:    1 / 2000 [  0%]  (Warmup)
+Chain 2: Iteration:    1 / 2000 [  0%]  (Warmup)
+Chain 3: Gradient evaluation took 0.027853 seconds
+Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 278.53 seconds.
+Chain 3: Adjust your expectations accordingly!
+Chain 3: Iteration:    1 / 2000 [  0%]  (Warmup)
+Chain 1: Iteration:  100 / 2000 [  5%]  (Warmup)
+Chain 3: Iteration:  100 / 2000 [  5%]  (Warmup)
+Chain 1: Iteration:  200 / 2000 [ 10%]  (Warmup)
+Chain 2: Iteration:  100 / 2000 [  5%]  (Warmup)
+Chain 3: Iteration:  200 / 2000 [ 10%]  (Warmup)
+Chain 4: Iteration:  100 / 2000 [  5%]  (Warmup)
+Chain 1: Iteration:  300 / 2000 [ 15%]  (Warmup)
+Chain 4: Iteration:  200 / 2000 [ 10%]  (Warmup)
+Chain 3: Iteration:  300 / 2000 [ 15%]  (Warmup)
+Chain 4: Iteration:  300 / 2000 [ 15%]  (Warmup)
+Chain 2: Iteration:  200 / 2000 [ 10%]  (Warmup)
+Chain 4: Iteration:  400 / 2000 [ 20%]  (Warmup)
+Chain 3: Iteration:  400 / 2000 [ 20%]  (Warmup)
+Chain 2: Iteration:  300 / 2000 [ 15%]  (Warmup)
+Chain 1: Iteration:  400 / 2000 [ 20%]  (Warmup)
+Chain 4: Iteration:  500 / 2000 [ 25%]  (Warmup)
+Chain 4: Iteration:  501 / 2000 [ 25%]  (Sampling)
+Chain 4: Iteration:  600 / 2000 [ 30%]  (Sampling)
+Chain 3: Iteration:  500 / 2000 [ 25%]  (Warmup)
+Chain 3: Iteration:  501 / 2000 [ 25%]  (Sampling)
+Chain 2: Iteration:  400 / 2000 [ 20%]  (Warmup)
+Chain 4: Iteration:  700 / 2000 [ 35%]  (Sampling)
+Chain 1: Iteration:  500 / 2000 [ 25%]  (Warmup)
+Chain 1: Iteration:  501 / 2000 [ 25%]  (Sampling)
+Chain 2: Iteration:  500 / 2000 [ 25%]  (Warmup)
+Chain 2: Iteration:  501 / 2000 [ 25%]  (Sampling)
+Chain 4: Iteration:  800 / 2000 [ 40%]  (Sampling)
+Chain 3: Iteration:  600 / 2000 [ 30%]  (Sampling)
+Chain 2: Iteration:  600 / 2000 [ 30%]  (Sampling)
+Chain 4: Iteration:  900 / 2000 [ 45%]  (Sampling)
+Chain 1: Iteration:  600 / 2000 [ 30%]  (Sampling)
+Chain 2: Iteration:  700 / 2000 [ 35%]  (Sampling)
+Chain 4: Iteration: 1000 / 2000 [ 50%]  (Sampling)
+Chain 3: Iteration:  700 / 2000 [ 35%]  (Sampling)
+Chain 2: Iteration:  800 / 2000 [ 40%]  (Sampling)
+Chain 4: Iteration: 1100 / 2000 [ 55%]  (Sampling)
+Chain 1: Iteration:  700 / 2000 [ 35%]  (Sampling)
+Chain 2: Iteration:  900 / 2000 [ 45%]  (Sampling)
+Chain 4: Iteration: 1200 / 2000 [ 60%]  (Sampling)
+Chain 3: Iteration:  800 / 2000 [ 40%]  (Sampling)
+Chain 2: Iteration: 1000 / 2000 [ 50%]  (Sampling)
+Chain 4: Iteration: 1300 / 2000 [ 65%]  (Sampling)
+Chain 1: Iteration:  800 / 2000 [ 40%]  (Sampling)
+Chain 2: Iteration: 1100 / 2000 [ 55%]  (Sampling)
+Chain 4: Iteration: 1400 / 2000 [ 70%]  (Sampling)
+Chain 3: Iteration:  900 / 2000 [ 45%]  (Sampling)
+Chain 2: Iteration: 1200 / 2000 [ 60%]  (Sampling)
+Chain 4: Iteration: 1500 / 2000 [ 75%]  (Sampling)
+Chain 1: Iteration:  900 / 2000 [ 45%]  (Sampling)
+Chain 4: Iteration: 1600 / 2000 [ 80%]  (Sampling)
+Chain 2: Iteration: 1300 / 2000 [ 65%]  (Sampling)
+Chain 3: Iteration: 1000 / 2000 [ 50%]  (Sampling)
+Chain 4: Iteration: 1700 / 2000 [ 85%]  (Sampling)
+Chain 2: Iteration: 1400 / 2000 [ 70%]  (Sampling)
+Chain 1: Iteration: 1000 / 2000 [ 50%]  (Sampling)
+Chain 4: Iteration: 1800 / 2000 [ 90%]  (Sampling)
+Chain 2: Iteration: 1500 / 2000 [ 75%]  (Sampling)
+Chain 3: Iteration: 1100 / 2000 [ 55%]  (Sampling)
+Chain 4: Iteration: 1900 / 2000 [ 95%]  (Sampling)
+Chain 2: Iteration: 1600 / 2000 [ 80%]  (Sampling)
+Chain 1: Iteration: 1100 / 2000 [ 55%]  (Sampling)
+Chain 4: Iteration: 2000 / 2000 [100%]  (Sampling)
+Chain 4:  Elapsed Time: 2077.5 seconds (Warm-up)
+Chain 4:                4583.44 seconds (Sampling)
+Chain 4:                6660.95 seconds (Total)
+Warning: unable to access index for repository https://cloud.r-project.org/src/contrib:   cannot open URL 'https://cloud.r-project.org/src/contrib/PACKAGES' Warning message: failed to bootstrap renv: the project will not be loaded. Reason: failed to download: All download methods failed Use `renv::activate()` to re-initialize the project. 
+Chain 3: Iteration: 1200 / 2000 [ 60%]  (Sampling)
+Chain 2: Iteration: 1700 / 2000 [ 85%]  (Sampling)
+Chain 1: Iteration: 1200 / 2000 [ 60%]  (Sampling)
+Chain 2: Iteration: 1800 / 2000 [ 90%]  (Sampling)
+Chain 2: Iteration: 1900 / 2000 [ 95%]  (Sampling)
+Chain 3: Iteration: 1300 / 2000 [ 65%]  (Sampling)
+Chain 2: Iteration: 2000 / 2000 [100%]  (Sampling)
+Chain 1: Iteration: 1300 / 2000 [ 65%]  (Sampling)
+Chain 2:  Elapsed Time: 2785.53 seconds (Warm-up)
+Chain 2:                4585.34 seconds (Sampling)
+Chain 2:                7370.87 seconds (Total)
+Warning: unable to access index for repository https://cloud.r-project.org/src/contrib:   cannot open URL 'https://cloud.r-project.org/src/contrib/PACKAGES' Warning message: failed to bootstrap renv: the project will not be loaded. Reason: failed to download: All download methods failed Use `renv::activate()` to re-initialize the project. 
+Chain 3: Iteration: 1400 / 2000 [ 70%]  (Sampling)
+Chain 1: Iteration: 1400 / 2000 [ 70%]  (Sampling)
+Chain 3: Iteration: 1500 / 2000 [ 75%]  (Sampling)
+Chain 1: Iteration: 1500 / 2000 [ 75%]  (Sampling)
+Chain 3: Iteration: 1600 / 2000 [ 80%]  (Sampling)
+Chain 1: Iteration: 1600 / 2000 [ 80%]  (Sampling)
+Chain 3: Iteration: 1700 / 2000 [ 85%]  (Sampling)
+Chain 1: Iteration: 1700 / 2000 [ 85%]  (Sampling)
+Chain 3: Iteration: 1800 / 2000 [ 90%]  (Sampling)
+Chain 1: Iteration: 1800 / 2000 [ 90%]  (Sampling)
+Chain 3: Iteration: 1900 / 2000 [ 95%]  (Sampling)
+Chain 1: Iteration: 1900 / 2000 [ 95%]  (Sampling)
+Chain 3: Iteration: 2000 / 2000 [100%]  (Sampling)
+Chain 3:  Elapsed Time: 2352.88 seconds (Warm-up)
+Chain 3:                8099.31 seconds (Sampling)
+Chain 3:                10452.2 seconds (Total)
+Warning: unable to access index for repository https://cloud.r-project.org/src/contrib:   cannot open URL 'https://cloud.r-project.org/src/contrib/PACKAGES' Warning message: failed to bootstrap renv: the project will not be loaded. Reason: failed to download: All download methods failed Use `renv::activate()` to re-initialize the project. 
+Chain 1: Iteration: 2000 / 2000 [100%]  (Sampling)
+Chain 1:  Elapsed Time: 2611.44 seconds (Warm-up)
+Chain 1:                8020.93 seconds (Sampling)
+Chain 1:                10632.4 seconds (Total)
+
+
+17:42:26 nuts-fixed-long: 10734 s
