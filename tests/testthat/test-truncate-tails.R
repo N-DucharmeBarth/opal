@@ -178,8 +178,12 @@ test_that("an import is checked, unchanged and with its compositions prepared ag
   prepare <- function(prefix) {
     counts <- as.data.frame(data[[paste0(prefix, "_obs_in")]] * data[[paste0(prefix, "_n")]])
     names(counts) <- data[[if (prefix == "lf") "len_lower" else "wt_lower"]]
-    wide <- cbind(data.frame(fishery = data[[paste0(prefix, "_fishery")]], year = 1, month = 1,
-                             ts = data[[paste0(prefix, "_year")]]), counts)
+    fishery <- data[[paste0(prefix, "_fishery")]]
+    # For speed, five samples of each fishery, first those with fish below bin 5.
+    by_fish <- order(rowSums(counts[1:4]) == 0)
+    keep <- by_fish[stats::ave(by_fish, fishery[by_fish], FUN = seq_along) <= 5]
+    wide <- cbind(data.frame(fishery = fishery, year = 1, month = 1,
+                             ts = data[[paste0(prefix, "_year")]]), counts)[sort(keep), ]
     args <- list(data, wide, "truncate", rep(5, data$n_fishery))
     names(args) <- c("data", paste0(prefix, c("_wide", "_tails", "_minbin")))
     do.call(paste0("prep_", prefix, "_data"), args)
@@ -193,6 +197,11 @@ test_that("an import is checked, unchanged and with its compositions prepared ag
     opal_from_legacy(data, src$calendar, src$parameters, src$map)))
   shares <- function(x) regmatches(x, gregexpr("\\([<0-9.]+%\\)", x))
   expect_gt(length(unlist(shares(direct))), 2L)
+  # The same fisheries as with all samples; fishery 8 is left out below.
+  expect_identical(regmatches(direct, gregexpr("fishery [0-9]+", direct)),
+                   list(paste("fishery", c(8, 9, 10, 14)),
+                        paste("fishery", c(1, 2, 3, 4, 6, 7, 15))))
+  expect_identical(data$lf_fishery_f[1], 8L)
   # Unchanged: the stored fields are used and nothing is prepared.
   prep_lf <- prep_lf_data
   prep_wf <- prep_wf_data
