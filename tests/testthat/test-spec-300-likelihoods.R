@@ -920,3 +920,120 @@ test_that("index residuals against the exact normal answer, small and large erro
     s300_equal(r, s300_index_exact(y, s, 1), 1e-3, label = paste("sd", s))
   }
 })
+
+# No residual below one fish --------------------------------------------------------
+# Decisions of 2026-12-24: a multinomial or Dirichlet-multinomial sample with n below 1,
+# after n_cap and var_adjust, has no residual and the user is told; from 1 up the size is
+# the nearest whole number. A Dirichlet sample keeps its residuals at every n.
+
+# `total` fish observed, in the proportions `q`.
+s300_sample_of <- function(total, type = "length", var_adjust = 1, n_cap = NA,
+                           distribution = "multinomial", q = c(0.4, 0.4, 0.2),
+                           theta = if (distribution == "multinomial") NA else 5) {
+  list(type = type, x = total * q, p = c(0.2, 0.5, 0.3), theta = theta,
+       distribution = distribution, n_cap = n_cap, var_adjust = var_adjust)
+}
+# The table of one call and the messages it gave.
+s300_told <- function(samples, seed = 1) {
+  told <- character()
+  set.seed(seed)
+  table <- withCallingHandlers(s300_residual_table(samples), message = function(m) {
+    told <<- c(told, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  })
+  list(table = table, told = told)
+}
+# Samples `none` have no residual; the others have one in the first two of three bins (the
+# last is determined), or in the first one where one fish may already be placed.
+s300_check_included <- function(table, i, none) {
+  r <- table[table$sample == i, ]
+  if (none) {
+    expect_false(any(r$include), label = paste("include of sample", i))
+    expect_identical(unique(r$reason), "sample size below 1", label = paste("reason", i))
+    expect_true(all(is.na(r$residual)), label = paste("residual", i))
+  } else {
+    expect_true(r$include[r$bin == 1], label = paste("include of sample", i))
+    expect_true(is.finite(r$residual[r$bin == 1]), label = paste("residual", i))
+    expect_false(any(r$reason == "sample size below 1"), label = paste("reason", i))
+  }
+}
+
+test_that("residuals need one fish: 0.3 and 0.99 none, 1 and 1.4 one fish", {
+  for (d in c("multinomial", "dirichlet_multinomial")) {
+    n <- c(0.3, 0.99, 1, 1.4, 1 - 1e-12, 1.5, 7.4)
+    r <- s300_told(lapply(n, s300_sample_of, distribution = d))$table
+    for (i in seq_along(n)) s300_check_included(r, i, i <= 2)
+    # 1 - 1e-12 counts as 1; from 1 up the nearest whole number.
+    fish <- vapply(3:7, function(i) r$fish[r$sample == i][1], 1)
+    s300_equal(fish, c(1, 1, 1, 2, 7), label = d)
+  }
+})
+
+test_that("the one fish is counted after n_cap and var_adjust", {
+  r <- s300_told(list(
+    s300_sample_of(30, var_adjust = 100),                # 0.3
+    s300_sample_of(30, n_cap = 0.6),                     # 0.6
+    s300_sample_of(0.8, var_adjust = 0.5),               # 1.6: two fish
+    s300_sample_of(30, n_cap = 2, var_adjust = 4),       # 0.5
+    s300_sample_of(30)))$table
+  for (i in 1:5) s300_check_included(r, i, i %in% c(1, 2, 4))
+  expect_equal(r$fish[r$sample == 3][1], 2)
+})
+
+test_that("one message per call: counts by type and the share of the sample size", {
+  dm <- "dirichlet_multinomial"
+  samples <- list(
+    s300_sample_of(5, var_adjust = 10),                          # length 0.5
+    s300_sample_of(30, n_cap = 0.75, distribution = dm),         # length 0.75
+    s300_sample_of(10),                                          # length 10
+    s300_sample_of(2.5, "weight", var_adjust = 10),              # weight 0.25
+    s300_sample_of(8.5, "weight", distribution = dm),            # weight 8.5
+    s300_sample_of(12, distribution = "dirichlet", var_adjust = 100))  # not counted
+  told <- s300_told(samples)$told
+  expect_length(told, 1)
+  told <- gsub("[[:space:]]+", " ", paste(told, collapse = " "))
+  expect_match(told, "2 of 3 length samples")
+  expect_match(told, "1 of 2 weight samples")
+  expect_match(told, "less than one fish")
+  # (0.5 + 0.75 + 0.25) of (0.5 + 0.75 + 10 + 0.25 + 8.5) = 1.5 of 20: 7.5%, not the
+  # 60% of the samples. Any rounding to a whole per cent passes.
+  percent <- as.numeric(regmatches(told, regexpr("[0-9.]+(?=%)", told, perl = TRUE)))
+  expect_length(percent, 1)
+  expect_lte(abs(percent - 7.5), 0.5)
+})
+
+test_that("no sample left: no residual, the message, no error", {
+  r <- s300_told(list(s300_sample_of(0.3), s300_sample_of(0.5, "weight")))
+  expect_identical(sum(r$table$include), 0L)
+  expect_length(r$told, 1)
+  told <- gsub("[[:space:]]+", " ", paste(r$told, collapse = " "))
+  expect_match(told, "1 of 1 length samples")
+  expect_match(told, "1 of 1 weight samples")
+  expect_match(told, "100%")
+})
+
+test_that("no message when every n is 1 or more", {
+  r <- s300_told(lapply(c(1, 1.4, 1 - 1e-12, 10), s300_sample_of))
+  expect_identical(r$told, character())
+})
+
+test_that("a small sample between two others leaves their residuals as they are", {
+  for (d in c("multinomial", "dirichlet_multinomial")) {
+    a <- s300_sample_of(5, distribution = d)
+    b <- s300_sample_of(4, distribution = d, q = c(0.25, 0.25, 0.5))
+    with <- s300_told(list(a, s300_sample_of(0.3, distribution = d), b), seed = 7)$table
+    without <- s300_told(list(a, b), seed = 7)$table
+    expect_equal(with$residual[with$sample == 1], without$residual[without$sample == 1])
+    expect_equal(with$residual[with$sample == 3], without$residual[without$sample == 2])
+  }
+})
+
+test_that("a Dirichlet sample keeps its residuals below one fish, and is not told of", {
+  # n = 0.3, theta = 10, p = (.2, .5, .3): concentration n theta p = (0.6, 1.5, 0.9).
+  q <- c(0.25, 0.45, 0.3)
+  r <- s300_told(list(s300_sample_of(0.3, distribution = "dirichlet", q = q, theta = 10)))
+  expect_identical(r$told, character())
+  x <- r$table[r$table$bin < 3, ]
+  expect_true(all(x$include))
+  s300_equal(x$residual, qnorm(c(pbeta(0.25, 0.6, 2.4), pbeta(0.45 / 0.75, 1.5, 0.9))), 1e-4)
+})
