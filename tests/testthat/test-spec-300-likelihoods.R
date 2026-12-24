@@ -1037,3 +1037,268 @@ test_that("a Dirichlet sample keeps its residuals below one fish, and is not tol
   expect_true(all(x$include))
   s300_equal(x$residual, qnorm(c(pbeta(0.25, 0.6, 2.4), pbeta(0.45 / 0.75, 1.5, 0.9))), 1e-4)
 })
+
+# Dirichlet with empty bins ------------------------------------------------------------
+# Decision of 2026-12-24: likelihood and constant stay; setup says so; the residual of a
+# bin whose concentration n theta p (p with the constant) is below 1e-4 is blank.
+
+# What a call gave: its value, messages and warnings.
+s300_heard <- function(expr) {
+  told <- warned <- character()
+  value <- withCallingHandlers(expr, message = function(m) {
+    told <<- c(told, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  }, warning = function(w) {
+    warned <<- c(warned, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+  list(value = value, told = gsub("[[:space:]]+", " ", paste(told, collapse = " ")),
+       warned = paste(warned, collapse = " "))
+}
+
+s300_empty_of <- function(fleet, count, distribution = "dirichlet", min_size = NA,
+                          max_size = NA, tails = "accumulate") {
+  list(fleet = fleet, count = count, edges = seq(10, 80, by = 10), min_size = min_size,
+       max_size = max_size, tails = tails, distribution = distribution, add_to_comp = 1e-8)
+}
+
+test_that("setup names a Dirichlet fleet with empty bins and counts them", {
+  r <- s300_heard(s300_dirichlet_setup(list(
+    s300_empty_of("alpha_f", c(0, 0, 5, 8, 0, 3, 0)),          # 4 empty
+    s300_empty_of("alpha_f", c(2, 0, 6, 4, 1, 0, 0)),          # 3 empty
+    s300_empty_of("beta_f", c(1, 2, 3, 4, 3, 2, 1)))))
+  expect_match(r$told, "alpha_f")
+  expect_match(r$told, "\\b7\\b")
+  for (word in c("min_size", "max_size", "accumulate", "add_to_comp")) {
+    expect_match(r$told, word)
+  }
+  expect_false(grepl("beta_f", r$told))
+})
+
+test_that("empty bins are counted after tails and pooling", {
+  count <- c(0, 0, 5, 8, 3, 0, 0)
+  # Lower edges of the first and last bins kept. From 20 on the tails take the outer
+  # zeros: (0, 5, 8, 3, 0, 0) has 3, of 4 before pooling.
+  r <- s300_heard(s300_dirichlet_setup(list(s300_empty_of("alpha_f", count, min_size = 20))))
+  expect_match(r$told, "\\b3\\b")
+  # 30 to 50 pools every empty bin away: no message.
+  r <- s300_heard(s300_dirichlet_setup(list(
+    s300_empty_of("alpha_f", count, min_size = 30, max_size = 50))))
+  expect_identical(r$told, "")
+  # "truncate": the bins outside are not the sample's; (5, 0, 3) has 1.
+  r <- s300_heard(s300_dirichlet_setup(list(s300_empty_of(
+    "alpha_f", c(0, 0, 5, 0, 3, 0, 0), min_size = 30, max_size = 50, tails = "truncate"))))
+  expect_match(r$told, "\\b1\\b")
+})
+
+test_that("no empty-bin message for the multinomial and Dirichlet-multinomial", {
+  for (d in c("multinomial", "dirichlet_multinomial")) {
+    r <- s300_heard(s300_dirichlet_setup(list(
+      s300_empty_of("alpha_f", c(0, 0, 5, 8, 0, 3, 0), d))))
+    expect_identical(r$told, "", label = d)
+  }
+})
+
+test_that("Dirichlet residuals are blank below a concentration of 1e-4, exact above", {
+  # n = 10 observed / var_adjust 2 = 5, theta = 2: concentration 10 p.
+  low <- 0.999e-5                                  # concentration 0.999e-4: blank
+  high <- 1.001e-5                                 # concentration 1.001e-4: kept
+  p <- c(0.3, low, high, 0.4, 0.3 - low - high)
+  q <- c(0.25, 0.001, 0.002, 0.4, 0.347)
+  s <- list(type = "length", x = 10 * q, p = p, theta = 2, distribution = "dirichlet",
+            n_cap = NA, var_adjust = 2)
+  r <- s300_residual_table(list(s))
+  expect_false(r$include[2])
+  expect_true(is.na(r$residual[2]))
+  expect_true(nzchar(r$reason[2]))
+  expect_true(all(r$include[c(1, 3, 4)]))
+  # Each bin's share of what the bins before it leave, the blank one included, is beta
+  # with its concentration and the sum of those after it.
+  conc <- 10 * p
+  want <- c(pbeta(q[1], conc[1], sum(conc[2:5])),
+            pbeta(q[3] / (1 - q[1] - q[2]), conc[3], sum(conc[4:5])),
+            pbeta(q[4] / (1 - sum(q[1:3])), conc[4], conc[5]))
+  s300_equal(pnorm(r$residual[c(1, 3, 4)]), want, 1e-4)
+})
+
+test_that("Dirichlet density with an empty bin: unchanged, at a = 1e-3 and 1e-8", {
+  # Counts (3, 0, 2), predicted (0.4, 0.1, 0.5), n = 5, theta = 10.
+  for (a in c(1e-3, 1e-8)) {
+    obs <- (c(0.6, 0, 0.4) + a) / (1 + 3 * a)
+    p <- (c(0.4, 0.1, 0.5) + a) / (1 + 3 * a)
+    s <- s300_sample(c(3, 0, 2), 0:3, distribution = "dirichlet", add_to_comp = a)
+    s300_equal(s$obs, obs)
+    s300_equal(s300_expected(c(4, 1, 5), list(diag(3)), diag(3), a), p)
+    conc <- 50 * p
+    want <- lgamma(sum(conc)) - sum(lgamma(conc)) + sum((conc - 1) * log(obs))
+    s300_equal(s300_logdens(s$obs, s$n, p, 10, "dirichlet"), want, label = paste("a", a))
+  }
+})
+
+# Weights in simulation and residuals --------------------------------------------------
+# Decision of 2026-12-24: normal terms as SD / sqrt(lambda), the multinomial as
+# n x lambda fish; Dirichlet and Dirichlet-multinomial unweighted, with a warning; lambda 0
+# gives no residual and an unweighted draw, with a warning. The fit is lambda x term.
+
+s300_seeded <- function(seed, expr) {
+  set.seed(seed)
+  expr
+}
+
+test_that("weights, normal terms: the simulation of SD / sqrt(lambda)", {
+  pred <- c(0.5, -1)
+  draw <- function(sd, ...) s300_seeded(1, s300_draw_index(50, pred, c(sd, sd), ...))
+  s300_equal(draw(0.2, lambda = 0.25), draw(0.4))
+  s300_equal(draw(0.2, lambda = 4), draw(0.1))
+  # The extra SD is in it: sqrt(.12^2 + .16^2) = .2, / sqrt(.25) = .4.
+  s300_equal(draw(0.12, tau = 0.16, lambda = 0.25), draw(0.4))
+  dev <- function(sd, ...) s300_seeded(2, s300_draw_deviations(50, 3, sd, ...))
+  s300_equal(dev(0.6, lambda = 0.25), dev(1.2))
+  s300_equal(dev(0.6, lambda = 4), dev(0.3))
+  expect_identical(s300_heard(draw(0.2, lambda = 0.25))$warned, "")
+})
+
+test_that("weights, index residuals: those of SD / sqrt(lambda)", {
+  y <- 1 + 0.7 + 0.2 * c(0.5, -1, 2.5, 0, -0.3)
+  for (case in list(c(0.25, 0.4), c(4, 0.1))) {
+    r <- s300_index_residuals(y, 0.2, mu = 1, lambda = case[1])
+    s300_equal(r, s300_index_exact(y, case[2], 1), 1e-3, label = paste("lambda", case[1]))
+  }
+})
+
+test_that("weights, multinomial: n x lambda fish", {
+  # 100 fish at lambda 0.25 are 25: residuals as of 25 fish, (10, 10, 5).
+  a <- s300_sample_of(100)
+  a$lambda <- 0.25
+  for (seed in 1:5) {
+    r <- s300_heard(s300_seeded(seed, s300_residual_table(list(a))))
+    b <- s300_seeded(seed, s300_residual_table(list(s300_sample_of(25))))
+    expect_equal(r$value$residual, b$residual)
+    expect_equal(r$value$fish[1], 25)
+    expect_identical(r$warned, "")
+    u <- pnorm(r$value$residual)
+    # p = (.2, .5, .3): bin 1 binomial(25, .2), bin 2 binomial(15, .5 / .8).
+    expect_true(u[1] >= pbinom(9, 25, 0.2) - 1e-6 && u[1] <= pbinom(10, 25, 0.2) + 1e-6)
+    expect_true(u[2] >= pbinom(9, 15, 0.625) - 1e-6 && u[2] <= pbinom(10, 15, 0.625) + 1e-6)
+  }
+  for (case in list(c(n = 100, lambda = 0.25, fish = 25), c(n = 25, lambda = 4, fish = 100))) {
+    d <- s300_heard(s300_seeded(3, s300_draw(200, c(4, 4, 2), case[["n"]], NA, 1e-8,
+                                             "multinomial", lambda = case[["lambda"]])))
+    expect_true(all(rowSums(d$value) == case[["fish"]]), label = paste(case, collapse = " "))
+    expect_identical(d$warned, "")
+  }
+})
+
+test_that("weights come before rounding and before the limit of one fish", {
+  # 1.4 x 3 = 4.2: 4 or 5 fish (5 in 2 of 10), 4 for the residual; not 3 times 1 or 2.
+  total <- rowSums(s300_seeded(4, s300_draw(20000, c(1, 2, 3), 1.4, NA, 1e-8,
+                                            "multinomial", lambda = 3)))
+  expect_true(all(total %in% 4:5))
+  expect_lte(abs(mean(total == 5) - 0.2), 5 * sqrt(0.2 * 0.8 / 20000))
+  s <- s300_sample_of(1.4)
+  s$lambda <- 3
+  expect_equal(s300_residual_table(list(s))$fish[1], 4)
+  # 3 x 0.3 = 0.9 fish: no residual, counted in the message; simulated 0 or 1.
+  s <- s300_sample_of(3)
+  s$lambda <- 0.3
+  r <- s300_heard(s300_residual_table(list(s)))
+  expect_false(any(r$value$include))
+  expect_match(r$told, "1 of 1 length samples")
+  total <- rowSums(s300_seeded(5, s300_draw(20000, c(1, 2, 3), 3, NA, 1e-8,
+                                            "multinomial", lambda = 0.3)))
+  expect_true(all(total %in% 0:1))
+  expect_lte(abs(mean(total) - 0.9), 5 * sqrt(0.9 * 0.1 / 20000))
+  # 0.5 x 4 = 2 fish: residuals.
+  s <- s300_sample_of(0.5)
+  s$lambda <- 4
+  r <- s300_heard(s300_seeded(1, s300_residual_table(list(s))))
+  expect_identical(r$told, "")
+  expect_equal(r$value$fish[1], 2)
+  expect_true(r$value$include[1] && is.finite(r$value$residual[1]))
+  total <- rowSums(s300_draw(100, c(1, 2, 3), 0.5, NA, 1e-8, "multinomial", lambda = 4))
+  expect_true(all(total == 2))
+})
+
+test_that("weights: Dirichlet and Dirichlet-multinomial stay unweighted, with a warning", {
+  for (d in c("dirichlet", "dirichlet_multinomial")) {
+    one <- s300_sample_of(3, distribution = d, theta = 5)
+    one$fleet <- "alpha_f"
+    quarter <- one
+    quarter$lambda <- 0.25
+    a <- s300_heard(s300_seeded(1, s300_residual_table(list(one))))
+    b <- s300_heard(s300_seeded(1, s300_residual_table(list(quarter))))
+    expect_equal(b$value$residual, a$value$residual, label = d)
+    expect_true(b$value$include[1], label = d)        # not 0.75 fish
+    expect_identical(a$warned, "")
+    expect_match(b$warned, "alpha_f")
+    draw <- function(lambda) {
+      s300_heard(s300_seeded(2, s300_draw(20, c(1, 2, 3), 3, 5, 1e-8, d, lambda = lambda,
+                                          name = "beta_f")))
+    }
+    expect_equal(draw(0.25)$value, draw(1)$value, label = d)
+    expect_identical(draw(1)$warned, "")
+    expect_match(draw(0.25)$warned, "beta_f")
+  }
+})
+
+test_that("weight 0: no residual, an unweighted draw with a warning", {
+  check <- function(f, label) {
+    zero <- s300_heard(s300_seeded(1, f(0)))
+    one <- s300_heard(s300_seeded(1, f(1)))
+    expect_equal(zero$value, one$value, label = label)
+    expect_true(nzchar(zero$warned), label = paste("warning,", label))
+    expect_identical(one$warned, "", label = label)
+  }
+  check(function(l) s300_draw_index(20, c(0, 1), c(0.2, 0.3), lambda = l), "index")
+  check(function(l) s300_draw_deviations(20, 3, 0.6, lambda = l), "deviations")
+  for (d in c("multinomial", "dirichlet", "dirichlet_multinomial")) {
+    check(function(l) s300_draw(20, c(1, 2, 3), 7, 5, 1e-8, d, lambda = l), d)
+    s <- s300_sample_of(30, distribution = d, theta = 5)
+    s$lambda <- 0
+    r <- s300_heard(s300_residual_table(list(s)))$value
+    expect_false(any(r$include), label = d)
+    expect_true(all(is.na(r$residual)) && all(nzchar(r$reason)), label = d)
+  }
+  expect_true(all(is.na(s300_index_residuals(c(1, 2), 0.2, lambda = 0))))
+})
+
+# A choice of fleets and years ---------------------------------------------------------
+# opal_osa() (decision of 2026-12-24): all residuals by default, exactly; with fleets or
+# years chosen, those chosen are the same numbers (each still given all observations
+# before it), and the others are not calculated and say so.
+
+test_that("index residuals of a chosen fleet or year are those of the full calculation", {
+  # Two series, three years, in the order of the observations, and one random effect.
+  fleet <- rep(c("a", "b"), 3)
+  year <- rep(2001:2003, each = 2)
+  y <- c(2.1, 1.2, 1.9, 0.4, 2.6, 1.0)
+  full <- s300_index_exact(y, 0.3, 1)
+  r <- s300_index_osa(y, 0.3, 1, fleet, year)
+  expect_true(all(r$include))
+  s300_equal(r$residual, full, 1e-3)
+  for (case in list(list(fleets = "b"), list(years = 2002))) {
+    r <- do.call(s300_index_osa, c(list(y, 0.3, 1, fleet, year), case))
+    chosen <- if (is.null(case$years)) fleet == "b" else year == 2002
+    expect_identical(r$include, chosen)
+    s300_equal(r$residual[chosen], full[chosen], 1e-3, label = names(case))
+    expect_true(all(is.na(r$residual[!chosen])))
+    expect_true(all(nzchar(r$reason[!chosen])))
+  }
+})
+
+test_that("composition residuals of a chosen fleet or year are those of the full one", {
+  of <- function(fleet, year, total) {
+    c(s300_sample_of(total), list(fleet = fleet, year = year))
+  }
+  samples <- list(of("a", 2001, 6), of("b", 2001, 7), of("a", 2002, 8), of("b", 2002, 9))
+  full <- s300_seeded(9, s300_residual_table(samples))
+  for (case in list(list(fleets = "b"), list(years = 2002))) {
+    r <- s300_seeded(9, do.call(s300_residual_table, c(list(samples), case)))
+    i <- if (is.null(case$years)) c(2, 4) else c(3, 4)
+    chosen <- r$sample %in% i
+    expect_equal(r$residual[chosen], full$residual[chosen])
+    expect_identical(r$include[chosen], full$include[chosen])
+    expect_false(any(r$include[!chosen]))
+    expect_true(all(is.na(r$residual[!chosen])) && all(nzchar(r$reason[!chosen])))
+  }
+})
