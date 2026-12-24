@@ -6,3 +6,9 @@
 08:43:28 gradient 5: best 14132.991857, max |g| 0.0779, sigma_R 0.3452
 08:44:01 gradient 6: best 14132.991855, max |g| 0.0283, sigma_R 0.3452
 08:44:01 nlminb: relative convergence (4), 14132.991855
+09:13:46 Hessian: smallest eigenvalue 0.116
+09:13:59 Newton step 0: max |g| 0.0283
+09:14:19 Newton step 1: max |g| 2.78e-05
+09:14:40 Newton step 2: max |g| 1.13e-06
+09:15:02 Newton step 3: max |g| 1.6e-07
+09:15:27 done: 14132.991855, max |g| 1.6e-07, inner max |g| 2.42e-10, 2165 s
