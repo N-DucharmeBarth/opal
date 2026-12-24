@@ -34,26 +34,66 @@ s300_index <- function(V, value, sd_log, creep = 0, creep_step = seq_along(V) - 
   list(pred = pred, terms = terms)
 }
 
+# The multinomial runs on the engine's code (R/engine-likelihood.R) ---------------------
+# `samples` as records of the engine, with the walk's results that they need: `y`, the
+# binned prediction (one age class for each bin, a key of 1 on the diagonal); `obs`, `n`,
+# `add_to_comp`, `legacy`, `lambda`, `fleet`, `type`, `year`.
+s300_engine <- function(samples) {
+  get <- function(name, default) {
+    unlist(lapply(samples, function(s) s[[name]] %||% default))
+  }
+  obs <- lapply(samples, `[[`, "obs")
+  K <- lengths(obs)
+  bins <- unique(K)
+  end <- cumsum(K)
+  n <- as.numeric(get("n", NA))
+  constants <- .opal_composition_constants(obs, n, rep(FALSE, length(obs)))
+  records <- data.frame(
+    record = seq_along(obs), accumulator = seq_along(obs), n = n, scheme = match(K, bins),
+    obs_start = end - K + 1L, obs_end = end, distribution = "multinomial",
+    constant = get("add_to_comp", 1e-8),
+    constant_form = ifelse(get("legacy", FALSE), "numbers", "proportions"),
+    dispersion = NA_integer_, biology = match(K, bins), lambda = get("lambda", 1),
+    fleet = get("fleet", ""), type = get("type", "length"), year = get("year", 0))
+  records$cells <- constants$cells
+  records$log_norm <- constants$log_norm
+  list(inputs = list(composition_records = records, comp_obs = unlist(obs),
+                     schemes = lapply(bins, function(k) list(rebin = diag(k)))),
+       walk = list(compositions = lapply(samples, function(s) structure(s$y, dim = c(length(s$y), 1L))),
+                   biology = lapply(bins, function(k) list(key = diag(k)))))
+}
+# The records simulated `times` times: the flat vectors, one after the other.
+s300_engine_draw <- function(e, times = 1L) {
+  inputs <- e$inputs
+  obj <- RTMB::MakeADFun(function(p) {
+    comp_obs <- inputs$comp_obs
+    comp_obs <- RTMB::OBS(comp_obs)
+    sum(.opal_composition_terms(comp_obs, e$walk, list(), inputs)) + p$a^2
+  }, list(a = 0), silent = TRUE)
+  unlist(lapply(seq_len(times), function(i) obj$simulate()$comp_obs))
+}
+s300_mult_breaks <- function(...) any(vapply(c(...), s300_broken, TRUE))
+
 # Compositions: the prediction ---------------------------------------------------------
 # `A`: numbers at age of the accumulator, [age, partition]; `key`: a list, one [length,
 # age] matrix per partition; `rebin`: [bin, length]. `legacy` selects the constant in
 # numbers. Value: p.
 s300_expected <- function(A, key, rebin, add_to_comp, legacy = FALSE) {
   A <- as.matrix(A)
-  parts <- if (s300_broken("pred_first_partition")) 1L else seq_len(ncol(A))
-  at_length <- Reduce(`+`, lapply(parts, function(g) drop(key[[g]] %*% A[, g])))
-  y <- drop(rebin %*% at_length)
+  if (s300_broken("pred_first_partition")) {
+    A <- A[, 1L, drop = FALSE]
+    key <- key[1L]
+  }
+  y <- .opal_composition_binned(data.frame(accumulator = 1L, biology = 1L, scheme = 1L),
+                                list(A), list(key), list(list(rebin = rebin)))[[1L]]
   s300_add_constant(y, add_to_comp, legacy)
 }
 
 s300_add_constant <- function(y, a, legacy) {
-  t <- if (s300_broken("pred_no_guard")) 0 else 1e-30
-  n_bin <- length(y)
   if (s300_broken("pred_numbers_always")) legacy <- TRUE
   if (s300_broken("pred_proportions_always")) legacy <- FALSE
-  if (legacy) return((y + a + t / n_bin) / (sum(y + a) + t))
-  p <- (y + t / n_bin) / (sum(y) + t)
-  (p + a) / (1 + n_bin * a)
+  .opal_composition_proportions(y, a, if (legacy) "numbers" else "proportions",
+                                if (s300_broken("pred_no_guard")) 0 else 1e-30)
 }
 
 # Compositions: the density ------------------------------------------------------------
@@ -68,6 +108,11 @@ s300_logdens <- function(x, n, p, theta = NA, distribution) {
     return(lgamma(sum(conc)) - sum(lgamma(conc)) + sum((conc - 1) * log(x)))
   }
   if (s300_broken("dens_round_counts")) x <- round(x)
+  if (distribution == "multinomial" && !s300_mult_breaks("dens_all_cells_log", "dens_no_norm")) {
+    k <- .opal_composition_constants(list(x), n, FALSE)
+    return(.opal_multinomial(x, p, NULL, list(n = n, cells = k$cells[[1L]],
+                                              log_norm = k$log_norm, lambda = 1)))
+  }
   cells <- if (s300_broken("dens_all_cells_log")) seq_along(x) else which(x > 0)
   norm <- lgamma(n + 1) - sum(lgamma(x + 1))
   if (s300_broken("dens_no_norm")) norm <- 0
@@ -88,6 +133,12 @@ s300_comp_gradient <- function(x, y, theta, a, distribution, legacy = FALSE, sca
     "[<-" <- RTMB::ADoverload("[<-")
     "c" <- RTMB::ADoverload("c")
     z <- exp(par[seq_along(y)]) * scale
+    if (distribution == "multinomial" && !s300_mult_breaks(
+      "dens_all_cells_log", "dens_no_norm", "fit_random_draw", "dens_round_counts",
+      "pred_no_guard", "pred_numbers_always", "pred_proportions_always")) {
+      e <- s300_engine(list(list(y = z, obs = x, n = n, add_to_comp = a, legacy = legacy)))
+      return(sum(.opal_composition_terms(x, e$walk, list(), e$inputs)))
+    }
     p <- s300_add_constant(z, a, legacy)
     -s300_logdens(x, n, p, exp(par[length(y) + 1L]), distribution)
   }
@@ -105,6 +156,23 @@ s300_sample <- function(count, edges, model_edges = edges, distribution = "multi
                         n_cap = NA, var_adjust = 1, add_to_comp = 1e-8, min_size = NA,
                         max_size = NA, tails = "accumulate", legacy = FALSE,
                         units = model_units, model_units = "cm", tol = NULL) {
+  if (!startsWith(Sys.getenv("S300_BREAK"), "data_") &&
+      !s300_mult_breaks("units_ignored", "tol_ignored", "whole_random", "whole_cellwise")) {
+    grid <- list(source = model_edges, grid = model_edges, width = min(diff(model_edges)),
+                 tol = tol %||% (1e-8 * min(diff(model_edges))), units = model_units)
+    if (units != model_units) edges <- .opal_unit_convert(edges, units, model_units)
+    x <- .opal_engine_scheme("length", edges, grid, min_size, max_size,
+                             if (legacy && tails == "truncate") "truncate_predicted" else tails,
+                             legacy)
+    if (is.null(x$scheme)) return(NULL)
+    lik <- list(distribution = distribution, n_cap = n_cap, var_adjust = var_adjust,
+                add_to_comp = add_to_comp)
+    y <- .opal_engine_observed(count, x$first, x$last, lik,
+                               if (legacy && tails == "truncate") "truncate_predicted" else tails,
+                               legacy)
+    if (is.null(y)) return(NULL)
+    return(list(n = y$n, obs = y$obs, edges = x$scheme$edges, rebin = x$scheme$rebin))
+  }
   # `units` of `edges`, `model_units` of `model_edges`, `min_size` and `max_size`; edges
   # within `tol` of a model edge are on it.
   size <- c(cm = 1, mm = 0.1, "in" = 2.54, kg = 1, lb = 0.45359237, g = 0.001)
@@ -185,6 +253,9 @@ s300_whole <- function(obs, n) {
   size <- floor(n + 0.5)
   if (s300_broken("whole_random")) size <- floor(n) + (stats::runif(1L) < n - floor(n))
   if (size == 0 || sum(obs) == 0) return(numeric(length(obs)))
+  if (!s300_mult_breaks("whole_random", "whole_cellwise")) {
+    return(.opal_integerize_composition(obs, n)$counts)
+  }
   scaled <- obs / sum(obs) * size
   if (s300_broken("whole_cellwise")) return(floor(scaled + 0.5))
   counts <- floor(scaled)
@@ -289,6 +360,16 @@ s300_objective <- function(m) {
 # `lambda`: the weight of the sample's likelihood row; `name`: its fleet, for warnings.
 s300_draw <- function(R, y, n, theta = NA, add_to_comp = 1e-8, distribution, legacy = FALSE,
                       lambda = 1, name = "") {
+  if (distribution == "multinomial" && !startsWith(Sys.getenv("S300_BREAK"), "sim_") &&
+      !startsWith(Sys.getenv("S300_BREAK"), "lambda_")) {
+    s <- list(y = y, obs = y * 0 + n / length(y), n = n, add_to_comp = add_to_comp,
+              legacy = legacy, lambda = lambda, fleet = name)
+    # RTMB copies the whole simulated vector for each sample: not all R at once.
+    m <- min(R, 200)
+    x <- matrix(s300_engine_draw(s300_engine(rep(list(s), m)), ceiling(R / m)),
+                ncol = length(y), byrow = TRUE)
+    return(x[seq_len(R), , drop = FALSE])
+  }
   weighted <- distribution == "multinomial" ||
     (distribution == "dirichlet_multinomial" && s300_broken("lambda_on_dm"))
   if (lambda == 0 || (!weighted && lambda != 1)) {
@@ -338,6 +419,15 @@ s300_simulate_set <- function(samples, legacy = FALSE) {
   bins <- vapply(samples[used], function(s) length(s$y), 1L)
   end <- cumsum(bins)
   records <- data.frame(sample = used, obs_start = end - bins + 1L, obs_end = end)
+  if (all(vapply(samples[used], `[[`, "", "distribution") == "multinomial") &&
+      !startsWith(Sys.getenv("S300_BREAK"), "sim_")) {
+    e <- s300_engine(lapply(samples[used], function(s) {
+      c(s, list(obs = 0 * s$y + s$n / length(s$y), legacy = legacy))
+    }))
+    return(list(records = cbind(sample = used,
+                                e$inputs$composition_records[c("obs_start", "obs_end")]),
+                comp_obs = s300_engine_draw(e)))
+  }
   draws <- lapply(samples[used], function(s) {
     drop(s300_draw(1L, s$y, s$n, s$theta, s$add_to_comp, s$distribution, legacy,
                    s$lambda %||% 1, s$fleet %||% ""))
@@ -381,6 +471,11 @@ s300_draw_index <- function(R, pred, sd_log, tau = 0, lambda = 1) {
 # (proportions for the Dirichlet). The caller sets the seed.
 s300_residual <- function(x, n, p, theta = NA, distribution) {
   K <- length(x)
+  if (distribution == "multinomial" && !startsWith(Sys.getenv("S300_BREAK"), "resid_")) {
+    e <- s300_engine(list(list(y = p, obs = x, n = n)))$inputs
+    data <- .opal_residual_data(e$composition_records, e$comp_obs)
+    return(.opal_composition_residuals(data, list(p), list(NULL))$residual)
+  }
   vapply(seq_len(K), function(k) {
     if (k == K) return(stats::rnorm(1L))
     before <- sum(x[seq_len(k - 1L)])
@@ -421,6 +516,21 @@ s300_residual <- function(x, n, p, theta = NA, distribution) {
 # sample without residuals), `residual`, `include` and `reason`. What the user is told
 # comes as a message(), a warning as a warning(). The caller sets the seed.
 s300_residual_table <- function(samples, fleets = NULL, years = NULL) {
+  if (all(vapply(samples, `[[`, "", "distribution") == "multinomial") &&
+      !grepl("^(osa|lambda|resid|whole)_", Sys.getenv("S300_BREAK"))) {
+    e <- s300_engine(lapply(samples, function(s) {
+      lik <- list(distribution = s$distribution, n_cap = s$n_cap, var_adjust = s$var_adjust,
+                  add_to_comp = s$add_to_comp %||% 1e-8)
+      s[c("n", "obs")] <- .opal_engine_observed(s$x, 1L, length(s$x), lik, "accumulate",
+                                                isTRUE(s$legacy))[c("n", "obs")]
+      c(s, list(y = s$p))
+    }))$inputs
+    data <- .opal_residual_data(e$composition_records, e$comp_obs, fleets, years)
+    p <- lapply(samples[data$records$record], `[[`, "p")
+    out <- .opal_composition_residuals(data, p, vector("list", length(p)))
+    names(out)[names(out) == "record"] <- "sample"
+    return(out[c("sample", "bin", "fish", "residual", "include", "reason")])
+  }
   info <- lapply(samples, function(s) {
     lambda <- s$lambda %||% 1
     dm <- s$distribution == "dirichlet_multinomial"

@@ -323,9 +323,8 @@
   s <- s[i, , drop = FALSE]
   lik <- lik[i, , drop = FALSE]
   dirichlet <- lik$distribution == "dirichlet"
-  # Constants of the multinomial that depend on the data only (R30).
-  log_norm <- lgamma(n + 1) - vapply(obs, function(y) sum(lgamma(y + 1)), numeric(1))
-  log_norm[dirichlet] <- NA
+  # The cells with fish are enough (R31), but not for the Dirichlet.
+  constants <- .opal_composition_constants(obs, n, dirichlet)
   parameter <- c(length = "length_comp_theta", weight = "weight_comp_theta")
   theta <- rows[rows$parameter %in% parameter, , drop = FALSE]
   dispersion <- theta$position[match(.opal_key(parameter[s$type], s$fleet),
@@ -335,9 +334,7 @@
          record = seq_along(i), component = s$component, n = n,
          scheme = vapply(records, `[[`, 1L, "scheme"),
          obs_start = end - lengths(obs) + 1L, obs_end = end,
-         # The cells with fish are enough (R31), but not for the Dirichlet.
-         cells = Map(function(y, all) if (all) seq_along(y) else which(y > 0), obs, dirichlet),
-         log_norm = log_norm, distribution = lik$distribution,
+         cells = constants$cells, log_norm = constants$log_norm, distribution = lik$distribution,
          constant = lik$add_to_comp,
          constant_form = rep(if (legacy) "numbers" else "proportions", length(i)),
          dispersion = dispersion,
