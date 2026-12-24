@@ -1,0 +1,45 @@
+on:
+  push:
+    branches: [tmp-402-reference]
+name: tmp-402
+permissions:
+  contents: read
+jobs:
+  repeat:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4, 5, 6, 7, 8]
+    env:
+      OPAL_REFERENCE_LIBRARY: ${{ github.workspace }}/../opal-reference-lib
+      OPAL_REFERENCE_REQUIRED: "true"
+      OPAL_EXTENDED_TESTS: "true"
+      NOT_CRAN: "true"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: lscpu | sed -n '1,20p'; nproc
+      - uses: ./.github/actions/setup-opal-env
+      - name: Install opal 0.2.1 in its own library
+        run: Rscript dev/install-reference-library.R "$OPAL_REFERENCE_LIBRARY"
+      - name: The other version
+        run: git worktree add ../opal-dev abd9c282ce && git worktree add ../opal-head fe93a767
+      - name: Many comparisons
+        run: |
+          lscpu | grep 'Model name'
+          Rscript dev/tmp402/many.R ../opal-dev dev 10
+          Rscript dev/tmp402/many.R ../opal-head head 10
+      - name: The failing test file, five times in one process after the first one
+        run: |
+          for (i in 1:5) {
+            r <- as.data.frame(testthat::test_local(filter = "^reference-harness", stop_on_failure = FALSE, reporter = "check"))
+            cat("HARNESS", i, "failed", sum(r$failed), "\n")
+          }
+        shell: Rscript {0}
