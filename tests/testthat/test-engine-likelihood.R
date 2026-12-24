@@ -86,6 +86,29 @@ test_that("the weight multiplies the term; a weight of 0 gives a constant 0", {
   expect_identical(terms(e), rep(0, length(one)))
 })
 
+test_that("samples of one accumulator and scheme keep their own constant", {
+  records <- data.frame(accumulator = 1L, biology = 1L, scheme = 1L, constant = c(0, 0.5, 0.5),
+                        constant_form = c("proportions", "proportions", "numbers"))
+  walk <- list(compositions = list(cbind(c(1, 3))), biology = list(list(key = diag(2))))
+  e <- .opal_composition_expected(records, walk, list(schemes = list(list(rebin = diag(2)))))
+  # Proportions (1, 3) / 4; with 0.5 on the proportions, (0.75, 1.25) / 2; on the numbers,
+  # (1.5, 3.5) / 5.
+  expect_equal(lapply(e, `[[`, "p"), list(c(0.25, 0.75), c(0.375, 0.625), c(0.3, 0.7)))
+  expect_equal(e[[2]]$p_draw(), c(0.25, 0.75))
+})
+
+test_that("the copy in whole fish has its own size, cells and constants", {
+  e <- likelihood_sizes(likelihood_inputs(), 7.4)
+  data <- .opal_residual_data(e$composition_records, e$comp_obs)
+  r <- data$records
+  for (i in seq_len(nrow(r))) {
+    x <- data$comp_obs[r$obs_start[i]:r$obs_end[i]]
+    expect_identical(c(r$n[i], sum(x)), c(7, 7))
+    expect_identical(r$cells[[i]], which(x > 0))
+    expect_equal(r$log_norm[i], lfactorial(7) - sum(lfactorial(x)))
+  }
+})
+
 test_that("simulated samples follow the walk, n and the weight, before the constant", {
   e <- likelihood_sizes(likelihood_inputs(), c(2000, 7.4))
   r <- e$composition_records
@@ -190,8 +213,8 @@ likelihood_exact <- function(samples, a, b, i, k) {
 test_that("residuals with random effects against integration over them", {
   a <- log(c(0.3, 0.5, 0.2))
   b <- c(0.8, 0, -0.6)
-  # Sizes that differ, all fish in the first or last bin, one fish, and a far outlier.
-  samples <- list(c(3, 5, 2), c(0, 0, 4), c(30, 0, 0), c(0, 1, 0), c(1, 6, 8), c(0, 0, 60))
+  # Sizes that differ, one fish, and all fish in the first or last bin.
+  samples <- list(c(3, 5, 2), c(0, 0, 4), c(30, 0, 0), c(0, 1, 0), c(1, 6, 8), c(60, 0, 0))
   m <- likelihood_random(samples, a, b)
   logs <- NULL
   set.seed(1)
@@ -217,6 +240,18 @@ test_that("residuals with random effects against integration over them", {
   others <- setdiff(k, some)
   again <- .opal_predict_counts(m$object, cells[some], cells[others], 60)
   expect_equal(again, logs[match(some, k), ], tolerance = 1e-6)
+})
+
+test_that("the largest sample with all its fish in one bin: the upper end is 1", {
+  a <- log(c(0.7, 0.2, 0.1))
+  b <- c(0.5, 0, 0)
+  samples <- list(c(1, 1, 1), c(4, 0, 0))
+  m <- likelihood_random(samples, a, b)
+  logs <- .opal_predict_counts(m$object, 4L, c(1L, 2L), 4)
+  expect_identical(logs[, "above"], c(above = -Inf))
+  below <- likelihood_exact(samples, a, b, 2, 1)[1]
+  expect_equal(exp(logs[, "below"]) / (exp(logs[, "below"]) + 1), below, tolerance = 0.005,
+               ignore_attr = TRUE)
 })
 
 test_that("an outlier among random effects: from the smaller tail, or blank with a reason", {
