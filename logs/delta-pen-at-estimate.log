@@ -1,0 +1,16 @@
+                           [,1]        [,2]
+B0                 3748413.1569 218364.6511
+R0                   93726.6511   5460.0671
+sigma_r                  0.3452      0.0000
+spawning_biomass   1213284.5265 169171.9346
+depletion                0.3237      0.0335
+dynamic_depletion        0.3217      0.0304
+penalty                  0.0000      0.0000
+max_harvest_rate         0.2633      0.0297
+mean_recruitment     90976.5602   5047.9711
+recent_recruitment   87614.7222   4783.9730
+msy                 136451.9200   7696.1805
+b_msy              1072843.3796  62089.7874
+u_msy                    0.1775      0.0052
+b_over_bmsy              1.1907      0.1246
+[1] TRUE
