@@ -691,6 +691,60 @@ test_that("simulation of deviations and index values", {
   expect_true(all(abs(apply(d, 2, sd) / sigma - 1) < 0.03))
 })
 
+# A whole set of samples at once (#403). With the constant 0 and all of the prediction in
+# one bin, the draw is known whatever the random numbers: floor(n + 0.5) fish in that
+# bin. Each sample has its own bin and size, so a sample in another's cells shows.
+s300_one_bin <- function(bins, hot, n, distribution = "multinomial", use = TRUE,
+                         theta = if (distribution == "multinomial") NA else 5) {
+  list(y = replace(numeric(bins), hot, 7), n = n, theta = theta,
+       distribution = distribution, add_to_comp = 0, use = use)
+}
+# `fish`: the total of each sample that has a record, named by its position.
+s300_check_set <- function(samples, fish) {
+  for (legacy in c(FALSE, TRUE)) {
+    set.seed(403)
+    r <- s300_simulate_set(samples, legacy)
+    used <- as.integer(names(fish))
+    expect_setequal(r$records$sample, used)
+    expect_length(r$comp_obs, sum(vapply(samples[used], function(s) length(s$y), 1L)))
+    for (i in used) {
+      k <- r$records[r$records$sample == i, ]
+      want <- numeric(length(samples[[i]]$y))
+      want[which.max(samples[[i]]$y)] <- fish[[as.character(i)]]
+      expect_equal(as.numeric(r$comp_obs[k$obs_start:k$obs_end]), want,
+                   label = paste("sample", i, "legacy", legacy))
+    }
+  }
+}
+
+test_that("#403: a fleet with use = FALSE leaves the other fleets their samples", {
+  # Fleets a, b (left out) and c, two samples each, interleaved in time.
+  samples <- list(s300_one_bin(4, 1, 10), s300_one_bin(4, 2, 11, use = FALSE),
+                  s300_one_bin(4, 3, 12), s300_one_bin(4, 4, 13.5),
+                  s300_one_bin(4, 1, 14, use = FALSE), s300_one_bin(4, 2, 15.4))
+  s300_check_set(samples, c("1" = 10, "3" = 12, "4" = 14, "6" = 15))
+})
+
+test_that("#403: a sample of 0 fish has counts of 0, its neighbours their own cells", {
+  # n = 0.3 gives floor(0.8) = 0 fish.
+  samples <- list(s300_one_bin(3, 1, 6), s300_one_bin(3, 2, 0.3), s300_one_bin(3, 3, 8),
+                  s300_one_bin(3, 2, 9))
+  s300_check_set(samples, c("1" = 6, "2" = 0, "3" = 8, "4" = 9))
+})
+
+test_that("#403: both, length and weight samples and two distributions in one vector", {
+  dm <- "dirichlet_multinomial"
+  # Length samples have 3 bins, weight samples 5.
+  samples <- list(s300_one_bin(3, 2, 20),                  # length, fleet a
+                  s300_one_bin(5, 4, 21, dm),              # weight, fleet a
+                  s300_one_bin(3, 1, 22, use = FALSE),     # length, fleet b
+                  s300_one_bin(5, 2, 23, dm, use = FALSE), # weight, fleet b
+                  s300_one_bin(3, 3, 0.3, dm),             # length, fleet c: no fish
+                  s300_one_bin(5, 5, 24),                  # weight, fleet c
+                  s300_one_bin(3, 1, 25, dm))              # length, fleet a
+  s300_check_set(samples, c("1" = 20, "2" = 21, "5" = 0, "6" = 24, "7" = 25))
+})
+
 # Residuals ----------------------------------------------------------------------------
 
 # The exact range, on the probability scale, of the residual of cell k of `x`: the
