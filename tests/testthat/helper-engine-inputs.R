@@ -104,19 +104,25 @@ engine_positions <- function(name, e, cfg, inputs, ctx) {
   match(order, sort(target, method = "radix"))
 }
 
-# M is 0.2 in steps 1 and 2 and 0.4 from step 3 on: two rows of biology with one growth.
-engine_late_mortality <- function() {
-  cfg <- engine_config()
-  v <- cfg$versions[cfg$versions$quantity == "natural_mortality", ]
-  v$version <- "late"
-  cfg$versions <- rbind(cfg$versions, v)
-  p <- cfg$parameters[cfg$parameters$quantity == "natural_mortality", ]
-  p$version <- "late"
-  p$init <- 0.4
-  cfg$parameters <- rbind(cfg$parameters, p)
-  m <- cfg$version_map[cfg$version_map$quantity == "natural_mortality", ][c(1, 1, 1), ]
-  m$version <- "late"
+# engine_config(...) with a second version of `quantity`, "late", from step 3 on. It has the
+# form of the version `name` and the values `init`.
+engine_late <- function(quantity, init, name = "base", ...) {
+  cfg <- engine_config(...)
+  copy <- function(table, rows = 1L) {
+    x <- table[table$quantity == quantity & table$version == name, ]
+    if (!missing(rows)) x <- x[rows, ]
+    x$version <- "late"
+    x
+  }
+  p <- copy(cfg$parameters)
+  p$init <- init
+  m <- copy(cfg$version_map, c(1, 1, 1))
   m$step <- 3:5
+  cfg$versions <- rbind(cfg$versions, copy(cfg$versions))
+  cfg$parameters <- rbind(cfg$parameters, p)
   cfg$version_map <- rbind(cfg$version_map, m)
   cfg
 }
+
+# M is 0.2 in steps 1 and 2 and 0.4 from step 3 on: two rows of biology with one growth.
+engine_late_mortality <- function() engine_late("natural_mortality", 0.4)

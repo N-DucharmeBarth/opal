@@ -129,3 +129,109 @@ test_that("a curve is made once per version, and a key once per growth", {
   expect_equal(M, list(rep(0.2, 6), rep(0.4, 6)))
   expect_identical(curves$selectivity[[1]], curves$selectivity[[2]])
 })
+
+test_that("growth counts its ages from the first class, whatever the model's first age", {
+  cfg <- engine_config()
+  cfg$settings$value[[which(cfg$settings$setting == "min_age")]] <- 5
+  e <- .opal_engine_inputs(cfg)
+  expect_identical(e$options$first_age, 5)
+  # 20 at age 1 and 80 at age 5, k 0.3, for the classes 1 to 6.
+  gone <- (1 - exp(-0.3 * 0:5)) / (1 - exp(-0.3 * 4))
+  expect_equal(.opal_engine_curves(e$parameters, e)$biology[[1]]$length, 20 + 60 * gone,
+               tolerance = 1e-12)
+})
+
+test_that("rows of biology with one growth and two variabilities have two keys", {
+  e <- .opal_engine_inputs(engine_late("growth_variability", c(0.2, 0.2)))
+  expect_identical(e$biology$growth[1], e$biology$growth[2])
+  b <- .opal_engine_curves(e$parameters, e)$biology
+  expect_equal(b[[2]]$sd / b[[2]]$length, rep(0.2, 6), tolerance = 1e-12)
+  # The CV goes from 0.1 at 20 to 0.12 at 80 and on.
+  expect_equal(b[[1]]$sd / b[[1]]$length, 0.1 + 0.02 * (b[[1]]$length - 20) / 60,
+               tolerance = 1e-12)
+  expect_gt(max(abs(b[[1]]$key - b[[2]]$key)), 0.01)
+})
+
+test_that("spawning potential: given, or sex ratio x maturity x fecundity", {
+  potential <- function(...) {
+    e <- .opal_engine_inputs(engine_config(engine_biology(...)))
+    .opal_engine_curves(e$parameters, e)$biology[[1]]$spawning_potential
+  }
+  # The youngest class does not spawn (R23).
+  expect_equal(potential(spawning_potential = data.frame(age = 1:6, value = 2:7)),
+               c(0, 3:7))
+  expect_equal(potential(maturity = data.frame(age = 1:6, value = 1:6 / 10),
+                         fecundity = data.frame(age = 1:6, value = 7:2),
+                         sex_ratio = data.frame(age = 1:6, value = rep(c(0.5, 0.25), 3))),
+               c(0, 0.25 * 0.2 * 6, 0.5 * 0.3 * 5, 0.25 * 0.4 * 4, 0.5 * 0.5 * 3, 0.25 * 0.6 * 2))
+})
+
+test_that("curves at length are taken at the midpoints of the bins, then at age by the key", {
+  e <- .opal_engine_inputs(engine_config())
+  e$parameters$par_sel[1:2] <- c(0.3, -0.5)
+  curves <- .opal_engine_curves(e$parameters, e)
+  key <- curves$biology[[1]]$key
+  mid <- seq(15, 95, by = 10)
+  expect_equal(curves$biology[[1]]$weight, colSums(key * 1e-5 * mid^3), tolerance = 1e-12)
+  a <- e$removals$selectivity[e$removals$fleet == "a"][1]
+  expect_equal(curves$selectivity[[1]][[a]],
+               colSums(key * sel_logistic(mid, e$parameters$par_sel[1:6])), tolerance = 1e-12)
+  # Maturity at length: 1 from the bin 50-60 on.
+  k <- e$versions$version[e$versions$quantity == "maturity"]
+  e$versions$basis[k] <- "length"
+  e$constants$maturity <- rep(0:1, c(4, 5))
+  e$version_values <- rbind(e$version_values[e$version_values$version != k, ],
+                            data.frame(version = k, index = 1:9, parameter = "maturity",
+                                       position = 1:9))
+  expect_equal(.opal_engine_curves(e$parameters, e)$biology[[1]]$spawning_potential,
+               c(0, colSums(key[5:9, ])[-1]), tolerance = 1e-12)
+})
+
+test_that("a form's function that returns something else is an error that names it", {
+  forms <- .opal_forms
+  e <- .opal_engine_inputs(engine_config(engine_biology(
+    weight = data.frame(age = 1:6, value = 1:6))))
+  fails <- function(quantity, form, engine, message) {
+    changed <- forms
+    changed[[quantity]]$forms[[form]]$engine <- engine
+    local_mocked_bindings(.opal_forms = changed)
+    error <- expect_error(.opal_engine(e$parameters, e), "has to return")
+    text <- conditionMessage(error)
+    expect_match(text, sprintf("form \"%s\" of %s (version '", form, quantity), fixed = TRUE)
+    expect_match(text, message, fixed = TRUE)
+  }
+  values <- function(n) function(x, par, options) rep(0.5, n)
+  # R would recycle 1, 2 and 3 values, and 12 would make twelve classes.
+  for (n in c(1, 2, 3, 4, 12)) {
+    for (quantity in c("natural_mortality", "maturity", "weight")) {
+      fails(quantity, "vector", values(n), paste("each of its 6 points, not", n))
+    }
+  }
+  # Selectivity here is at the midpoints of the nine length bins.
+  fails("selectivity_length", "logistic", values(2), "each of its 9 points, not 2")
+  fails("natural_mortality", "vector", function(x, par, options) list(x), "not a list")
+  fails("growth_variability", "cv", values(5), "each of its 6 points, not 5")
+
+  growth <- function(...) function(x, par, options) {
+    utils::modifyList(list(length = 10 * x, reference_age = list(1, 5),
+                           reference_length = list(10, 50)), list(...))
+  }
+  fails("growth", "von_bertalanffy", growth(reference_length = NULL),
+        "missing: reference_length.")
+  fails("growth", "von_bertalanffy", function(x, par, options) 10 * x,
+        "missing: length, reference_age and reference_length.")
+  fails("growth", "von_bertalanffy", growth(length = 1:5), "each of the 6 ages, not 5")
+  fails("growth", "von_bertalanffy", growth(reference_age = 1), "two reference ages")
+  fails("stock_recruit", "beverton_holt",
+        function(x, par, options) list(B0 = 1, R0 = 1, alpha = 1, beta = 1),
+        "missing: recruits and equilibrium.")
+
+  # The check reads no value: a form with it is on the tape.
+  changed <- forms
+  changed$growth$forms$von_bertalanffy$engine <- growth()
+  local_mocked_bindings(.opal_forms = changed)
+  F <- RTMB::MakeTape(function(p) {
+    .opal_engine(replace(e$parameters, "log_B0", list(p)), e)$spawning_output[1]
+  }, e$parameters$log_B0)
+  expect_equal(F$jacobian(e$parameters$log_B0)[1], exp(e$parameters$log_B0), tolerance = 1e-8)
+})

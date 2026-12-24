@@ -114,12 +114,43 @@
   list(par = value[!option], options = value[option], index = lapply(by, `[[`, "index"))
 }
 
+# An error when the function of a form does not return what R/opal-forms.R lists: R would
+# recycle a curve of another length. `n` values are wanted, or a list with the `names`; B0 of
+# a stock-recruit form is only reported, and a form without it runs.
+# Names and lengths only: the values may be on the tape.
+.opal_check_form_value <- function(value, v, n = NULL) {
+  names <- switch(v$quantity,
+    growth = c("length", "reference_age", "reference_length"),
+    stock_recruit = c("R0", "alpha", "beta", "recruits", "equilibrium"))
+  wrong <- if (!is.null(names)) {
+    missing <- setdiff(names, if (is.list(value)) names(value))
+    if (length(missing)) {
+      paste0("a list with ", .opal_enumerate(names, 6L), "; missing: ",
+             .opal_enumerate(missing, 6L))
+    } else if (v$quantity == "growth" && length(value$length) != n) {
+      sprintf("a mean length for each of the %d ages, not %d", n, length(value$length))
+    } else if (v$quantity == "growth" && (length(value$reference_age) != 2L ||
+                                            length(value$reference_length) != 2L)) {
+      "two reference ages and two reference lengths"
+    }
+  } else if (is.list(value) || length(value) != n) {
+    sprintf("a vector with one value for each of its %d points, not %s", n,
+            if (is.list(value)) "a list" else length(value))
+  }
+  if (length(wrong)) {
+    stop(sprintf("The function of the form \"%s\" of %s (version '%s') has to return %s.",
+                 v$form, v$quantity, v$name, wrong), call. = FALSE)
+  }
+  value
+}
+
 # The curve of a version at `x`, by the function of its form.
 .opal_engine_curve <- function(version, x, parameters, inputs, options = list()) {
   v <- inputs$versions[version, ]
   values <- .opal_engine_version_values(version, parameters, inputs)
   f <- .opal_form_function(v$quantity, v$form, "engine")
-  f(x, values$par, c(options, values$options, list(index = values$index)))
+  .opal_check_form_value(
+    f(x, values$par, c(options, values$options, list(index = values$index))), v, length(x))
 }
 
 # A curve at length as the mean over the lengths of each age class (its column of `key`).
@@ -180,7 +211,9 @@
   values <- .opal_engine_version_values(version, parameters, inputs)
   f <- .opal_form_function(v$quantity, v$form, "engine")
   curve <- function(x) {
-    if (length(values$options)) f(x, values$par[[1]], values$options) else f(x, values$par[[1]])
+    y <- if (length(values$options)) f(x, values$par[[1]], values$options) else
+      f(x, values$par[[1]])
+    .opal_check_form_value(y, v, length(x))
   }
   if (v$quantity == "selectivity_age") return(curve(o$first_age + seq_len(o$n_age) - 1))
   .opal_engine_at_age(key, curve(inputs$length_bins$mid))

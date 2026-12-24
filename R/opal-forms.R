@@ -66,6 +66,7 @@
 #                                                                            f(spawning output
 #                                                                            of one recruit))
 #   `reference_age` and `reference_length` are lists of two.
+#   The engine checks lengths and names (.opal_check_form_value()).
 # * `width_checks`: slot -> finding, in message order. "never95": the location
 #   plus this width lies above the grid (the form has exactly one "loc" slot);
 #   "flat", "rising": the width exceeds the grid's span, so the curve is nearly
