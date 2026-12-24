@@ -1447,7 +1447,8 @@ test_that("unsorted rows, an October start: each record has its own sample and f
   # Counts that name their sample: 100 (zed) or 200 (alpha) + 10 x year + bin.
   bin <- d$bin_lower / 10
   d$count <- ifelse(d$fleet == "zed", 100, 200) + 10 * (d$year - 2000) + bin
-  cfg$data$compositions <- d[order((seq_len(nrow(d)) * 37) %% nrow(d)), ]
+  # Rows backwards: zed before alpha, later years and larger bins first.
+  cfg$data$compositions <- d[order(d$fleet, d$year, d$bin_lower, decreasing = TRUE), ]
   i <- cfg$data$indices
   i$value <- i$year - 2000
   i$sd_log <- i$value / 10
