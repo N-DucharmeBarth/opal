@@ -294,6 +294,35 @@ s300_draw <- function(R, y, n, theta = NA, add_to_comp = 1e-8, distribution, leg
   }
   t(apply(probs, 1L, function(q) stats::rmultinom(1L, size, q)))
 }
+# One simulation of a whole set of compositions at once, as `simulate()` on a model
+# (#403). `samples`: one list per composition sample of the data, in order: `y` (binned
+# prediction), `n`, `theta`, `distribution`, `add_to_comp`, `use` (FALSE: its fleet's
+# likelihood row says so, so setup makes no record). The code must run one setup and one
+# simulation for the set, not one per sample. Value: `records`, a data.frame with
+# `sample` (position in `samples`), `obs_start` and `obs_end`, one row per record; and
+# `comp_obs`, the simulated flat vector.
+s300_simulate_set <- function(samples, legacy = FALSE) {
+  used <- which(vapply(samples, function(s) s$use, TRUE))
+  bins <- vapply(samples[used], function(s) length(s$y), 1L)
+  end <- cumsum(bins)
+  records <- data.frame(sample = used, obs_start = end - bins + 1L, obs_end = end)
+  left_out <- length(used) < length(samples) ||
+    any(vapply(samples[used], function(s) floor(s$n + 0.5) == 0, TRUE))
+  if (left_out && s300_broken("sim_set_all_lost")) {
+    return(list(records = records, comp_obs = numeric(0)))
+  }
+  comp_obs <- unlist(lapply(samples[used], function(s) {
+    if (floor(s$n + 0.5) == 0 && s300_broken("sim_set_shifted")) return(NULL)
+    drop(s300_draw(1L, s$y, s$n, s$theta, s$add_to_comp, s$distribution, legacy))
+  }))
+  # Positions counted over every sample of the data, the unused ones too.
+  if (s300_broken("sim_set_shifted") && length(used) < length(samples)) {
+    all_end <- cumsum(vapply(samples, function(s) length(s$y), 1L))
+    records$obs_end <- all_end[used]
+    records$obs_start <- records$obs_end - bins + 1L
+  }
+  list(records = records, comp_obs = comp_obs)
+}
 # `R` draws of the `n_z` recruitment or initial-age deviations, one per row.
 s300_draw_deviations <- function(R, n_z, sigma_r, b = rep(1, n_z)) {
   mean <- if (s300_broken("sim_dev_bias")) -b * sigma_r^2 / 2 else rep(0, n_z)
