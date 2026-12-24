@@ -1302,3 +1302,169 @@ test_that("composition residuals of a chosen fleet or year are those of the full
     expect_true(all(is.na(r$residual[!chosen])) && all(nzchar(r$reason[!chosen])))
   }
 })
+
+# Settings away from their defaults ----------------------------------------------------
+
+test_that("scalar weights above 1", {
+  z <- c(0.3, -1.2)
+  d <- -sum(dnorm(z, 0, 0.6, log = TRUE))
+  s300_equal(s300_recruitment(z, 0.6, lambda = 3), 3 * d)
+  s300_equal(s300_initial(z, 0.6, lambda = 3), 3 * d)
+  s300_equal(s300_penalty(c(2, 3.5), 3), 16.5)
+  s300_equal(s300_prior(c(1, 2), "normal", 0, 1, lambda_prior = 3),
+             -3 * sum(dnorm(c(1, 2), 0, 1, log = TRUE)))
+})
+
+test_that("sample bins in mm, inches and lb on a model in cm and kg", {
+  for (u in list(list("mm", 10), list("in", 1 / 2.54))) {
+    s <- s300_sample(c(3, 7), c(10, 20, 30) * u[[2]], model_edges = c(10, 20, 30),
+                     units = u[[1]], add_to_comp = 0)
+    s300_equal(s$rebin, diag(2), 1e-8, label = u[[1]])
+    s300_equal(s$obs, c(3, 7))
+  }
+  # The weight sample of above with its edges in pounds.
+  s <- s300_sample(c(3, 7), c(1, 4.5, 27) / 0.45359237, model_edges = c(1, 8, 27),
+                   units = "lb", model_units = "kg", add_to_comp = 0)
+  s300_equal(s$rebin, rbind(c(0.5, 0), c(0.5, 1)), 1e-8)
+})
+
+test_that("an edge tolerance away from its default", {
+  # Bins (10, 20.2] and (20.2, 29.9] on model bins of 10: within 0.5 they are the model's.
+  s <- s300_sample(c(3, 7), c(10, 20.2, 29.9), model_edges = c(10, 20, 30), tol = 0.5,
+                   add_to_comp = 0)
+  s300_equal(s$rebin, diag(2))
+  # With the default tolerance the second model bin is split: 0.02 and 0.97 of it.
+  s <- s300_sample(c(3, 7), c(10, 20.2, 29.9), model_edges = c(10, 20, 30),
+                   tails = "truncate", add_to_comp = 0)
+  s300_equal(s$rebin, rbind(c(1, 0.02), c(0, 0.97)), 1e-8)
+  # min_size is then found within the tolerance too.
+  s <- s300_sample(c(1, 3, 7), c(0, 10, 20.2, 30), model_edges = c(0, 10, 20, 30), tol = 0.5,
+                   min_size = 20, add_to_comp = 0)
+  s300_equal(s$obs, 11)
+})
+
+test_that("lambda comes after n_cap and var_adjust", {
+  # min(100, 50) / 2 x 0.2 = 5 fish, not min(20, 50) / 2 = 10.
+  s <- s300_sample_of(100, n_cap = 50, var_adjust = 2)
+  s$lambda <- 0.2
+  expect_equal(s300_residual_table(list(s))$fish[1], 5)
+})
+
+test_that("residual counts carry a large add_to_comp where the data do", {
+  # 10 fish, all in bin 1, a = 0.2: (1.2, 0.2, 0.2) / 1.6 x 10 = (7.5, 1.25, 1.25), whole
+  # (8, 1, 1). Under the default preset the Dirichlet-multinomial keeps (10, 0, 0).
+  p <- c(0.7, 0.2, 0.1)
+  for (case in list(list("multinomial", FALSE, 8), list("multinomial", TRUE, 8),
+                    list("dirichlet_multinomial", TRUE, 8),
+                    list("dirichlet_multinomial", FALSE, 10))) {
+    s <- s300_sample_of(10, distribution = case[[1]], q = c(1, 0, 0), theta = 1e8)
+    s$p <- p
+    s$add_to_comp <- 0.2
+    s$legacy <- case[[2]]
+    x <- case[[3]]
+    for (seed in 1:5) {
+      set.seed(seed)
+      u <- pnorm(s300_residual_table(list(s))$residual[1])
+      expect_true(u >= pbinom(x - 1, 10, 0.7) - 1e-4 && u <= pbinom(x, 10, 0.7) + 1e-4,
+                  label = paste(case[[1]], case[[2]], "seed", seed))
+    }
+  }
+})
+
+test_that("priors on rates at a quarter and a month: per step on the estimation scale", {
+  for (dt in c(0.25, 1 / 12)) {
+    bio <- engine_biology(growth = c(L1 = 10, L2 = 80, k = 0.3, A1 = dt, A2 = 5))
+    cfg <- engine_config(bio, engine_data(fleets = c("alpha_f", "beta_f")), dt = dt)
+    cfg <- s300_quiet(initial_state(cfg, initial_f = c(alpha_f = 0.1, beta_f = 0.1)))
+    cfg$parameters$prior <- "none"
+    cfg <- s300_set_prior(cfg, "initial_f", 0.2, 0.5)
+    cfg <- s300_set_prior(cfg, "growth_k", 0.4, 0.3)
+    k <- cfg$parameters$init[cfg$parameters$parameter == "growth_k"]
+    want <- -2 * dnorm(log(0.1 * dt), log(0.2 * dt), 0.5, log = TRUE) -
+      dnorm(log(k * dt), log(0.4 * dt), 0.3, log = TRUE)
+    s300_equal(s300_prior_of(cfg), want, 1e-8, label = paste("dt", dt))
+  }
+})
+
+test_that("a prior on a length, with the model in mm", {
+  # Table values are in the model's units: L1 is 200 mm.
+  cfg <- engine_config(data = engine_data(compositions = FALSE))
+  cfg <- s300_quiet(setting(cfg, "length_units", "mm"))
+  cfg$parameters$init[cfg$parameters$parameter == "growth_L1"] <- 200
+  cfg <- engine_no_grid(cfg)
+  cfg$parameters$prior <- "none"
+  cfg <- s300_set_prior(cfg, "growth_L1", 250, 0.1)
+  s300_equal(s300_prior_of(cfg), -dnorm(log(200), log(250), 0.1, log = TRUE), 1e-8)
+})
+
+test_that("prior_mapped_only leaves out the prior of a fixed value", {
+  cfg <- s300_set_prior(s300_config(), "initial_f", 0.2, 0.5)
+  cfg$parameters$estimate[cfg$parameters$parameter == "initial_f" &
+                            cfg$parameters$target == "beta_f"] <- FALSE
+  one <- -dnorm(log(0.1), log(0.2), 0.5, log = TRUE)
+  s300_equal(s300_prior_of(cfg), 2 * one, 1e-8)
+  cfg$settings$value[cfg$settings$setting == "prior_mapped_only"] <- list(TRUE)
+  if (!any(cfg$settings$setting == "prior_mapped_only")) {
+    cfg <- s300_quiet(setting(cfg, "prior_mapped_only", TRUE))
+  }
+  s300_equal(s300_prior_of(cfg), one, 1e-8)
+})
+
+# Two fleets whose names sort against their order in the data, each with its own theta.
+s300_two_fleets <- function(...) {
+  cfg <- engine_config(data = engine_data(fleets = c("zed", "alpha"), month = 3L), ...)
+  p <- cfg$parameters
+  p$prior <- "none"
+  for (f in list(list("zed", 2, 5, 0.5, 20), list("alpha", 4, 3, 0.1, 50))) {
+    k <- p$parameter == "length_comp_theta" & p$target %in% f[[1]]
+    p$init[k] <- f[[2]]
+    p$prior[k] <- "lognormal"
+    p$prior_par1[k] <- f[[3]]
+    p$prior_par2[k] <- 0.5
+    p$lower[k] <- f[[4]]
+    p$upper[k] <- f[[5]]
+  }
+  cfg$parameters <- p
+  cfg
+}
+
+test_that("theta's prior and bounds away from the defaults", {
+  cfg <- s300_two_fleets()
+  s300_equal(s300_prior_of(cfg), -dnorm(log(2), log(5), 0.5, log = TRUE) -
+               dnorm(log(4), log(3), 0.5, log = TRUE), 1e-8)
+  e <- s300_inputs(cfg)
+  b <- e$bounds[e$bounds$parameter == "log_lf_tau", ]
+  at <- e$parameters$log_lf_tau[b$position]
+  # zed starts at 2, alpha at 4, whatever their positions.
+  zed <- which.min(abs(at - log(2)))
+  s300_equal(c(b$lower[zed], b$upper[zed]), log(c(0.5, 20)), 1e-8)
+  s300_equal(c(b$lower[-zed], b$upper[-zed]), log(c(0.1, 50)), 1e-8)
+})
+
+test_that("unsorted rows, an October start: each record has its own sample and fields", {
+  cfg <- s300_two_fleets(year_start_month = 10L)
+  d <- cfg$data$compositions
+  # Counts that name their sample: 100 (zed) or 200 (alpha) + 10 x year + bin.
+  bin <- d$bin_lower / 10
+  d$count <- ifelse(d$fleet == "zed", 100, 200) + 10 * (d$year - 2000) + bin
+  cfg$data$compositions <- d[order((seq_len(nrow(d)) * 37) %% nrow(d)), ]
+  i <- cfg$data$indices
+  i$value <- i$year - 2000
+  i$sd_log <- i$value / 10
+  cfg$data$indices <- i[c(3, 1, 5, 2, 4), ]
+  cfg <- s300_quiet(weights(cfg, "length_composition", "zed", var_adjust = 2, lambda = 0.5))
+  r <- s300_records(cfg)
+  x <- r$compositions
+  expect_equal(nrow(x), 10L)
+  for (j in seq_len(nrow(x))) {
+    zed <- x$fleet[j] == "zed"
+    counts <- ifelse(zed, 100, 200) + 10 * (x$year[j] - 2000) + 1:9
+    s300_equal(r$comp_obs[x$obs_start[j]:x$obs_end[j]], if (zed) counts / 2 else counts,
+               1e-8, label = paste("record", j))
+    s300_equal(x$n[j], sum(counts) / (if (zed) 2 else 1))
+    s300_equal(x$lambda[j], if (zed) 0.5 else 1)
+    s300_equal(r$parameters$log_lf_tau[x$dispersion[j]], log(if (zed) 2 else 4))
+  }
+  # Each index row keeps its value with its sd_log.
+  s300_equal(exp(r$index_obs[r$index$obs]), 10 * r$index$sd_log, 1e-8)
+})
