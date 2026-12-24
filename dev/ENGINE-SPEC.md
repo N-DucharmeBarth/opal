@@ -219,7 +219,7 @@ biomass in their product, rates per step, ages in steps.
 | `partitions`, `partition_sets` | partition; and the partitions of each group, by name, then of each other set that shares a biology (3.3) |
 | `length_bins` | length bin: `lower`, `upper`, `mid`; NULL without a length grid |
 | `versions`, `version_index` | version of a quantity; and the version of each target, step and partition |
-| `version_values` | value of a version: its `index` (slot, age class or bin), and the `parameter` and `position` that hold it, in `parameters` or `constants`. The `index` of a K multiplier counts from the model's first age: its age in steps is `index + first_age - 1` (`options`), while the ages of growth start at `first_growth_age` |
+| `version_values` | value of a version: its `index` (slot, age class or bin), and the `parameter` and `position` that hold it, in `parameters` or `constants`. The `index` of a K multiplier counts from the model's first age: its age in steps is `index + first_age - 1` (`options`, `first_age` being a whole number of steps where `min_age / dt` is one but for rounding), while the ages of growth start at `first_growth_age` |
 | `biology` | biology version |
 | `initial_removals` | fleet with an initial F: its position in the `log_init_F_f` of `source` (`"parameters"` or `"constants"`), and its selectivity version at step 1 (R23) |
 | `initial_ages` | initial deviation: age class, position in `init_rdev_a` and bias adjustment |

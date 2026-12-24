@@ -316,3 +316,35 @@ test_that("the walk takes the biology of each step", {
   gone <- w$numbers_unfished[2, 1, 2:6] / w$numbers_unfished[1, 1, 1:5]
   expect_equal(-log(gone), c(0.2, 0.2, 0.4, 0.4, 0.4), tolerance = 1e-12)
 })
+
+# 5 / 12 and 7 / 12 of a year by steps of 1 month, and 10 / 12 and 14 / 12 by steps of 2, are
+# not exactly 5 and 7 steps. Every whole number of steps of a quarter is exact.
+test_that("a first age that is a whole number of steps but for rounding is one", {
+  expect_true(all((1:24 * 3 / 12) / (3 / 12) == 1:24))
+  for (months in 1:2) for (first in c(5, 7)) {
+    dt <- months / 12
+    label <- paste("first age", first, "by", months, "months")
+    expect_false((first * months / 12) / dt == first)
+    bio <- engine_biology(growth = c(L1 = 30, L2 = 60, k = 0.3, A1 = dt, A2 = 12 * dt),
+                          maturity = 1, n_age = 12)
+    cfg <- engine_multipliers(engine_config(bio, engine_data(years = 2001:2002), dt = dt), 2:4)
+    cfg <- engine_quiet(form(cfg, "selectivity_age", form = "logistic"))
+    cfg$settings$value[[which(cfg$settings$setting == "min_age")]] <- first * months / 12
+    e <- .opal_engine_inputs(cfg)
+    expect_identical(e$options$first_age, first, label = label)
+    w <- .opal_engine(e$parameters, e, keep_history = TRUE)
+    # Everything that the engine makes, numbers at age included, is that of the whole number.
+    whole <- e
+    whole$options$first_age <- first
+    expect_identical(w, .opal_engine(e$parameters, whole, keep_history = TRUE), label = label)
+
+    # The K multipliers act from the second to the fourth age class of the model.
+    growth <- get_growth(12, 1, 12, 30, 60, log(0.3 * dt), log_k_mult = log(c(0.9, 1.1, 1.2)),
+                         k_mult_ages = first + 1:3)
+    expect_equal(w$biology[[1]]$length, growth, tolerance = 1e-12, label = label)
+    version <- .opal_engine_selectivity_at(e, "a", 1L)
+    expect_identical(e$versions$quantity[version], "selectivity_age")
+    par <- .opal_engine_version_values(version, e$parameters, e)$par[[1]]
+    expect_identical(w$selectivity[[1]][[version]], sel_logistic(first + 0:11, par), label = label)
+  }
+})
