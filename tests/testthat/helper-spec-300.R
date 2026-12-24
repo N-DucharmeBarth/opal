@@ -576,33 +576,21 @@ s300_index_residuals <- function(logvalue, sd, mu = 0, re_sd = 1, lambda = 1) {
 # Configurations (these call opal) -----------------------------------------------------
 s300_quiet <- function(x) suppressMessages(suppressWarnings(x))
 
-# The engine's `priors` table of a configuration and its engine parameters. STAND-IN for
-# R57: opal's table has a row per element; under the default preset the rows of one map
-# level are cut to the first.
+# The engine's `priors` table of a configuration and its engine parameters (opal's code).
+# The breaks of R57 undo what it did.
 s300_inputs <- function(cfg) {
-  e <- s300_quiet(.opal_engine_inputs(cfg))
-  default <- .opal_setting(cfg, "preset") != "legacy"
-  if (s300_broken("r57_legacy_once")) default <- TRUE
-  if (s300_broken("r57_default_per_element")) default <- FALSE
-  if (default) {
-    p <- e$priors
-    level <- vapply(seq_len(nrow(p)), function(i) {
-      m <- e$map[[p$parameter[i]]]
-      if (is.null(m) || is.na(m[p$position[i]])) paste(p$parameter[i], p$position[i]) else
-        paste(p$parameter[i], "level", as.integer(m[p$position[i]]))
-    }, "")
-    if (!s300_broken("r57_no_check")) {
-      for (l in unique(level)) {
-        r <- p[level == l, ]
-        if (nrow(unique(r[c("distribution", "par1", "par2", "lambda")])) > 1L) {
-          rows <- cfg$parameters[!is.na(cfg$parameters$share), ]
-          stop("Shared rows with different priors: ",
-               paste(rows$target, rows$version, collapse = ", "), call. = FALSE)
-        }
-      }
-    }
-    e$priors <- p[!duplicated(level), ]
+  broken <- function(name) s300_broken(name) && .opal_setting(cfg, "preset") != "legacy"
+  if (s300_broken("r57_legacy_once")) {
+    cfg$settings$value[cfg$settings$setting == "preset"] <- list("default")
   }
+  if (broken("r57_no_check")) {
+    k <- !is.na(cfg$parameters$share)
+    cfg$parameters$prior_par1[k] <- cfg$parameters$prior_par1[k][1]
+  }
+  if (broken("r57_default_per_element")) {
+    cfg$settings$value[cfg$settings$setting == "preset"] <- list("legacy")
+  }
+  e <- s300_quiet(.opal_engine_inputs(cfg))
   # Errors put into what opal's setup gives, for the settings not at their defaults.
   dt <- .opal_setting(cfg, "dt")
   if (s300_broken("prior_dt_ignored")) {
@@ -639,10 +627,12 @@ s300_prior_count <- function(cfg, parameter) {
   p <- s300_inputs(cfg)$priors
   sum(p$parameter == parameter & p$use & p$lambda > 0)
 }
-# Setup of a configuration, as a user runs it. STAND-IN for the R57 check.
+# Setup of a configuration, as a user runs it.
 s300_setup <- function(cfg) {
+  if (s300_broken("r57_no_check") || s300_broken("r57_default_per_element")) {
+    return(s300_inputs(cfg))
+  }
   s300_quiet(opal_setup(cfg))
-  s300_inputs(cfg)
 }
 # The records of the observations and the weights of the scalar components that setup
 # makes (opal's code, #298).
