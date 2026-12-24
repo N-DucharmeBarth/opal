@@ -1,0 +1,390 @@
+# The objective of the new engine (#300; dev/ENGINE-SPEC.md section 6) through the walk:
+# R/engine-objective.R, and the compositions of R/engine-likelihood.R in it. The hand-worked
+# values of single terms are in test-spec-300-likelihoods.R.
+
+# Two fleets, 2001 to 2005: an index of 'a', length samples of both and weight samples of
+# 'b', with a distribution by fleet and type. `edit` changes the configuration.
+objective_config <- function(length = c(a = "multinomial", b = "dirichlet_multinomial"),
+                             weight = c(b = "dirichlet"), edit = identity) {
+  data <- engine_data()
+  heavy <- data$compositions[data$compositions$fleet == "b", ]
+  heavy$type <- "weight"
+  k <- heavy$bin_lower < 60
+  heavy <- heavy[k, ]
+  heavy[c("bin_lower", "bin_upper")] <- heavy[c("bin_lower", "bin_upper")] / 10 - 1
+  tables <- lapply(unclass(data)[c("fleets", "catch", "indices")], as.data.frame)
+  data <- engine_quiet(do.call(opal_data, c(tables, list(
+    compositions = rbind(as.data.frame(data$compositions), as.data.frame(heavy))))))
+  cfg <- engine_config(data = data)
+  for (type in c("length", "weight")) {
+    d <- get(type)
+    k <- which(cfg$likelihood$component == paste0(type, "_composition"))
+    for (i in k[cfg$likelihood$target[k] %in% names(d)]) {
+      cfg$likelihood$distribution[i] <- d[[cfg$likelihood$target[i]]]
+    }
+  }
+  edit(cfg)
+}
+objective_inputs <- function(...) engine_quiet(.opal_engine_inputs(objective_config(...)))
+objective_object <- function(e, parameters = e$parameters) {
+  .opal_engine_object(e, .opal_engine_objective, parameters, silent = TRUE)
+}
+objective_cells <- function(e, i) {
+  r <- e$composition_records
+  r$obs_start[i]:r$obs_end[i]
+}
+# Random recruitment deviations, of which the map fixes `fixed`.
+objective_random <- function(e, fixed = 3L) {
+  n <- length(e$parameters$rdev_y)
+  e$map$rdev_y <- factor(replace(seq_len(n), fixed, NA))
+  e$random <- "rdev_y"
+  e
+}
+
+test_that("the objective is the sum of the seven reported terms, each by its records", {
+  e <- objective_inputs()
+  p <- e$parameters
+  p$rdev_y <- c(0.3, -0.2, 0.5, 0, -0.4)
+  # A catch of 0.99 of the stock and more, so that there is a penalty.
+  p$log_B0 <- log(60)
+  obj <- objective_object(e, p)
+  value <- obj$fn()
+  terms <- unlist(obj$report()$objective_terms)
+  expect_named(terms, c("recruitment", "initial_recruitment", "prior", "penalty", "index",
+                        "length_composition", "weight_composition"))
+  expect_equal(value, sum(terms), tolerance = 1e-14)
+  walk <- .opal_engine(p, e)
+  expect_gt(walk$penalty, 0)
+  expect_equal(terms[["penalty"]], walk$penalty, tolerance = 1e-12)
+  each <- .opal_composition_terms(e$comp_obs, walk, p, e)
+  weight <- e$composition_records$type == "weight"
+  expect_equal(terms[["length_composition"]], sum(each[!weight]), tolerance = 1e-12)
+  expect_equal(terms[["weight_composition"]], sum(each[weight]), tolerance = 1e-12)
+  expect_equal(terms[["recruitment"]], -sum(stats::dnorm(p$rdev_y, 0, 0.6, log = TRUE)),
+               tolerance = 1e-12)
+  # The weights of the four that have no records.
+  names <- c("recruitment", "initial_recruitment", "prior", "penalty")
+  e$options[paste0("lambda_", names)] <- list(0.5, 2, 3, 0.25)
+  weighted <- unlist(.opal_engine_terms(p, e))
+  expect_equal(weighted, terms * c(0.5, 2, 3, 0.25, 1, 1, 1), tolerance = 1e-12)
+  e$options[paste0("lambda_", names)] <- list(0, 0, 0, 0)
+  expect_identical(unlist(.opal_engine_terms(p, e))[names],
+                   c(recruitment = 0, initial_recruitment = 0, prior = 0, penalty = 0))
+})
+
+test_that("the penalty of the initial state counts once", {
+  walk <- list(penalty = 5, initial_penalty = 2)
+  inputs <- list(options = list(lambda_penalty = 3), index_records = data.frame(),
+                 composition_records = data.frame())
+  expect_identical(.opal_sum_terms(walk, numeric(), numeric(), list(), inputs, list())$penalty, 15)
+})
+
+test_that("a fit draws no random number, and R options change nothing", {
+  e <- objective_inputs()
+  set.seed(1)
+  seed <- .Random.seed
+  obj <- objective_object(e)
+  value <- c(obj$fn(), obj$gr())
+  expect_identical(.Random.seed, seed)
+  old <- options(opal.matmul_atomic = FALSE, digits = 3, OutDec = ",")
+  on.exit(options(old))
+  other <- objective_object(e)
+  expect_identical(c(other$fn(), other$gr()), value)
+})
+
+test_that("simulate() draws the deviations first, and the data from the stock they give", {
+  e <- objective_random(objective_inputs())
+  e$index_records$sd_log <- 1e-6
+  e$options$lambda_recruitment <- 4
+  p <- e$parameters
+  # Built at another value of the fixed deviation than the configuration's.
+  p$rdev_y[3] <- 0.7
+  obj <- objective_object(e, p)
+  set.seed(1)
+  x <- lapply(1:300, function(i) obj$simulate())
+  z <- vapply(x, `[[`, numeric(5), "rdev_y")
+  expect_identical(z[3, ], rep(0.7, 300))
+  # sigma_r of 0.6 with a weight of 4: SD 0.3, within five standard errors.
+  expect_lt(abs(stats::sd(z[-3, ]) / 0.3 - 1), 5 / sqrt(2 * 1200))
+  expect_lt(abs(mean(z[-3, ])), 5 * 0.3 / sqrt(1200))
+  for (i in 1:3) {
+    q <- p
+    q$rdev_y <- z[, i]
+    pred <- .opal_index_expected(.opal_engine(q, e)$vulnerable, q, e)$mean
+    expect_true(all(abs(x[[i]]$index_obs - pred) < 1e-5))
+  }
+  r <- e$composition_records
+  sums <- vapply(seq_len(nrow(r)), function(i) sum(x[[1]]$comp_obs[objective_cells(e, i)]), 1)
+  expect_equal(sums, ifelse(r$distribution == "dirichlet", 1, r$n))
+  set.seed(1)
+  expect_identical(obj$simulate(), x[[1]])
+})
+
+test_that("Opakapaka simulates with random recruitment and initial deviations", {
+  e <- walk_both(walk_config("opakapaka"))$e
+  e$random <- c("rdev_y", "init_rdev_a")
+  # Its priors on the initial deviations, if any, would stop simulate().
+  e$priors <- e$priors[!e$priors$parameter %in% e$random, ]
+  n <- length(e$parameters$init_rdev_a)
+  e$map$init_rdev_a <- factor(c(seq_len(n - 1L), NA))
+  p <- e$parameters
+  p$init_rdev_a[n] <- 0.4
+  e$index_records$sd_log <- 1e-6
+  obj <- objective_object(e, p)
+  set.seed(1)
+  x <- suppressWarnings(lapply(1:40, function(i) obj$simulate()))
+  z <- vapply(x, `[[`, numeric(n), "init_rdev_a")
+  expect_identical(z[n, ], rep(0.4, 40))
+  drawn <- c(z[-n, ], vapply(x, `[[`, numeric(length(p$rdev_y)), "rdev_y"))
+  expect_lt(abs(stats::sd(drawn) / exp(p$log_sigma_r) - 1), 5 / sqrt(2 * length(drawn)))
+  p[c("rdev_y", "init_rdev_a")] <- x[[1]][c("rdev_y", "init_rdev_a")]
+  extra <- exp(p$log_cpue_tau[e$index_records$extra_sd])
+  extra[is.na(extra)] <- 0
+  pred <- .opal_index_expected(.opal_engine(p, e)$vulnerable, p, e)$mean
+  expect_true(all(abs(x[[1]]$index_obs - pred) <= 5 * extra + 1e-5))
+})
+
+test_that("simulate() stops where the draws would be wrong, and says why", {
+  e <- objective_random(objective_inputs())
+  prior <- e$priors[1, ]
+  prior[c("parameter", "distribution")] <- c("rdev_y", "normal")
+  prior[c("position", "par1", "par2", "lambda", "use")] <- list(1L, 0, 1, 1, TRUE)
+  with_prior <- e
+  with_prior$priors <- prior
+  obj <- objective_object(with_prior)
+  expect_true(is.finite(obj$fn()))
+  expect_error(obj$simulate(), "cannot draw 'rdev_y', random effects that have a prior")
+  shared <- e
+  shared$map$rdev_y <- factor(c(1, 1, 2, 3, 4))
+  expect_error(objective_object(shared)$simulate(), "'rdev_y': some share one value")
+})
+
+test_that("a weight of 0 on deviations: drawn without it, with a warning", {
+  e <- objective_random(objective_inputs())
+  e$options$lambda_recruitment <- 0
+  obj <- objective_object(e)
+  expect_warning(obj$simulate(), "'rdev_y' are simulated without their weight \\(lambda\\) of 0")
+})
+
+test_that("two indices with their own catchability, creep, hyperstability and extra SD", {
+  tables <- list(
+    index_records = data.frame(
+      index = c("x", "y", "x", "y", "x"), sd_log = c(0.1, 0.2, 0.3, 0.4, 0.5), lambda = 1,
+      creep_step = c(0, 0, 1, 1, 2), creep = c(1L, NA, 1L, NA, 1L),
+      hyperstability = c(NA, 1L, NA, 1L, NA), extra_sd = c(NA, 2L, NA, 2L, NA),
+      catchability = c(1L, 2L, 1L, 2L, 1L)),
+    versions = data.frame(quantity = "catchability", form = "estimated", name = c("q1", "q2")),
+    version_values = data.frame(version = 1:2, parameter = "log_cpue_q", position = 2:1,
+                                index = 1L),
+    options = list(catchability_unit = "uncentred"))
+  p <- list(cpue_creep = 0.5, log_cpue_omega = log(2), log_cpue_tau = c(9, log(0.3)),
+            log_cpue_q = log(c(3, 10)))
+  V <- c(1, 2, 3, 4, 5)
+  got <- .opal_index_expected(V, p, tables)
+  # x: q 10, creep 0.5 per step, no other; y: q 3, V squared.
+  expect_equal(exp(got$mean), c(10, 3 * 4, 10 * 1.5 * 3, 3 * 16, 10 * 2 * 5), tolerance = 1e-14)
+  expect_equal(got$sd, c(0.1, sqrt(0.04 + 0.09), 0.3, 0.5, 0.5), tolerance = 1e-14)
+  # Centred: divided by the mean of the rows of the same version.
+  tables$options$catchability_unit <- "centred"
+  x <- c(1, 4.5, 10)
+  y <- c(4, 16)
+  expect_equal(exp(.opal_index_expected(V, p, tables)$mean),
+               c(10 * x / mean(x), 3 * y / mean(y))[c(1, 4, 2, 5, 3)], tolerance = 1e-14)
+})
+
+test_that("index residuals through the engine: the SD of the weight, the choice, weight 0", {
+  cfg <- objective_config()
+  e <- engine_quiet(.opal_engine_inputs(cfg))
+  e$index_records$lambda <- 0.25
+  residuals <- function(e, ...) {
+    .opal_index_residuals(e, e$parameters, cfg$data$indices, ...)
+  }
+  quarter <- residuals(e)
+  double <- e
+  double$index_records$lambda <- 1
+  double$index_records$sd_log <- 2 * e$index_records$sd_log
+  expect_equal(quarter$residual, residuals(double)$residual, tolerance = 1e-14)
+  vulnerable <- .opal_engine(e$parameters, e)$vulnerable
+  log_pred <- log(vulnerable) + e$parameters$log_cpue_q
+  if (e$options$catchability_unit == "centred") log_pred <- log_pred - log(mean(vulnerable))
+  expect_equal(quarter$residual, (log(quarter$observed) - log_pred) / 0.4, tolerance = 1e-12)
+  expect_equal(quarter$observed, seq(1.2, 0.8, length.out = 5))
+  some <- residuals(e, years = c(2002, 2005))
+  expect_identical(some$reason == "", some$year %in% c(2002, 2005))
+  expect_identical(some$residual[c(2, 5)], quarter$residual[c(2, 5)])
+  expect_true(all(residuals(e, fleets = "b")$reason == "not calculated"))
+  e$index_records$lambda[4] <- 0
+  expect_identical(residuals(e)$reason, c("", "", "", "lambda = 0", ""))
+  e$random <- "rdev_y"
+  expect_error(residuals(e), "no index residuals for models with random effects yet")
+})
+
+test_that("an index with weight 0 is simulated without it, with a warning by name", {
+  e <- objective_inputs()
+  e$index_records$lambda <- 0
+  obj <- objective_object(e)
+  set.seed(1)
+  expect_warning(zero <- obj$simulate()$index_obs, "weight \\(lambda\\) of 0 of cpue")
+  e$index_records$lambda <- 1
+  set.seed(1)
+  expect_identical(objective_object(e)$simulate()$index_obs, zero)
+})
+
+test_that("a sample that is left out does not move the data of the others (#403)", {
+  leave <- function(cfg) {
+    k <- cfg$likelihood$component == "length_composition" & cfg$likelihood$target == "a"
+    cfg$likelihood$use[k] <- FALSE
+    d <- cfg$data$compositions
+    k <- d$fleet == "b" & d$type == "length" & d$year == 2003
+    cfg$data$compositions$count[k] <- 0
+    cfg
+  }
+  e <- objective_inputs(edit = leave)
+  r <- e$composition_records
+  expect_identical(paste(r$fleet, r$type, r$year),
+                   paste("b", c("length", "weight")[c(1, 2, 1, 2, 2, 1, 2, 1, 2)],
+                         c(2001, 2001, 2002, 2002, 2003, 2004, 2004, 2005, 2005)))
+  # Sizes that tell the samples apart.
+  r$n <- 100 * seq_len(nrow(r))
+  e$composition_records <- r
+  obj <- objective_object(e)
+  set.seed(1)
+  x <- suppressMessages(obj$simulate())$comp_obs
+  expect_length(x, sum(ifelse(r$type == "length", 9, 5)))
+  sums <- vapply(seq_len(nrow(r)), function(i) sum(x[objective_cells(e, i)]), 1)
+  expect_equal(sums, ifelse(r$type == "length", r$n, 1))
+  counts <- .opal_simulated_counts(r, x)
+  expect_equal(as.numeric(tapply(counts$count, counts$record, sum)), r$n)
+  expect_identical(counts$bin, sequence(r$obs_end - r$obs_start + 1L))
+})
+
+test_that("simulated data written to a configuration give the same sizes and weights", {
+  lambda <- c(a = 0.25, b = 0.5)
+  edit <- function(cfg) {
+    k <- which(cfg$likelihood$component == "length_composition")
+    cfg$likelihood$lambda[k] <- lambda[cfg$likelihood$target[k]]
+    cfg$likelihood$n_cap[k] <- 60
+    cfg$likelihood$var_adjust[k] <- 1.5
+    cfg
+  }
+  cfg <- objective_config(edit = edit)
+  e <- engine_quiet(.opal_engine_inputs(cfg))
+  r <- e$composition_records
+  set.seed(1)
+  x <- suppressMessages(suppressWarnings(objective_object(e)$simulate()))$comp_obs
+  fish <- vapply(seq_len(nrow(r)), function(i) sum(x[objective_cells(e, i)]), 1)
+  # n is 60 / 1.5 = 40: 10 fish of the multinomial, 40 of the Dirichlet-multinomial.
+  expect_equal(fish, unname(c(multinomial = 10, dirichlet_multinomial = 40,
+                              dirichlet = 1)[r$distribution]))
+  counts <- .opal_simulated_counts(r, x)
+  again <- cfg
+  k <- grepl("composition", again$likelihood$component)
+  again$likelihood$n_cap[k] <- NA
+  again$likelihood$var_adjust[k] <- 1
+  again$likelihood$add_to_comp[k] <- 0
+  d <- again$data$compositions
+  row <- match(paste(d$fleet, d$type, d$year), paste(r$fleet, r$type, r$year))
+  for (i in seq_len(nrow(r))) {
+    j <- which(row == i)
+    again$data$compositions$count[j[order(d$bin_lower[j])]] <- counts$count[counts$record == i]
+  }
+  f <- engine_quiet(.opal_engine_inputs(again))
+  expect_equal(f$composition_records$n, r$n)
+  # The multinomial counts are fish / lambda, so lambda x counts are the fish again.
+  weight <- ifelse(r$distribution == "multinomial", r$lambda, 1)
+  bins <- r$obs_end - r$obs_start + 1L
+  expect_equal(f$comp_obs * rep(weight, bins), x, tolerance = 1e-12)
+})
+
+test_that("setup says which Dirichlet samples have empty bins", {
+  empty <- function(cfg) {
+    d <- cfg$data$compositions
+    k <- d$type == "weight" & d$year %in% 2001:2002 & d$bin_lower %in% c(0, 4)
+    cfg$data$compositions$count[k] <- 0
+    k <- d$type == "length" & d$bin_lower == 10
+    cfg$data$compositions$count[k] <- 0
+    cfg
+  }
+  text <- "add_to_comp: 4 in the weight samples of 'b'. "
+  expect_message(.opal_engine_inputs(objective_config(edit = empty)), text, fixed = TRUE,
+                 class = "opal_setup_dirichlet_empty")
+  expect_no_message(suppressWarnings(.opal_engine_inputs(objective_config(
+    weight = c(b = "multinomial"), edit = empty))), class = "opal_setup_dirichlet_empty")
+  # Not from setup while the model runs on the 0.2.0 engine.
+  old <- engine_config()
+  old$likelihood$distribution[old$likelihood$component == "length_composition"] <- "dirichlet"
+  old$data$compositions$count[old$data$compositions$bin_lower == 10] <- 0
+  expect_message(.opal_engine_inputs(old), "5 in the length samples of 'a' and 5 in the",
+                 class = "opal_setup_dirichlet_empty")
+  expect_false("setup_dirichlet_empty" %in% setup_quiet(old)$messages$id)
+})
+
+test_that("a Dirichlet-multinomial with tiny concentrations puts the fish in bins as p says", {
+  p <- c(0.5, 0.3, 0.2)
+  set.seed(1)
+  draw <- function(theta) {
+    vapply(1:4000, function(i) exp(.opal_log_dirichlet_draw(theta * p)), numeric(3))
+  }
+  x <- draw(1e-4)
+  expect_true(all(is.finite(x)) && max(abs(colSums(x) - 1)) < 1e-12)
+  # One bin has everything; which one is a draw with the probabilities p.
+  expect_gt(mean(apply(x, 2, max) > 1 - 1e-6), 0.99)
+  expect_true(all(abs(rowMeans(x) - p) < 5 * sqrt(p * (1 - p) / 4000)))
+  # And at a common concentration the Dirichlet's mean and variance.
+  x <- draw(5)
+  v <- p * (1 - p) / 6
+  expect_true(all(abs(rowMeans(x) - p) < 5 * sqrt(v / 4000)))
+  expect_true(all(abs(apply(x, 1, stats::var) / v - 1) < 0.15))
+})
+
+test_that("exact residuals of the two Dirichlet distributions, through the engine", {
+  e <- objective_inputs(length = c(a = "dirichlet", b = "dirichlet_multinomial"))
+  p <- e$parameters
+  p$log_lf_tau <- log(c(0.5, 7))
+  p$log_wf_tau <- log(3)
+  r <- e$composition_records
+  theta <- ifelse(r$type == "weight", 3, ifelse(r$fleet == "a", 0.5, 7))
+  set.seed(2)
+  table <- .opal_engine_composition_residuals(e, .opal_engine_objective, p)
+  expected <- .opal_composition_expected(r, .opal_engine(p, e), e)
+  for (i in 1:3) {
+    q <- expected[[i]]$p
+    x <- table$observed[table$record == i]
+    z <- table$residual[table$record == i]
+    for (k in which(!is.na(z))) {
+      after <- (k + 1):length(x)
+      if (r$distribution[i] == "dirichlet") {
+        a <- r$n[i] * theta[i]
+        u <- stats::pbeta(x[k] / sum(x[k:length(x)]), a * q[k], a * sum(q[after]))
+        expect_equal(z[k], stats::qnorm(u), tolerance = 1e-8)
+      } else {
+        left <- sum(x[k:length(x)])
+        m <- 0:left
+        a <- theta[i] * q[k]
+        b <- theta[i] * sum(q[after])
+        prob <- exp(lchoose(left, m) + lbeta(m + a, left - m + b) - lbeta(a, b))
+        range <- c(0, cumsum(prob))[x[k] + 1:2]
+        u <- stats::pnorm(z[k])
+        expect_true(u >= range[1] - 1e-10 && u <= range[2] + 1e-10)
+      }
+    }
+  }
+  e$random <- "rdev_y"
+  expect_error(.opal_engine_composition_residuals(e, .opal_engine_objective, p),
+               "random effects for the multinomial only")
+})
+
+test_that("weights of the Dirichlet distributions: the fit has them, the rest warns", {
+  e <- objective_inputs()
+  r <- e$composition_records
+  e$composition_records$lambda <- ifelse(r$fleet == "b", 0.5, 1)
+  walk <- .opal_engine(e$parameters, e)
+  full <- .opal_composition_terms(e$comp_obs, walk, e$parameters,
+                                  utils::modifyList(e, list(composition_records = r)))
+  expect_equal(.opal_composition_terms(e$comp_obs, walk, e$parameters, e),
+               full * ifelse(r$fleet == "b", 0.5, 1), tolerance = 1e-14)
+  text <- "without the weight \\(lambda\\) of the length samples of b and weight samples of b"
+  expect_warning(objective_object(e)$simulate(), paste("simulated", text))
+  expect_warning(.opal_engine_composition_residuals(e, .opal_engine_objective, e$parameters),
+                 paste("calculated", text))
+})

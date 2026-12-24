@@ -138,7 +138,8 @@ opal_setup <- function(cfg) {
       new_engine <- function(m) if (!is.null(inputs)) invokeRestart("muffleMessage")
       withCallingHandlers(engine_inputs <<- .opal_engine_inputs(cfg),
                           opal_setup_composition_snapshot = new_engine,
-                          opal_setup_composition_outside = new_engine)
+                          opal_setup_composition_outside = new_engine,
+                          opal_setup_dirichlet_empty = new_engine)
     }
   }))
   state$inputs <- inputs
