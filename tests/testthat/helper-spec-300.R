@@ -376,6 +376,60 @@ s300_residual <- function(x, n, p, theta = NA, distribution) {
   }, numeric(1))
 }
 
+# The composition residuals of one call, as `opal_osa()` gives them (decisions of
+# 2026-12-24). `samples`: one list per sample: `type` ("length" or "weight"), `x`, the
+# observed counts, `p`, `theta`, `distribution`, `n_cap`, `var_adjust`; the sample's size
+# is n = min(sum(x), n_cap) / var_adjust, and the code must work that out. Value: a
+# data.frame, one row per sample and bin, with `sample` (position in `samples`), `bin`,
+# `fish` (the whole number the residual is taken with; NA for the Dirichlet and for a
+# sample without residuals), `residual`, `include` and `reason`. What the user is told
+# comes as a message(). The caller sets the seed.
+s300_residual_table <- function(samples) {
+  info <- lapply(samples, function(s) {
+    total <- sum(s$x)
+    n <- min(total, s$n_cap, na.rm = TRUE) / s$var_adjust
+    used <- if (s300_broken("osa_limit_before_adjust")) total else n
+    limit <- if (s300_broken("osa_limit_half")) 0.5 else 1
+    if (!s300_broken("osa_no_tolerance")) limit <- limit - 1e-9
+    counted <- s$distribution != "dirichlet" || s300_broken("osa_dirichlet_too")
+    list(n = n, counted = counted, small = counted && used < limit)
+  })
+  rows <- lapply(seq_along(samples), function(i) {
+    s <- samples[[i]]
+    d <- info[[i]]
+    K <- length(s$x)
+    out <- data.frame(sample = rep(i, K), bin = seq_len(K), fish = NA_real_,
+                      residual = NA_real_, include = !d$small,
+                      reason = if (d$small) "sample size below 1" else "")
+    if (d$small && s300_broken("osa_small_takes_a_draw")) stats::runif(1L)
+    if (d$small) return(out)
+    if (s$distribution == "dirichlet") {
+      out$residual <- s300_residual(s$x / sum(s$x), d$n, s$p, s$theta, s$distribution)
+    } else {
+      x <- s300_whole(d$n * s$x / sum(s$x), d$n)
+      out$fish <- sum(x)
+      out$residual <- s300_residual(x, sum(x), s$p, s$theta, s$distribution)
+    }
+    out
+  })
+  small <- vapply(info, function(d) d$small, TRUE)
+  if (any(small)) {
+    counted <- vapply(info, function(d) d$counted, TRUE)
+    type <- vapply(samples, function(s) s$type, "")
+    n <- vapply(info, function(d) d$n, 1)
+    share <- if (s300_broken("osa_percent_of_samples")) sum(small) / sum(counted) else
+      sum(n[small]) / sum(n[counted])
+    message(sprintf(paste(
+      "%d of %d length samples and %d of %d weight samples count as less than one fish",
+      "(after n_cap and var_adjust), so they have no residual; together they hold %s%% of",
+      "the sample size. The fit still uses them."),
+      sum(small & type == "length"), sum(counted & type == "length"),
+      sum(small & type == "weight"), sum(counted & type == "weight"),
+      format(signif(100 * share, 2))))
+  }
+  do.call(rbind, rows)
+}
+
 # One-step-ahead residuals of index values whose log prediction is `mu` + u, with one
 # random effect u ~ N(0, re_sd) and observation SD `sd`: the index density inside an
 # RTMB model, as the engine runs it.
