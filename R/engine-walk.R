@@ -98,9 +98,9 @@
   n_pulse <- inputs$options$initial_f_pulses
   x <- rep(1, inputs$options$n_age)
   r <- inputs$initial_removals
+  held <- list(parameters = parameters, constants = inputs$constants)
   for (i in seq_len(nrow(r))) {
-    log_F <- inputs[[r$source[i]]]$log_init_F_f
-    if (r$source[i] == "parameters") log_F <- parameters$log_init_F_f
+    log_F <- held[[r$source[i]]]$log_init_F_f
     u <- 1 - exp(-exp(log_F[r$initial_f[i]]) / n_pulse)
     x <- x - u * curves$selectivity[[b]][[r$selectivity[i]]]
   }
@@ -202,6 +202,8 @@
   vulnerable <- vector("list", nrow(index))
   compositions <- rep(list(matrix(0, nrow(N), n_partition)), nrow(accumulators))
   penalty <- 0
+  # A removal function has one form of value: its first is looked at.
+  checked <- FALSE
   # What the numeric pass keeps: the numbers at the start of each step, by event the
   # removal's value, and by row of `settlement` the recruits.
   starts <- !duplicated(events$step) & events$step > 0L
@@ -238,6 +240,8 @@
                          curves$selectivity[[b]][removals$selectivity[k]], biology$weight,
                          if (!is.na(interval)) biology$natural_mortality * interval,
                          inputs$options)
+        if (!checked) .opal_check_removal(taken, length(k))
+        checked <- TRUE
         N <- taken$numbers
         penalty <- penalty + taken$penalty
         for (i in which(!is.na(removals$accumulator[k]))) {
@@ -287,8 +291,8 @@
 # The values of the numeric pass, from what the walk kept: `numbers` and `numbers_unfished`
 # [age, partition, step], recruits included, with one step more than was walked; recruits by
 # row of `settlement`, before `share`; by row of `removals` the catch at age in numbers, the
-# harvest rate after the cap, the catch in the row's unit and the catch not taken; and by
-# removal event the cap and its penalty.
+# harvest rate after the cap, the catch in the row's unit and the catch not taken (that of
+# the data minus the catch, R53); and by removal event the cap and its penalty.
 .opal_walk_history <- function(kept, events, inputs, curves) {
   by_step <- function(x) array(unlist(x), c(dim(x[[1L]]), length(x)))
   r <- inputs$removals
@@ -304,7 +308,7 @@
     catch_at_age[[i]] <- at_age
     harvest_rate[i] <- taken$harvest_rate[position[i]]
     catch[i] <- sum(if (r$in_weight[i]) at_age * curves$biology[[b]]$weight else at_age)
-    not_taken[i] <- r$catch[i] * (1 - taken$cap)
+    not_taken[i] <- r$catch[i] - catch[i]
   }
   list(numbers = by_step(kept$numbers), numbers_unfished = by_step(kept$numbers_unfished),
        recruits = kept$recruits, recruits_unfished = kept$recruits_unfished,

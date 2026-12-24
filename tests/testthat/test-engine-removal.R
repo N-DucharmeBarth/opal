@@ -152,6 +152,22 @@ test_that("the gradient is right where the cap acts, also when ages tie for the 
   expect_true(is.finite(F(c(log(50), 0))) && all(is.finite(F$jacobian(c(log(50), 0)))))
 })
 
+test_that("the largest rate is over ages and partitions", {
+  # Selectivity 0.5 in one partition and 1 in the other: 600 of 300 is a rate of 2 in the
+  # second, 1 in the first.
+  N <- cbind(c(100, 50, 50), c(100, 50, 50))
+  x <- harvest(N, 600, list(cbind(rep(0.5, 3), rep(1, 3))))
+  expect_equal(x$cap, limit / 2, tolerance = 1e-7)
+  expect_equal(x$numbers / N, cbind(rep(1 - limit / 2, 3), rep(1 - limit, 3)), tolerance = 1e-7)
+})
+
+test_that("the penalty has its own eps", {
+  options <- options_for()
+  options$cap_eps <- 0.05
+  # Demand 2: 1.001 beyond 1 - eps.
+  expect_equal(.opal_catch_penalty(2, 2, options), 1.001^2 / eps, tolerance = 1e-6)
+})
+
 test_that("only the methods that exist run", {
   expect_identical(.opal_removal_method("harvest_rate"), .opal_harvest_rate_removal)
   expect_error(.opal_removal_method("continuous"), "no catch method \"continuous\"")

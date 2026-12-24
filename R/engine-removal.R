@@ -27,6 +27,25 @@
     stop("internal: the engine has no catch method \"", name, "\".", call. = FALSE))
 }
 
+# An error when the value of a removal function is not that list. Names and lengths only: it
+# may be on the tape.
+.opal_check_removal <- function(taken, n_fleet) {
+  wanted <- c("numbers", "catch_at_age", "harvest_rate", "cap", "penalty")
+  missing <- setdiff(wanted, if (is.list(taken)) names(taken))
+  if (length(missing)) {
+    stop("The function of a catch method returns a list with ", .opal_enumerate(wanted, 5L),
+         "; missing: ", .opal_enumerate(missing), ".", call. = FALSE)
+  }
+  for (name in c("catch_at_age", "harvest_rate")) {
+    n <- length(taken[[name]])
+    if (n != n_fleet || (name == "catch_at_age" && !is.list(taken[[name]]))) {
+      stop("The function of a catch method returns `", name, "` with one element per fleet",
+           if (name == "catch_at_age") ", in a list", " (", n_fleet, " here), not ", n, ".",
+           call. = FALSE)
+    }
+  }
+}
+
 # Catch at one instant (R26 to R29):
 #   u[r]   = catch[r] / sum(N sel[r] w)      harvest rate where selectivity is 1
 #   H      = sum_r u[r] sel[r]               harvest rate at age, hmax its largest value
@@ -74,7 +93,8 @@
 
 # The catch that the model could not take at the parameters of a numeric pass (`walk`, from
 # .opal_engine(keep_history = TRUE)): one row per fleet and removal event where more than
-# `tolerance` of the catch is left (R53). `not_taken` is in the unit of `catch`.
+# `tolerance` of the catch is left (R53), cut by the cap or lost to the 1e-6 above.
+# `not_taken` is in the unit of `catch`.
 .opal_catch_not_taken <- function(walk, inputs, tolerance = 1e-6) {
   r <- inputs$removals
   k <- which(walk$catch_not_taken > tolerance * r$catch)

@@ -32,6 +32,8 @@ test_that("the smooth floor is x from eps on, positive below, and penalised ther
   penalty <- vapply(x, function(x) .opal_smooth_floor(x)$penalty, 1)
   expect_equal(value, c(0.001 / (2 + 100), 0.0005, 0.001, 0.5), tolerance = 1e-12)
   expect_equal(penalty, c(0.101^2 / 0.001, 0.001, 0, 0), tolerance = 1e-12)
+  # Each age class has its own: 0.010201 / 0.001 + 0.040401 / 0.001.
+  expect_equal(.opal_smooth_floor(c(-0.1, -0.2, 0.5))$penalty, 50.602, tolerance = 1e-12)
 })
 
 test_that("an unfished stock stays at B0 when the youngest class does not spawn", {
@@ -83,7 +85,9 @@ test_that("two steps of catch by two fleets", {
   expect_equal(w$recruits, c(R1, R2), tolerance = tol)
   expect_equal(w$recruits_unfished, c(100, 100))
   expect_equal(w$catch, c(50, 44, 24.5), tolerance = tol)
-  expect_equal(w$catch_not_taken, c(0, 0, 0))
+  # The 1e-6 beside the vulnerable stock V leaves catch x 1e-6 / (V + 1e-6).
+  expect_equal(w$catch_not_taken, c(50, 44, 24.5) * 1e-6 / (c(250, 220, R1 + 25) + 1e-6),
+               tolerance = 1e-6)
   expect_equal(w$vulnerable, 250 + 1e-6)
   # The snapshot, the catch at age of fleet a, and an accumulator that nothing adds to.
   expect_equal(w$compositions, list(cbind(c(100, 25, 0)), cbind(c(0, 10, 10)),
@@ -165,6 +169,83 @@ test_that("a removal that owns its interval applies the natural mortality itself
   expect_equal(w$compositions[[1]], cbind(c(0, 0.5 * 0.75 * 50, 0.5 * 0.75 * 50)))
   expect_equal(w$numbers[2:3, 1, 2], c(50, 2 * 12.5))
   expect_equal(w$numbers_unfished[, 1, 2], c(100, 50, 50))
+})
+
+test_that("an owned interval is followed by the survival of the rest of the step", {
+  # The removal owns the first half of the step and takes no fish: F is 0 there.
+  only_mortality <- function(N, catch, in_weight, selectivity, weight, mortality_in_interval,
+                             options) {
+    list(numbers = N * exp(-mortality_in_interval) / 2, catch_at_age = list(N / 2),
+         harvest_rate = 0.5, cap = 1, penalty = 0)
+  }
+  events <- walk_events(1, list(list(remove_at(end = 0.5), list(kind = "snapshot",
+                                                               fraction = 0.5, ref = 1L))))
+  expect_identical(events$fraction_end[events$kind == "survival"], c(0.5, 1))
+  events$fished[events$kind == "survival"] <- c(FALSE, TRUE)
+  model <- walk_model(events, catches(events, 1), n_accumulator = 1L)
+  w <- walk_run(model, removal = only_mortality)
+  # Half are caught and a factor sqrt(1/2) survives each half step.
+  expect_equal(w$compositions[[1]], cbind(c(0, 25, 25) * sqrt(0.5)))
+  expect_equal(w$numbers[2:3, 1, 2], c(25, 25))
+  expect_equal(w$numbers_unfished[, 1, 2], c(100, 50, 50))
+})
+
+test_that("survival factors: by biology, one for intervals that differ by rounding", {
+  events <- data.frame(kind = c("survival", "removal", "survival", "survival", "survival"),
+                       fraction = c(0.1, 0.4, 0.4, 0.4, 0), biology = c(1L, 1L, 1L, 2L, 1L),
+                       fraction_end = c(0.4, NA, 0.7, 0.7, 1))
+  expect_false(0.4 - 0.1 == 0.7 - 0.4)
+  curves <- list(biology = list(list(natural_mortality = c(1, 2)),
+                                list(natural_mortality = c(3, 4))))
+  x <- .opal_walk_survival_factors(events, curves)
+  expect_identical(x$id, c(1L, NA, 1L, 2L, 3L))
+  expect_equal(x$factor, list(exp(-0.3 * 1:2), exp(-0.3 * 3:4), exp(-1:-2)))
+})
+
+test_that("rows of settlement: their shares and their deviations", {
+  inputs <- list(
+    partitions = data.frame(partition = 1:2), partition_sets = list(all = 1:2, second = 2L),
+    settlement = data.frame(step = c(1L, 1L, 2L), partition_set = c(1L, 2L, 2L),
+                            share = c(0.25, 0.75, 1), deviation = c(2L, 1L, 2L),
+                            bias_adjustment = c(0, 1, 0)),
+    # Deviation 1 is half of parameter 2; deviation 2 is 0.2 and parameter 1.
+    deviation_map = list(r0 = c(0, 0.2),
+                         entries = data.frame(row = 1:2, column = 2:1, weight = c(0.5, 1))))
+  expect_equal(.opal_first_entry(inputs), c(0.125, 0.875))
+  expect_equal(.opal_recruitment_multiplier(list(rdev_y = c(0.1, 0.5), log_sigma_r = log(0.4)),
+                                            inputs), exp(c(0.3, 0.25 - 0.08, 0.3)))
+})
+
+test_that("the penalty adds that of every removal; the unfished numbers at the end", {
+  events <- walk_events(1, list(list(remove_at(), remove_at(0.5))))
+  # 200 of the 100 fish of age 1, then three times what is left at ages 2 and 3.
+  model <- walk_model(events, catches(events, c(200, 3 * 100 * sqrt(0.5)), selectivity = 2:1),
+                      selectivity = list(c(0, 1, 1), c(1, 0, 0)), deviation = 0.3)
+  w <- walk_run(model)
+  expect_equal(w$removal_penalty, c(1.001, 2.001)^2 / 0.001, tolerance = tol,
+               ignore_attr = TRUE)
+  expect_equal(w$penalty, (1.001^2 + 2.001^2) / 0.001, tolerance = tol)
+  expect_equal(w$numbers_unfished_end, cbind(c(100 * exp(0.3), 50, 50)))
+})
+
+test_that("a constant initial F, a deviation of one initial age and a later snapshot", {
+  events <- walk_events(2, list(list(remove_at()), list(list(kind = "snapshot", ref = 1L))))
+  model <- walk_model(events, catches(events, 50, TRUE), n_accumulator = 1L)
+  w <- walk_run(model)
+  # A fifth of ages 2 and 3 is caught: 50 and 40 fish of 50 and 50 at the start of step 2.
+  expect_equal(w$compositions[[1]], cbind(c(0, 50, 40)), tolerance = tol)
+
+  fished <- walk_model(walk_events(1), initial_f = 0.5)
+  constant <- fished
+  constant$inputs$initial_removals$source <- "constants"
+  constant$inputs$constants <- fished$inputs$parameters["log_init_F_f"]
+  constant$inputs$parameters$log_init_F_f <- log(2)
+  expect_identical(walk_run(constant)$numbers, walk_run(fished)$numbers)
+  expect_lt(walk_run(fished)$numbers[3, 1, 1], 50)
+
+  oldest <- walk_model(walk_events(1), initial_deviation = log(2))
+  oldest$inputs$initial_ages$age_class <- 3L
+  expect_equal(walk_run(oldest)$numbers[, 1, 1], c(100, 50, 100))
 })
 
 test_that("initial F, with one pulse and with two", {
@@ -270,6 +351,55 @@ test_that("catch that cannot be taken is reported by fleet and step (R53)", {
   expect_identical(nrow(.opal_catch_not_taken(w, model$inputs, tolerance = 0.5)), 0L)
 })
 
+test_that("catch that a fleet finds no fish for is not taken, with a factor of 1 (R53)", {
+  # 50 fish from 200 with the selectivity s at every age: the rate at age is
+  # 50 s / (200 s + 1e-6), at most 1/4, and 200 times it is taken.
+  for (s in c(1e-8, 1e-10, 0)) {
+    events <- walk_events(1, list(list(remove_at())))
+    model <- walk_model(events, catches(events, 50), selectivity = list(rep(s, 3)))
+    w <- walk_run(model)
+    taken <- 50 * 200 * s / (200 * s + 1e-6)
+    expect_equal(w$cap, 1, ignore_attr = TRUE)
+    expect_equal(w$penalty, 0, tolerance = 1e-12)
+    expect_equal(w$catch, taken, tolerance = 1e-9)
+    expect_equal(w$catch_not_taken, 50 - taken, tolerance = 1e-9)
+    expect_equal(.opal_catch_not_taken(w, model$inputs)$not_taken, 50 - taken, tolerance = 1e-9)
+  }
+
+  # A fleet whose selectivity has moved above the largest fish.
+  e <- .opal_engine_inputs(engine_config())
+  p <- e$parameters
+  p$log_B0 <- log(5000)
+  expect_identical(nrow(.opal_catch_not_taken(.opal_engine(p, e, keep_history = TRUE), e)), 0L)
+  p$par_sel[1] <- p$par_sel[1] + 9
+  w <- .opal_engine(p, e, keep_history = TRUE)
+  x <- .opal_catch_not_taken(w, e)
+  expect_identical(x$fleet, rep("a", 5))
+  expect_equal(sum(x$not_taken), 500 - sum(w$catch[e$removals$fleet == "a"]))
+  expect_gt(sum(x$not_taken), 400)
+})
+
+test_that("a removal function that returns something else is an error (R12)", {
+  events <- walk_events(1, list(list(remove_at())))
+  model <- walk_model(events, catches(events, c(10, 5), selectivity = 1:2,
+                                      event = events$event[events$kind == "removal"]))
+  returns <- function(change) function(...) change(.opal_harvest_rate_removal(...))
+  expect_error(walk_run(model, removal = returns(function(x) {
+    names(x)[names(x) == "catch_at_age"] <- "catch"
+    x
+  })), "missing: catch_at_age.", fixed = TRUE)
+  expect_error(walk_run(model, removal = returns(function(x) x$numbers)),
+               "missing: numbers, catch_at_age, harvest_rate, cap and penalty.", fixed = TRUE)
+  expect_error(walk_run(model, removal = returns(function(x) {
+    x$catch_at_age <- x$catch_at_age[1]
+    x
+  })), "`catch_at_age` with one element per fleet, in a list (2 here), not 1", fixed = TRUE)
+  expect_error(walk_run(model, removal = returns(function(x) {
+    x$harvest_rate <- sum(x$harvest_rate)
+    x
+  })), "`harvest_rate` with one element per fleet (2 here), not 1", fixed = TRUE)
+})
+
 test_that("a model without a length grid equals the same model with one", {
   cfg <- engine_config_at_age()
   none <- .opal_engine_inputs(cfg)
@@ -315,6 +445,9 @@ test_that("the walk takes the biology of each step", {
   w <- .opal_engine(e$parameters, e, keep_history = TRUE)
   gone <- w$numbers_unfished[2, 1, 2:6] / w$numbers_unfished[1, 1, 1:5]
   expect_equal(-log(gone), c(0.2, 0.2, 0.4, 0.4, 0.4), tolerance = 1e-12)
+  # The initial state is in equilibrium with the biology of step 1.
+  expect_equal(w$numbers_unfished[, 1, 1] / w$R0,
+               exp(-0.2 * 0:5) / c(1, 1, 1, 1, 1, 1 - exp(-0.2)), tolerance = 1e-12)
 })
 
 # 5 / 12 and 7 / 12 of a year by steps of 1 month, and 10 / 12 and 14 / 12 by steps of 2, are
