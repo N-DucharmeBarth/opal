@@ -1,0 +1,15 @@
+                         mean         sd
+B0                 2.2639e+09 1.3216e+09
+R0                 5.6608e+07 3.3046e+07
+sigma_r            6.0000e-01 0.0000e+00
+spawning_biomass   1.8283e+09 1.0097e+09
+depletion          8.4348e-01 1.1617e-01
+dynamic_depletion  9.9828e-01 9.6236e-04
+penalty            3.3407e-02 1.8894e-01
+max_harvest_rate   2.9490e-04 1.8734e-04
+mean_recruitment   5.7101e+07 3.3125e+07
+recent_recruitment 4.5475e+07 2.5283e+07
+msy                8.6967e+07 5.0625e+07
+b_msy              6.4636e+08 3.7650e+08
+u_msy              2.9444e-01 1.3701e-02
+b_over_bmsy        3.0395e+00 4.4914e-01
