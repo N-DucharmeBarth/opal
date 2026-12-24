@@ -1,6 +1,8 @@
 # Spec tests of opal #300 (test-spec-300-likelihoods.R): the calls to the code.
 #
-# THE CODE DOES NOT EXIST YET. Every function `s300_*()` below stands for the code and
+# The multinomial, the prediction, the samples and the configuration wrappers run on the
+# engine; a deliberate error (below) uses the stand-in. The rest DOES NOT EXIST YET: every
+# other function `s300_*()` below stands for the code and
 # runs on a STAND-IN in plain R, written from dev/ENGINE-SPEC.md only to show that the
 # tests run, can pass and can fail. The stand-in is not the source of any expected value:
 # those are worked out in the test file. To test the engine, replace the body of each
