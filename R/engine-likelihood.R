@@ -11,11 +11,11 @@
 # A composition likelihood is `f(x, p, theta, sample, p_draw)` and returns one number.
 #   x       the sample's part of `comp_obs`
 #   p       the expected proportions, with the constant `add_to_comp`; they sum to 1
-#   theta   the dispersion on its natural scale; NULL for the multinomial
+#   theta   the dispersion on its natural scale; NULL for a distribution without one
 #   sample  a list of data: `n`, the effective sample size; `cells`, the bins with fish;
 #           `log_norm`, what depends on the data only (R30); `lambda`, its weight
-#   p_draw  the expected proportions without the constant, which only simulation needs
-#           (R54). An argument is evaluated where it is used, so a fit does not make them.
+#   p_draw  the proportions to simulate from (R54): without the constant if setup adds it to
+#           the data. An argument is evaluated where it is used, so a fit does not make them.
 # `.opal_composition_likelihoods` names the functions; the engine calls what it names.
 #
 # Sources
@@ -24,6 +24,9 @@
 #   and Stock Synthesis (`addtocomp`; Methot and Wetzel 2013).
 # * Residuals: Thygesen et al. (2017); for compositions Trijoulet et al. (2023). The split
 #   of a multinomial into binomials is that of RTMB (dmultinom() for "osa").
+# * Dirichlet-multinomial: the saturating form of Thorson et al. (2017), as in Stock
+#   Synthesis (CompError 2). Its split into beta-binomials, and that of the Dirichlet into
+#   betas: Trijoulet et al. (2023). opal 0.2.x took both densities from RTMBdist.
 
 # Expected proportions -----------------------------------------------------------------
 
@@ -108,10 +111,10 @@
 }
 
 # Counts, unrounded when fitting (R56). As a function of the data, lambda times this log
-# density is that of n x lambda fish, so simulation draws that many. A size that is not
-# whole is rounded up with its fraction as the probability: right on average.
+# density is that of n x lambda fish, so simulation draws that many.
 .opal_multinomial <- function(x, p, theta, sample, p_draw) {
   if (inherits(x, "simref")) {
+    if (sample$lambda != 0) sample$n <- sample$n * sample$lambda
     x[] <- stats::rmultinom(1L, .opal_drawn_size(sample), p_draw)
     return(0)
   }
@@ -129,8 +132,60 @@
     count * log(p) + (left - count) * log(rest) - left * log(p + rest)
 }
 
+# Dirichlet-multinomial, the saturating form: concentration theta x p, whatever n is. Counts
+# as they are, whole or not (R56); a bin without fish adds exactly 0 (R31).
+.opal_dirichlet_multinomial <- function(x, p, theta, sample, p_draw) {
+  if (inherits(x, "simref")) {
+    share <- exp(.opal_log_dirichlet_draw(theta * p_draw))
+    x[] <- stats::rmultinom(1L, .opal_drawn_size(sample), share)
+    return(0)
+  }
+  if (inherits(x, "osa")) {
+    return(.opal_bins_in_turn(x, p, theta, sample$n, .opal_dirichlet_multinomial_bin))
+  }
+  k <- sample$cells
+  a <- theta * p[k]
+  sample$log_norm + lgamma(theta) - lgamma(sample$n + theta) + sum(lgamma(x[k] + a) - lgamma(a))
+}
+
+# As .opal_multinomial_bin(), but beta-binomial.
+.opal_dirichlet_multinomial_bin <- function(count, left, p, rest, theta) {
+  a <- theta * p
+  b <- theta * rest
+  lgamma(left + 1) - lgamma(count + 1) - lgamma(left - count + 1) +
+    lgamma(count + a) + lgamma(left - count + b) - lgamma(left + a + b) +
+    lgamma(a + b) - lgamma(a) - lgamma(b)
+}
+
+# Dirichlet: observed proportions with concentration n x theta x p, every bin included.
+.opal_dirichlet <- function(x, p, theta, sample, p_draw) {
+  if (inherits(x, "simref")) {
+    share <- exp(.opal_log_dirichlet_draw(sample$n * theta * p_draw))
+    # The density needs values above 0.
+    x[] <- pmax(share, .Machine$double.xmin)
+    return(0)
+  }
+  if (inherits(x, "osa")) {
+    stop("The new engine has no Dirichlet residuals for models with random effects yet.",
+         call. = FALSE)
+  }
+  a <- sample$n * theta * p
+  lgamma(sample$n * theta) - sum(lgamma(a)) + sum((a - 1) * log(x))
+}
+
+# Logs of one draw of Dirichlet proportions. A gamma variable with a shape far below 1 is
+# mostly too small for the computer; its log is not: a gamma of shape a is one of shape
+# a + 1 times U^(1 / a). With such concentrations nearly all of the draw is in one bin, each
+# with probability p, which draws set to 0 would lose.
+.opal_log_dirichlet_draw <- function(a) {
+  log_g <- log(stats::rgamma(length(a), a + 1)) + log(stats::runif(length(a))) / a
+  log_g <- log_g - max(log_g)
+  log_g - log(sum(exp(log_g)))
+}
+
+# Whole fish: a size that is not whole is rounded up with its fraction as the probability.
 .opal_drawn_size <- function(sample) {
-  n <- sample$n * if (sample$lambda == 0) 1 else sample$lambda
+  n <- sample$n
   floor(n) + (stats::runif(1L) < n - floor(n))
 }
 
@@ -158,17 +213,45 @@
   total
 }
 
-# The composition likelihoods by the name of their `distribution`: `density`; `bin`, the
-# distribution of a bin given those before it; and `weighted`, whether lambda times the log
-# density is the log density of other data, so that simulated data and residuals can follow
-# the weight.
-.opal_composition_likelihoods <- list(
-  multinomial = list(density = .opal_multinomial, bin = .opal_multinomial_bin,
-                     weighted = TRUE))
+# Log probabilities of fewer fish in bin i than observed, of as many, and of more, given
+# the bins before it, by the function `bin`.
+.opal_count_tails <- function(bin) function(x, i, p, theta, n) {
+  left <- sum(x[i:length(x)])
+  value <- bin(0:left, left, p[i], sum(p[(i + 1L):length(p)]), theta)
+  log_sum <- function(v) if (length(v)) max(v) + log(sum(exp(v - max(v)))) else -Inf
+  j <- x[i] + 1
+  c(below = log_sum(value[seq_len(j - 1)]), at = value[j], above = log_sum(value[-seq_len(j)]))
+}
 
-.opal_composition_likelihood <- function(distribution) {
-  .opal_composition_likelihoods[[distribution]] %||%
-    stop("The new engine has no composition likelihood '", distribution, "' yet.")
+# The same of a proportion: the share of bin i in what the bins before it leave is beta. One
+# value has probability 0.
+.opal_dirichlet_tails <- function(x, i, p, theta, n) {
+  after <- (i + 1L):length(p)
+  share <- x[i] / sum(x[i:length(x)])
+  a <- n * theta * p[i]
+  b <- n * theta * sum(p[after])
+  c(below = stats::pbeta(share, a, b, log.p = TRUE), at = -Inf,
+    # From the other side: 1 - share loses digits near 1.
+    above = stats::pbeta(sum(x[after]) / sum(x[i:length(x)]), b, a, log.p = TRUE))
+}
+
+# The composition likelihoods by the name of their `distribution`: `density`; `tails`, the
+# log probabilities for the residual of a bin; `counts`, whether the data are fish or
+# proportions; and `weighted`, whether lambda times the log density is the log density of
+# lambda times as many fish, so that simulated data and residuals can follow the weight.
+.opal_composition_likelihoods <- list(
+  multinomial = list(density = .opal_multinomial,
+                     tails = .opal_count_tails(.opal_multinomial_bin),
+                     counts = TRUE, weighted = TRUE),
+  dirichlet_multinomial = list(density = .opal_dirichlet_multinomial,
+                               tails = .opal_count_tails(.opal_dirichlet_multinomial_bin),
+                               counts = TRUE, weighted = FALSE),
+  dirichlet = list(density = .opal_dirichlet, tails = .opal_dirichlet_tails,
+                   counts = FALSE, weighted = FALSE))
+
+# A property of each `distribution`.
+.opal_composition_is <- function(distribution, property) {
+  vapply(.opal_composition_likelihoods, `[[`, TRUE, property)[distribution]
 }
 
 # The terms of the objective -----------------------------------------------------------
@@ -180,11 +263,12 @@
   "c" <- ADoverload("c")
   r <- inputs$composition_records
   if (!nrow(r)) return(numeric())
-  if (inherits(comp_obs, "simref")) {
-    .opal_warn_unweighted(r, r$lambda == 0, "Compositions are simulated")
-  }
   expected <- .opal_composition_expected(r, walk, inputs)
   theta <- .opal_composition_theta(r, parameters)
+  if (inherits(comp_obs, "simref")) {
+    .opal_warn_unweighted(r, r$lambda == 0, "Compositions are simulated")
+    .opal_message_small_concentration(r, expected, theta)
+  }
   terms <- lapply(seq_len(nrow(r)), function(i) {
     x <- comp_obs[r$obs_start[i]:r$obs_end[i]]
     fitting <- !inherits(x, c("simref", "osa"))
@@ -192,7 +276,7 @@
     e <- expected[[i]]
     sample <- list(n = r$n[i], cells = r$cells[[i]], log_norm = r$log_norm[i],
                    lambda = r$lambda[i])
-    density <- .opal_composition_likelihood(r$distribution[i])$density
+    density <- .opal_composition_likelihoods[[r$distribution[i]]]$density
     -r$lambda[i] * density(x, e$p, theta[[i]], sample, e$p_draw())
   })
   do.call(c, terms)
@@ -207,36 +291,72 @@
   })
 }
 
-# For each record the expected proportions `p`, and a function for those before the
-# constant.
+# For each record the expected proportions `p`, and a function for those to simulate from,
+# `p_draw`: without the constant where setup adds it to the data (R54).
 .opal_composition_expected <- function(records, walk, inputs) {
   id <- .opal_key(records$accumulator, records$biology, records$scheme)
   wanted <- records[!duplicated(id), c("accumulator", "biology", "scheme")]
   y <- .opal_composition_binned(wanted, walk$compositions, lapply(walk$biology, `[[`, "key"),
                                 inputs$schemes)
   y <- y[match(id, unique(id))]
-  same <- .opal_key(id, sprintf("%.17g", records$constant), records$constant_form)
+  added <- .opal_constant_added(records$distribution, records$constant_form)
+  same <- .opal_key(id, sprintf("%.17g", records$constant), records$constant_form, added)
   first <- which(!duplicated(same))
   lapply(first, function(i) {
     form <- records$constant_form[i]
-    list(p = .opal_composition_proportions(y[[i]], records$constant[i], form),
-         p_draw = function() .opal_composition_proportions(y[[i]], 0, form))
+    p <- .opal_composition_proportions(y[[i]], records$constant[i], form)
+    list(p = p, p_draw = function() {
+      if (added[i]) .opal_composition_proportions(y[[i]], 0, form) else p
+    })
   })[match(same, same[first])]
 }
 
-.opal_weight_is_size <- function(distribution) {
-  distribution %in% names(Filter(function(x) x$weighted, .opal_composition_likelihoods))
+# Whether setup adds the constant to data simulated for a refit: not to a Dirichlet, whose
+# simulated samples have it, nor to a Dirichlet-multinomial, except under the legacy preset,
+# which `constant_form` tells.
+.opal_constant_added <- function(distribution, constant_form) {
+  distribution == "multinomial" |
+    (distribution == "dirichlet_multinomial" & constant_form == "numbers")
+}
+
+# Data from which theta cannot be estimated again (R54).
+.opal_message_small_concentration <- function(records, expected, theta, limit = 0.01) {
+  k <- which(records$distribution == "dirichlet")
+  k <- k[vapply(k, function(i) {
+    min(records$n[i] * theta[[i]] * expected[[i]]$p) < limit
+  }, logical(1))]
+  if (length(k)) {
+    .opal_inform("simulate_dirichlet_concentration", paste0(
+      "Simulated Dirichlet compositions of ", .opal_enumerate(records$fleet[k], 10L, quote = TRUE),
+      " have bins with a concentration (n x theta x expected proportion) below ", limit,
+      ": a fit to them overestimates theta. Pool the tails with min_size and max_size ",
+      "(tails = \"accumulate\"), or raise add_to_comp."))
+  }
 }
 
 # A warning that names the fleets whose weight the simulated data or residuals do not
 # follow: weights of a distribution that has none, and the records in `also`.
 .opal_warn_unweighted <- function(records, also, what) {
-  k <- also | (!.opal_weight_is_size(records$distribution) & !records$lambda %in% 0:1)
+  k <- also | (!.opal_composition_is(records$distribution, "weighted") & !records$lambda %in% 0:1)
   if (any(k)) {
     warning(what, " without the weight (lambda) of the ",
             .opal_enumerate(unique(paste(records$type[k], "samples of", records$fleet[k])), 10L),
             ".", call. = FALSE)
   }
+}
+
+# The simulated `comp_obs` as data for a refit with the same weights, n_cap NA and var_adjust
+# 1: for each record and bin the `count`. A multinomial sample was drawn with n x lambda
+# fish, and its lambda counts again in the refit, so it is written with n = fish / lambda. A
+# Dirichlet sample keeps the n of the fit.
+.opal_simulated_counts <- function(records, comp_obs) {
+  divide <- .opal_composition_is(records$distribution, "weighted") & records$lambda != 0
+  factor <- ifelse(divide, 1 / records$lambda, 1)
+  factor[!.opal_composition_is(records$distribution, "counts")] <-
+    records$n[!.opal_composition_is(records$distribution, "counts")]
+  bins <- records$obs_end - records$obs_start + 1L
+  data.frame(record = rep(records$record, bins), bin = sequence(bins),
+             count = comp_obs[sequence(bins, records$obs_start)] * rep(factor, bins))
 }
 
 # Residuals ----------------------------------------------------------------------------
@@ -245,14 +365,16 @@
 # fit: `records` and `comp_obs` of whole fish, for the samples that have residuals, and
 # `table`, one row per record and bin of the fit, with the `reason` why a bin has none.
 # Both presets (R56): a multinomial sample has n x lambda fish, rounded to the nearest
-# whole number and divided over the bins by largest remainders.
+# whole number and divided over the bins by largest remainders. Dirichlet samples stay as
+# they are.
 # A sample below one fish has none: its proportions would need a larger variance than
 # proportions can have. An n within 1e-9 of 1 is one fish.
 .opal_residual_data <- function(records, comp_obs, fleets = NULL, years = NULL) {
   r <- records
-  weighted <- .opal_weight_is_size(r$distribution) & r$lambda != 0
+  fish <- .opal_composition_is(r$distribution, "counts")
+  weighted <- .opal_composition_is(r$distribution, "weighted") & r$lambda != 0
   n <- ifelse(weighted, r$n * r$lambda, r$n)
-  counted <- r$distribution != "dirichlet" & r$lambda != 0
+  counted <- fish & r$lambda != 0
   small <- counted & n < 1 - 1e-9
   .opal_message_small_samples(r, n, counted, small, any(counted & weighted & r$lambda != 1))
   .opal_warn_unweighted(r, FALSE, "Composition residuals are calculated")
@@ -266,19 +388,20 @@
 
   used <- which(!small & r$lambda != 0)
   obs <- lapply(used, function(i) {
-    .opal_integerize_composition(comp_obs[r$obs_start[i]:r$obs_end[i]], n[i])$counts
+    x <- comp_obs[r$obs_start[i]:r$obs_end[i]]
+    if (fish[i]) .opal_integerize_composition(x, n[i])$counts else x
   })
   for (j in seq_along(used)) {
     k <- which(row == used[j])
     x <- obs[[j]]
-    table$fish[k] <- sum(x)
+    if (fish[used[j]]) table$fish[k] <- sum(x)
     table$observed[k] <- x
     # The last bin is what is left, and so is a bin after the last fish.
     table$reason[k][rev(cumsum(rev(x))) == 0] <- "exhausted counts"
     table$reason[k[length(k)]] <- "constrained final bin"
   }
   chosen <- (is.null(fleets) | r$fleet %in% fleets) & (is.null(years) | r$year %in% years)
-  # Bins with a residual, calculated or not: each takes its random number (R56).
+  # Bins with a residual, calculated or not: each count takes its random number (R56).
   table$drawn <- table$reason == ""
   table$reason[table$drawn & !chosen[row]] <- "not calculated"
 
@@ -286,9 +409,9 @@
   end <- cumsum(lengths(obs))
   copy$obs_start <- as.integer(end - lengths(obs) + 1L)
   copy$obs_end <- as.integer(end)
-  copy$n <- vapply(obs, function(x) as.numeric(sum(x)), 1)
+  copy$n <- ifelse(fish[used], vapply(obs, function(x) as.numeric(sum(x)), 1), n[used])
   copy$lambda <- rep(1, nrow(copy))
-  constants <- .opal_composition_constants(obs, copy$n, copy$distribution == "dirichlet")
+  constants <- .opal_composition_constants(obs, copy$n, !fish[used])
   copy$cells <- constants$cells
   copy$log_norm <- constants$log_norm
   row.names(copy) <- NULL
@@ -314,28 +437,40 @@
 }
 
 # The residuals of `data`, made by .opal_residual_data(): its `table` with the columns
-# `residual` and `include`. A count has a range of residuals, from the probability of fewer fish to
-# that of as many or fewer; the residual is a random point in it.
+# `residual` and `include`. A count has a range of residuals, from the probability of fewer
+# fish to that of as many or fewer; the residual is a random point in it.
 #
 # Without `predict` the parameters are given: `p` and `theta` by record of `data$records`,
-# and the probabilities of 0, 1, ... up to the fish left are summed. With random effects,
-# `predict` gives RTMB's integrals (.opal_predict_counts()).
+# and the probabilities are exact. With random effects, `predict` gives RTMB's integrals
+# (.opal_predict_counts()).
 .opal_composition_residuals <- function(data, p, theta, predict = NULL) {
   table <- data$table
-  u <- rep(NA_real_, nrow(table))
-  u[table$drawn] <- stats::runif(sum(table$drawn))
+  r <- data$records
+  j <- match(table$record, r$record)
+  counts <- .opal_composition_is(r$distribution, "counts")[j] %in% TRUE
+  u <- rep(0.5, nrow(table))
+  draws <- table$drawn & counts
+  u[draws] <- stats::runif(sum(draws))
   k <- which(table$drawn & table$reason == "")
+  if (is.null(predict)) {
+    # A bin that is expected to be all but empty: the constant added to it would decide.
+    empty <- vapply(k, function(i) {
+      !counts[i] && r$n[j[i]] * theta[[j[i]]] * p[[j[i]]][table$bin[i]] < 1e-4
+    }, logical(1))
+    table$reason[k[empty]] <- "concentration below 1e-4"
+    k <- k[!empty]
+  }
   table$residual <- rep(NA_real_, nrow(table))
   if (length(k)) {
-    r <- data$records
     logs <- if (!is.null(predict)) predict(table$cell[k]) else {
       do.call(rbind, lapply(k, function(i) {
-        j <- match(table$record[i], r$record)
-        .opal_bin_tails(data$comp_obs[r$obs_start[j]:r$obs_end[j]], table$bin[i], p[[j]],
-                        theta[[j]], .opal_composition_likelihood(r$distribution[j])$bin)
+        s <- j[i]
+        tails <- .opal_composition_likelihoods[[r$distribution[s]]]$tails
+        tails(data$comp_obs[r$obs_start[s]:r$obs_end[s]], table$bin[i], p[[s]], theta[[s]],
+              r$n[s])
       }))
     }
-    table$residual[k] <- .opal_count_residual(logs, u[k])
+    table$residual[k] <- .opal_tail_residual(logs, u[k])
     # RTMB's integrals stop at .opal_reach; the exact sums have no such end.
     beyond <- if (is.null(predict)) logical(length(k)) else
       pmax(logs[, "below"], logs[, "above"]) - logs[, "at"] > .opal_reach
@@ -348,18 +483,8 @@
   table[setdiff(names(table), c("cell", "drawn"))]
 }
 
-# Log probabilities of fewer fish in bin i than observed, of as many, and of more, given
-# the bins before it.
-.opal_bin_tails <- function(x, i, p, theta, bin) {
-  left <- sum(x[i:length(x)])
-  value <- bin(0:left, left, p[i], sum(p[(i + 1L):length(p)]), theta)
-  log_sum <- function(v) if (length(v)) max(v) + log(sum(exp(v - max(v)))) else -Inf
-  j <- x[i] + 1
-  c(below = log_sum(value[seq_len(j - 1)]), at = value[j], above = log_sum(value[-seq_len(j)]))
-}
-
 # From the smaller tail: one minus a probability near 1 is lost in rounding.
-.opal_count_residual <- function(logs, u) {
+.opal_tail_residual <- function(logs, u) {
   total <- function(...) {
     v <- cbind(...)
     top <- do.call(pmax, as.data.frame(v))
@@ -375,7 +500,7 @@
 # which RTMB's integrals are read: exp(709) is the largest number R can hold.
 .opal_reach <- 650
 
-# The log probabilities of .opal_bin_tails() for the `cells` of `comp_obs`, with the random
+# The log probabilities of .opal_count_tails() for the `cells` of `comp_obs`, with the random
 # effects integrated out: RTMB's one-step-ahead predictions. `object` is the model on the
 # data of .opal_residual_data(), `n_cell` and `largest` the length of its `comp_obs` and the
 # fish of its largest sample. Each cell is given all cells before it, also those in
@@ -424,6 +549,11 @@
   inputs$composition_records <- data$records
   inputs$comp_obs <- data$comp_obs
   if (length(inputs$random)) {
+    # .opal_predict_counts() is made for the multinomial: how far a sum has to go differs.
+    if (any(data$records$distribution != "multinomial")) {
+      stop("The new engine has residuals of models with random effects for the multinomial ",
+           "only.", call. = FALSE)
+    }
     object <- .opal_engine_object(inputs, objective, parameters, silent = TRUE)
     others <- data$table$cell[data$table$drawn & data$table$reason != ""]
     return(.opal_composition_residuals(data, predict = function(cells) {

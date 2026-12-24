@@ -88,7 +88,8 @@ test_that("the weight multiplies the term; a weight of 0 gives a constant 0", {
 
 test_that("samples of one accumulator and scheme keep their own constant", {
   records <- data.frame(accumulator = 1L, biology = 1L, scheme = 1L, constant = c(0, 0.5, 0.5),
-                        constant_form = c("proportions", "proportions", "numbers"))
+                        constant_form = c("proportions", "proportions", "numbers"),
+                        distribution = "multinomial")
   walk <- list(compositions = list(cbind(c(1, 3))), biology = list(list(key = diag(2))))
   e <- .opal_composition_expected(records, walk, list(schemes = list(list(rebin = diag(2)))))
   # Proportions (1, 3) / 4; with 0.5 on the proportions, (0.75, 1.25) / 2; on the numbers,
