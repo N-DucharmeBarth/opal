@@ -1,0 +1,5 @@
+Error in seq_len(m$warmup) : 
+  argument must be coercible to non-negative integer
+In addition: Warning message:
+In seq_len(m$warmup) : first element used of 'length.out' argument
+Execution halted
