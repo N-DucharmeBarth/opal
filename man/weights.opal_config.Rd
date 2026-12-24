@@ -56,7 +56,8 @@ at most 1 + theta). The linear form (SS3 \verb{CompError 1}) is reserved as
 \code{"dirichlet_multinomial_linear"} and is not available yet.
 Its counts are rounded to whole numbers, which can narrow small samples;
 \code{\link[=opal_setup]{opal_setup()}} names the fitted fleets where this is noticeable
-(\code{opal_setup_dm_integerization}).}
+(\code{opal_setup_dm_integerization}).
+See "Choosing a composition likelihood".}
 
 \item{use}{\code{FALSE} leaves the target's data out of the likelihood.}
 
@@ -168,6 +169,29 @@ fish outside the range under \code{"truncate"}, with the share of its fish. For
 an \code{\link[=opal_from_legacy]{opal_from_legacy()}} import the share is of the counts in its tables,
 whose samples may have been capped before the import. A prepared data list
 given straight to \code{\link[=opal_obj]{opal_obj()}} is not checked.
+
+\strong{Choosing a composition likelihood.} An empty bin means something else to
+each distribution.
+\itemize{
+\item The multinomial reads the fish that there are; with the default
+\code{add_to_comp} an empty bin adds next to nothing.
+\item The Dirichlet-multinomial reads a trace of fish in an empty bin as
+evidence. Keep the small default of \code{add_to_comp}: a large one biases the
+fit.
+\item The Dirichlet cannot have a proportion of 0. An empty bin gets
+\code{add_to_comp}, which then counts as a measured proportion. An example: the
+expected shares of five bins are 0.10, 0.33, 0.41, 0.155 and 0.005, and
+the observed ones 0.10, 0.35, 0.40, 0.15 and 0. The sample size that this
+sample supports is 315 when \code{add_to_comp} is 1e-3, 81 when it is 1e-5 and
+37 when it is 1e-8; with the last two bins pooled it is 1,454. So pool
+the tails (\code{min_size} and \code{max_size} with \code{tails = "accumulate"}), use
+wider bins when bins in the middle are empty, or choose the constant
+knowing this.
+}
+
+The Dirichlet is a density of proportions, the other two are probabilities
+of numbers of fish, so objective values of a model with the one and with the
+other cannot be compared.
 }
 \examples{
 # `year` is the calendar year; timing within it is `month` or `season`.
