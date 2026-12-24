@@ -302,7 +302,8 @@ test_that("4.2: recruits use the spawning output at the boundary, age class 1 em
   # f = (1, 2, 5): phi0 = 7.6, so B0 = 760 gives R0 = 100; alpha = 1200 / 11 as before,
   # beta = 760 * 0.25 / 2.75 = 760 / 11. The initial record counts age class 1 (760);
   # at the end of step 1 it is empty: 660, and recruits are below 100.
-  r <- s299_engine(s299_model(f = c(1, 2, 5), B0 = 760, n_step = 2))
+  # The legacy form: the youngest class counts in B0.
+  r <- s299_engine(s299_model(f = c(1, 2, 5), B0 = 760, n_step = 2, youngest = "in"))
   R1 <- (1200 / 11) * 660 / (760 / 11 + 660)
   s299_equal(r$spawning_output[1:2], c(760, 660))
   s299_equal(r$recruits[1], R1)
@@ -425,6 +426,108 @@ test_that("R21: fishing does not change the unfished trajectory", {
   s299_equal(fished$numbers_unfished, unfished$numbers_unfished)
   s299_equal(fished$spawning_output_unfished, unfished$spawning_output_unfished)
   expect_lt(fished$spawning_output[3], fished$spawning_output_unfished[3])
+})
+
+# The youngest age class in spawning output (decision of 2026-12-24) -------------------
+
+# The youngest class as fecund as the next: f = (2, 2, 5). Default form ("out"): it
+# counts nowhere, so phi0 = 2 * 0.8 + 5 = 6.6 and B0 = 660 give model H's R0 = 100.
+# Legacy form ("in"): phi0 = 2 + 1.6 + 5 = 8.6, so B0 = 860 gives R0 = 100, alpha =
+# 1200 / 11 and beta = 860 * 0.25 / 2.75 = 860 / 11.
+test_that("youngest class, default: R0 by hand and an unfished stock stays at B0", {
+  s299_register()
+  r <- s299_engine(s299_model(f = c(2, 2, 5), B0 = 660, n_step = 12, youngest = "out"))
+  s299_equal(c(r$R0, r$alpha, r$beta), c(100, s299_alpha, 60))
+  s299_equal(r$numbers_unfished, rep(c(100, 80, 100), 13))
+  s299_equal(r$numbers, rep(c(100, 80, 100), 13))
+  s299_equal(r$spawning_output, rep(660, 13))
+  s299_equal(r$spawning_output_unfished, rep(660, 13))
+  s299_equal(r$recruits, rep(100, 12))
+})
+
+test_that("youngest class, legacy: it counts in B0 only, and the stock falls below B0", {
+  s299_register()
+  r <- s299_engine(s299_model(f = c(2, 2, 5), B0 = 860, n_step = 12, youngest = "in"))
+  bh <- function(SB) (1200 / 11) * SB / (860 / 11 + SB)
+  s299_equal(c(r$R0, r$alpha, r$beta), c(100, 1200 / 11, 860 / 11))
+  s299_equal(r$numbers_unfished[, 1, 1], c(100, 80, 100))
+  # Start: all classes, 860. End of step 1, before recruitment: (0, 80, 100), 660.
+  R1 <- bh(660)                               # 72000 * 11 / 8120 = 97.54
+  # (R1, 80, 100) -> (0, 0.8 R1, 100).
+  SB2 <- 1.6 * R1 + 500
+  R2 <- bh(SB2)
+  # (R2, 0.8 R1, 100) -> (0, 0.8 R2, 0.4 R1 + 60).
+  SB3 <- 1.6 * R2 + 5 * (0.4 * R1 + 60)
+  R3 <- bh(SB3)
+  s299_equal(r$spawning_output_unfished[1:4], c(860, 660, SB2, SB3))
+  s299_equal(r$spawning_output[1:4], c(860, 660, SB2, SB3))
+  s299_equal(r$recruits[1:3], c(R1, R2, R3))
+  s299_equal(r$numbers[, 1, 4], c(R3, 0.8 * R2, 0.4 * R1 + 60))
+  expect_true(all(r$spawning_output[-1] < 860))
+  expect_true(all(r$recruits < 100))
+})
+
+test_that("youngest class: under initial F the two forms differ in phi and beta", {
+  s299_register()
+  # exp(-F) = 0.6 on selectivity (0, 0.5, 1): N = R1 (1, 0.8, 0.5), as above.
+  F_a <- -log(0.6)
+  out <- s299_engine(s299_model(f = c(2, 2, 5), B0 = 660, initial_f = c(a = F_a),
+                                youngest = "out"))
+  s299_equal(out$numbers[, 1, 1], (s299_alpha - 60 / 4.1) * c(1, 0.8, 0.5))
+  s299_equal(out$spawning_output[1], 4.1 * (s299_alpha - 60 / 4.1))
+  # Legacy: phi = 2 + 1.6 + 2.5 = 6.1.
+  R1 <- 1200 / 11 - (860 / 11) / 6.1
+  inn <- s299_engine(s299_model(f = c(2, 2, 5), B0 = 860, initial_f = c(a = F_a),
+                                youngest = "in"))
+  s299_equal(inn$numbers[, 1, 1], R1 * c(1, 0.8, 0.5))
+  s299_equal(inn$spawning_output[1], 6.1 * R1)
+})
+
+test_that("youngest class: both forms agree when it has no spawning output", {
+  s299_register()
+  run <- function(youngest) {
+    s299_engine(s299_two_steps(rdev = c(0.3, -0.2), bias = 1, initial_f = c(one = 0.1),
+                               youngest = youngest))
+  }
+  out <- run("out")
+  inn <- run("in")
+  for (name in c("B0", "R0", "alpha", "beta", "numbers", "numbers_unfished",
+                 "spawning_output", "spawning_output_unfished", "recruits",
+                 "harvest_rate", "penalty")) {
+    s299_equal(inn[[name]], out[[name]], label = name)
+  }
+})
+
+test_that("youngest class, two partitions: left out of both, or counted in both", {
+  s299_register()
+  shares <- c(0.3, 0.7)
+  r <- s299_engine(s299_model(f = c(2, 2, 5), B0 = 660, n_step = 10, shares = shares,
+                              youngest = "out"))
+  for (p in 1:2) {
+    s299_equal(r$numbers_unfished[, p, ], rep(shares[p] * c(100, 80, 100), 11))
+    s299_equal(r$numbers[, p, ], rep(shares[p] * c(100, 80, 100), 11))
+  }
+  s299_equal(r$R0, 100)
+  s299_equal(r$spawning_output, rep(660, 11))
+  q <- s299_engine(s299_model(f = c(2, 2, 5), B0 = 860, n_step = 2, shares = shares,
+                              youngest = "in"))
+  R1 <- (1200 / 11) * 660 / (860 / 11 + 660)
+  s299_equal(q$spawning_output, c(860, 660, 1.6 * R1 + 500))
+  s299_equal(q$numbers[1, , 2], shares * R1)
+})
+
+test_that("youngest class, default: an error when only it spawns", {
+  skip_on_cran()
+  # Maturity by age class: at the youngest two (the control), then at the youngest only.
+  build <- function(value) {
+    bio <- engine_biology(weight = data.frame(age = 1:6, value = 1:6),
+                          maturity = data.frame(age = 1:6, value = value))
+    cfg <- engine_config(bio, engine_data(compositions = FALSE), preset = "default")
+    cfg <- engine_no_grid(engine_quiet(form(cfg, "selectivity_age", form = "logistic")))
+    engine_quiet(.opal_engine_inputs(engine_quiet(opal_setup(cfg))$config))
+  }
+  expect_type(build(c(1, 1, 0, 0, 0, 0)), "list")
+  expect_error(build(c(1, 0, 0, 0, 0, 0)), "spawn|youngest", ignore.case = TRUE)
 })
 
 # Order (R10, R11) ----------------------------------------------------------------------
