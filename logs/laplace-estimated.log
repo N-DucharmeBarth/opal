@@ -1,0 +1,8 @@
+08:38:49 built in 124 s, 55 fixed effects, 256 random
+08:40:19 gradient 1: best 14137.491396, max |g| 122, sigma_R 0.4000
+08:41:46 gradient 2: best 14133.454634, max |g| 34.1, sigma_R 0.3719
+08:42:26 gradient 3: best 14133.020052, max |g| 4.74, sigma_R 0.3467
+08:42:57 gradient 4: best 14132.992103, max |g| 1.45, sigma_R 0.3453
+08:43:28 gradient 5: best 14132.991857, max |g| 0.0779, sigma_R 0.3452
+08:44:01 gradient 6: best 14132.991855, max |g| 0.0283, sigma_R 0.3452
+08:44:01 nlminb: relative convergence (4), 14132.991855
