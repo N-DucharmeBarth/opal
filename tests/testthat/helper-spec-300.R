@@ -103,7 +103,18 @@ s300_comp_gradient <- function(x, y, theta, a, distribution, legacy = FALSE, sca
 # `edges`, the bins kept; `rebin`, [bin kept, model bin].
 s300_sample <- function(count, edges, model_edges = edges, distribution = "multinomial",
                         n_cap = NA, var_adjust = 1, add_to_comp = 1e-8, min_size = NA,
-                        max_size = NA, tails = "accumulate", legacy = FALSE) {
+                        max_size = NA, tails = "accumulate", legacy = FALSE,
+                        units = model_units, model_units = "cm", tol = NULL) {
+  # `units` of `edges`, `model_units` of `model_edges`, `min_size` and `max_size`; edges
+  # within `tol` of a model edge are on it.
+  size <- c(cm = 1, mm = 0.1, "in" = 2.54, kg = 1, lb = 0.45359237, g = 0.001)
+  if (s300_broken("units_ignored")) units <- model_units
+  edges <- edges * size[[units]] / size[[model_units]]
+  if (is.null(tol) || s300_broken("tol_ignored")) tol <- 1e-8 * min(diff(model_edges))
+  edges <- vapply(edges, function(e) {
+    near <- model_edges[which.min(abs(model_edges - e))]
+    if (abs(near - e) <= tol) near else e
+  }, 1)
   k <- seq_along(count)
   lower <- edges[k]
   first <- if (is.na(min_size)) 1L else match(min_size, lower)
@@ -194,6 +205,7 @@ s300_recruitment <- function(z, sigma_r, b = rep(1, length(z)), lambda = 1) {
   if (s300_broken("rec_no_constant")) term <- term - length(z) * log(sqrt(2 * pi))
   if (s300_broken("rec_b_scales_sd")) term <- -sum(stats::dnorm(z, 0, sigma_r * b, log = TRUE))
   if (s300_broken("rec_no_lambda")) lambda <- 1
+  if (s300_broken("lambda_capped_at_one")) lambda <- min(lambda, 1)
   lambda * term
 }
 s300_initial <- function(dev, sigma_r, b = rep(1, length(dev)), lambda = 1) {
@@ -231,10 +243,12 @@ s300_prior <- function(x, distribution, par1, par2, lambda = 1, use = TRUE, lamb
         stats::dbeta(x[i], a, b, log = TRUE)
       })
   }, numeric(1))
+  if (s300_broken("lambda_capped_at_one")) lambda_prior <- min(lambda_prior, 1)
   -sum((lambda * lp)[use]) * lambda_prior
 }
 s300_penalty <- function(penalty, lambda_penalty = 1) {
   if (s300_broken("penalty_no_lambda")) lambda_penalty <- 1
+  if (s300_broken("lambda_capped_at_one")) lambda_penalty <- min(lambda_penalty, 1)
   lambda_penalty * sum(penalty)
 }
 
@@ -414,6 +428,9 @@ s300_residual_table <- function(samples, fleets = NULL, years = NULL) {
     total <- sum(s$x)
     size <- min(total, s$n_cap, na.rm = TRUE) / s$var_adjust
     n <- if (weighted && lambda > 0) size * lambda else size
+    if (weighted && lambda > 0 && s300_broken("lambda_before_cap")) {
+      n <- min(total * lambda, s$n_cap, na.rm = TRUE) / s$var_adjust
+    }
     if (weighted && lambda > 0 && s300_broken("lambda_after_rounding")) {
       n <- floor(size + 0.5) * lambda
     }
@@ -451,7 +468,13 @@ s300_residual_table <- function(samples, fleets = NULL, years = NULL) {
       out$include[blank] <- FALSE
       out$reason[blank] <- "concentration below 1e-4"
     } else {
-      x <- s300_whole(d$n * s$x / sum(s$x), d$n)
+      o <- s$x / sum(s$x)
+      a <- s$add_to_comp %||% 1e-8
+      # The data take the constant (R54), but not under the default preset's
+      # Dirichlet-multinomial.
+      if ((s$distribution == "multinomial" || isTRUE(s$legacy)) &&
+          !s300_broken("resid_without_constant")) o <- (o + a) / (1 + K * a)
+      x <- s300_whole(d$n * o, d$n)
       out$fish <- sum(x)
       out$residual <- s300_residual(x, sum(x), s$p, s$theta, s$distribution)
     }
@@ -580,6 +603,27 @@ s300_inputs <- function(cfg) {
     }
     e$priors <- p[!duplicated(level), ]
   }
+  # Errors put into what opal's setup gives, for the settings not at their defaults.
+  dt <- .opal_setting(cfg, "dt")
+  if (s300_broken("prior_dt_ignored")) {
+    k <- e$priors$parameter %in% c("log_init_F_f", "log_k")
+    e$priors$par1[k] <- e$priors$par1[k] - log(dt)
+  }
+  if (s300_broken("prior_mapped_only_ignored")) e$priors$use[] <- TRUE
+  if (s300_broken("prior_theta_default")) {
+    k <- e$priors$parameter == "log_lf_tau"
+    e$priors$par1[k] <- 0
+    e$priors$par2[k] <- 2
+  }
+  if (s300_broken("prior_length_in_cm")) {
+    k <- e$priors$parameter %in% c("log_L1", "log_L2")
+    e$priors$par1[k] <- e$priors$par1[k] - log(10)
+  }
+  if (s300_broken("theta_bounds_default")) {
+    k <- e$bounds$parameter == "log_lf_tau"
+    e$bounds$lower[k] <- log(exp(-9))
+    e$bounds$upper[k] <- 9
+  }
   e
 }
 # Minus the log prior of a configuration, every parameter moved by `shift` from its start.
@@ -605,6 +649,16 @@ s300_setup <- function(cfg) {
 s300_records <- function(cfg) {
   e <- s300_quiet(.opal_engine_inputs(cfg))
   names <- c("recruitment", "initial_recruitment", "prior", "penalty")
-  list(compositions = e$composition_records, index = e$index_records,
+  comps <- e$composition_records
+  if (s300_broken("records_theta_by_appearance")) {
+    fleets <- unique(cfg$data$compositions$fleet)
+    comps$dispersion <- match(comps$fleet, fleets)
+  }
+  obs <- e$comp_obs
+  if (s300_broken("records_in_row_order")) obs <- cfg$data$compositions$count
+  index_obs <- e$index_obs
+  if (s300_broken("index_in_row_order")) index_obs <- log(cfg$data$indices$value)
+  list(compositions = comps, index = e$index_records, comp_obs = obs, index_obs = index_obs,
+       parameters = e$parameters,
        weights = setNames(e$options[paste0("lambda_", names)], names))
 }
