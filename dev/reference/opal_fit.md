@@ -209,8 +209,9 @@ optimisation from the configured random effects, as a first fit does,
 not from those of the stored fit. If the final attach from there errors
 (a non-finite objective, or one that differs from the optimised
 objective), it is retried once from the random effects found by the
-optimisation, with a message (class `opal_fit_attach_retry`); the retry
-is recorded in `assessment$fit$diagnostics$optimisation$attach`
+optimisation, with a message (class `opal_fit_attach_retry`; if the
+retry fails too, the error has class `opal_fit_attach_failed`); the
+retry is recorded in `assessment$fit$diagnostics$optimisation$attach`
 (`retried`, `error`; `NULL` when no retry happened, so test it with
 `isTRUE(...$attach$retried)`), and `last_par_best` of such a fit can
 differ from a first attach's in about the ninth digit. Refitting such a
@@ -331,7 +332,6 @@ assessment <- opal_obj(inputs$data, inputs$parameters, inputs$map)
 # \donttest{
 assessment <- opal_fit(assessment)
 #> Warning: NA/NaN function evaluation
-#> All parameters are estimable
 #> Warning: The fit check failed; results are retained.
 summary(assessment)
 #> <opal_obj> fitted
@@ -347,10 +347,10 @@ assessment$validation$fit
 #> [1] 0
 #> 
 #> $metrics$max_gradient
-#> [1] 0.005092769
+#> [1] 0.01052564
 #> 
 #> $metrics$max_gradient_kkt
-#> [1] 0.005092769
+#> [1] 0.01052564
 #> 
 #> $metrics$kkt_masked
 #> character(0)
@@ -408,7 +408,7 @@ assessment$validation$fit
 #> [1] 0.09746117
 #> 
 #> $metrics$biology$metrics$max_relative_catch_error
-#> [1] 6.704807e-10
+#> [1] 6.704806e-10
 #> 
 #> 
 #> 
@@ -424,7 +424,7 @@ assessment$validation$fit
 #> [1] "5f989327ca55f123db8a5ceab46e46ee"
 #> 
 #> $identity$fit
-#> [1] "0e05981934eb0d6a6ecd2fc37bcc36f2"
+#> [1] "6cb12891975707ff6d36ef14fcff67ac"
 #> 
 #> 
 #> $version
@@ -448,10 +448,10 @@ assessment$validation$fit
 #> 
 #> 
 #> $checked_at
-#> [1] "2026-12-23 22:46:43 UTC"
+#> [1] "2026-12-24 06:36:46 UTC"
 #> 
 #> $payload_id
-#> [1] "9abb889b8e7fed51e8957fd6c114fc22"
+#> [1] "759b9b31776408ee6b2b19d982983465"
 #> 
 # }
 ```
