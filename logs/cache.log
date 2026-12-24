@@ -1,6 +1,1 @@
-Error in gzfile(file, "rb") : cannot open the connection
-Calls: lapply -> FUN -> nuts_draws -> readRDS -> gzfile
-In addition: Warning message:
-In gzfile(file, "rb") :
-  cannot open compressed file '/home/user/work/ref/quantities-metric-stan-bounded.rds', probable reason 'No such file or directory'
-Execution halted
+20:40:07 cache: 481 kB
