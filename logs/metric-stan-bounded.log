@@ -1,0 +1,8 @@
+log-posterior at inits=(NaN,NaN,NaN,NaN)
+Starting MCMC sampling...
+Preparing parallel workspace...
+19:46:55 metric-stan-bounded: 30 s
+Warning message:
+MCMC failed; previous results retained: Failed to run parallel chains. 
+  Did you forget to specify all global objects needed to execute parallel chains? 
+  Inspect 'globals' or set cores=1 to more easily diagnose issues. 
