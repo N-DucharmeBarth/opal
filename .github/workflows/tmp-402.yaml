@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [1, 2, 3, 4, 5, 6, 7, 8]
+        runner: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     env:
       OPAL_REFERENCE_LIBRARY: ${{ github.workspace }}/../opal-reference-lib
       OPAL_REFERENCE_REQUIRED: "true"
@@ -30,7 +30,7 @@ jobs:
       - name: Install opal 0.2.1 in its own library
         run: Rscript dev/install-reference-library.R "$OPAL_REFERENCE_LIBRARY"
       - name: The other version
-        run: git worktree add ../opal-dev abd9c282ce && git worktree add ../opal-head fe93a767
+        run: git worktree add ../opal-dev abd9c282cce3c9f3f29d69b02fd59a3ad46d3b3b && git worktree add ../opal-head fe93a76721bf846194d1c664b77c0261bbf9dccc
       - name: Many comparisons
         run: |
           lscpu | grep 'Model name'
