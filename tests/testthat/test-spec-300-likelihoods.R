@@ -286,8 +286,7 @@ test_that("R56: default keeps the counts unrounded, legacy rounds by largest rem
 
 test_that("R56: whole counts for residuals keep floor(n + 0.5) fish", {
   # n = 4.5 gives 5: 5 (.36, .27, .37) = (1.8, 1.35, 1.85); floors (1, 1, 1), the two
-  # left to .85 and .8. Cell by cell rounding would give (2, 1, 2) too, so also
-  # 5 (.29, .29, .42) = (1.45, 1.45, 2.1) below.
+  # left to .85 and .8.
   s300_equal(s300_whole(4.5 * c(0.36, 0.27, 0.37), 4.5), c(2, 1, 2))
   # n = 10 and (.14, .14, .14, .58): 1.4, 1.4, 1.4, 5.8 gives floors 8, the two left to
   # .8 and to one of the .4 (which, is not specified): the total stays 10.
@@ -330,6 +329,38 @@ test_that("legacy \"truncate\": observed fish pooled, predicted ones dropped", {
   s300_equal(s$n, 40)
   s300_equal(s$obs, c(10, 20, 10))
   s300_equal(drop(s$rebin %*% c(1, 2, 3, 4, 5)), c(2, 3, 4))
+})
+
+test_that("weight compositions: the length grid in weight, overlap within a model bin", {
+  # Length edges (1, 2, 3) with W = L^3 are weight edges (1, 8, 27). Sample bins (1, 4.5]
+  # and (4.5, 27]: half of the first model bin (3.5 of 7), then its other half and the
+  # second model bin.
+  s <- s300_sample(c(3, 7), c(1, 4.5, 27), model_edges = c(1, 8, 27), add_to_comp = 0)
+  s300_equal(s$rebin, rbind(c(0.5, 0), c(0.5, 1)))
+  s300_equal(s$obs, c(3, 7))
+  # Then as for lengths: key %*% A, rebinned. at_length = (4, 6): y = (2, 8).
+  s300_equal(s300_expected(c(4, 6), list(diag(2)), s$rebin, 0), c(0.2, 0.8))
+})
+
+test_that("use = FALSE leaves data out; lambda is carried by each record and weight", {
+  bio <- engine_biology()
+  cfg <- engine_config(bio, engine_data(fleets = c("alpha_f", "beta_f")))
+  all <- s300_records(cfg)
+  off <- s300_quiet(weights(cfg, "length_composition", "alpha_f", use = FALSE))
+  off <- s300_quiet(weights(off, "length_composition", "beta_f", lambda = 0.5))
+  off <- s300_quiet(weights(off, "index", "cpue", lambda = 0))
+  off <- s300_quiet(weights(off, "recruitment", use = FALSE))
+  off <- s300_quiet(weights(off, "initial_recruitment", lambda = 0.5))
+  off <- s300_quiet(weights(off, "penalty", use = FALSE))
+  r <- s300_records(off)
+  # Five years of each fleet.
+  expect_equal(c(nrow(all$compositions), nrow(r$compositions)), c(10L, 5L))
+  s300_equal(r$compositions$lambda, rep(0.5, 5))
+  s300_equal(r$index$lambda, rep(0, 5))
+  expect_equal(nrow(s300_records(s300_quiet(weights(cfg, "index", "cpue",
+                                                    use = FALSE)))$index), 0L)
+  expect_equal(unname(unlist(r$weights[c("recruitment", "initial_recruitment", "prior",
+                                         "penalty")])), c(0, 0.5, 1, 0))
 })
 
 # Recruitment, priors, penalty ---------------------------------------------------------
@@ -594,16 +625,18 @@ test_that("R56/R54: draws of each discrete likelihood, both presets", {
   R <- 20000
   for (legacy in c(FALSE, TRUE)) {
     set.seed(300)
-    d <- s300_draw(R, y, 2.6, NA, a, "multinomial", legacy)
+    d <- s300_draw(R, if (legacy) y / 10 else y, 2.6, NA, a, "multinomial", legacy)
     s300_freq(d, o, apply(o, 1, dmultinom, prob = plain), paste("multinomial", legacy))
   }
+  # Under the legacy preset y sums to 1 here, so that the constant in numbers, added by
+  # mistake, would give `fitted` and not stay near `plain`.
   # Dirichlet-multinomial, theta = 4: the fitted p under the default preset, the plain p
   # under the legacy one.
   set.seed(301)
   d <- s300_draw(R, y, 2.6, 4, a, "dirichlet_multinomial", FALSE)
   s300_freq(d, o, apply(o, 1, function(x) exp(h_dm(x, fitted, 4))), "DM default")
   set.seed(302)
-  d <- s300_draw(R, y, 2.6, 4, a, "dirichlet_multinomial", TRUE)
+  d <- s300_draw(R, y / 10, 2.6, 4, a, "dirichlet_multinomial", TRUE)
   s300_freq(d, o, apply(o, 1, function(x) exp(h_dm(x, plain, 4))), "DM legacy")
 })
 
@@ -718,8 +751,8 @@ test_that("residuals: a large sample with every fish in one bin is finite", {
     for (k in 1:3) {
       set.seed(1)
       r <- s300_residual(replace(c(0, 0, 0), k, 200), 200, p, 5, d)
-      expect_true(all(is.finite(r[1:2])) || k == 1, label = paste(d, k))
-      expect_true(is.finite(r[1]), label = paste(d, k))
+      # The cells that are not determined: up to cell k, and not the last.
+      expect_true(all(is.finite(r[seq_len(min(k, 2))])), label = paste(d, k))
       # Cell k holds everything: its count is the largest, so its residual is high.
       if (k < 3) expect_gt(r[k], 1.5)
     }
