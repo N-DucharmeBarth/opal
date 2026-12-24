@@ -27,7 +27,8 @@
 # test-reference      laplace-estimated, nuts-estimated  tests/testthat/_reference/io-yft-random-effects.rds
 # quantities-<fit>    that fit                    the same name, for each of pen-b1, pen, pen-at-estimate,
 #                                                 laplace-fixed, laplace-estimated,
-#                                                 nuts-fixed, nuts-fixed-long, nuts-estimated
+#                                                 nuts-fixed, nuts-fixed-long, nuts-estimated,
+#                                                 metric-stan, metric-diag
 #
 # Times and the machine are in the article.
 
@@ -312,13 +313,15 @@ nuts_starts <- function(target, chains, seed, spread = 2) {
   })
 }
 run_nuts <- function(name, sigma_r, metric = "dense", chains = 4L, warmup = 500L, draws = 1000L,
-                     adapt_delta = 0.9, seed = 20261224L, bounded = FALSE) {
+                     adapt_delta = 0.9, seed = 20261224L) {
   target <- nuts_target(sigma_r)
   x <- target$x
-  if (!bounded) {     # SparseNUTS takes bounds with the metrics "stan" and "unit" only
-    free <- stats::setNames(rep(Inf, length(target$centre)), names(target$centre))
-    x <- quiet(opal_update(x, bounds = list(lower = -free, upper = free)))
-  }
+  # No bounds: SparseNUTS refuses them with the metrics "dense" and "diag". With the
+  # metric "stan" it takes them, but reads the starting values on its unbounded (logit)
+  # scale: log_B0 = 15.3 with bounds 0 and 22 starts at 22 * plogis(15.3) = 21.999995.
+  # Converted values do not help, because the model is first evaluated at them as they are.
+  free <- stats::setNames(rep(Inf, length(target$centre)), names(target$centre))
+  x <- quiet(opal_update(x, bounds = list(lower = -free, upper = free)))
   settings <- list(metric = metric, chains = chains, cores = chains, num_warmup = warmup,
                    num_samples = draws, seed = seed, control = list(adapt_delta = adapt_delta),
                    init = nuts_starts(target, chains, seed), refresh = 100L, print = FALSE)
@@ -339,13 +342,16 @@ if (stage == "nuts-fixed-long") {
 if (stage == "nuts-estimated") {
   run_nuts("nuts-estimated", "estimated", adapt_delta = 0.95, seed = 20261225L)
 }
-# Metrics compared on the model with sigma_R 0.6: opal's default (the diagonal
-# metric that Stan adapts, with the object's bounds) and the diagonal of the
-# Hessian's inverse. They are short: the measure is effective draws per minute.
+# Metrics compared on the model with sigma_R 0.6: the diagonal metric that Stan
+# adapts during the warm-up (opal's default) and the diagonal of the Hessian's
+# inverse, with as many draws as nuts-fixed (dense). The measure is effective
+# draws per gradient evaluation.
 if (stage == "metric-stan") {
-  run_nuts("metric-stan", "fixed", metric = "stan", bounded = TRUE, warmup = 150L, draws = 150L)
+  run_nuts("metric-stan", "fixed", metric = "stan", warmup = 500L, draws = 1000L)
 }
-if (stage == "metric-diag") run_nuts("metric-diag", "fixed", metric = "diag", warmup = 150L, draws = 150L)
+if (stage == "metric-diag") {
+  run_nuts("metric-diag", "fixed", metric = "diag", warmup = 150L, draws = 1000L)
+}
 
 # Check of the Laplace approximation -------------------------------------------------
 # Data sets are simulated at the Laplace estimates, deviations included. If the
