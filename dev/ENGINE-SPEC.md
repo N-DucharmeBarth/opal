@@ -484,9 +484,11 @@ stage 1b model.
 **R21.** The unfished numbers are walked beside the fished ones and stay on
 the tape: dynamic depletion is a default output with a standard error.
 
-**R22.** *(proposed, #296)* The state has a slot for a random effect per step
-(process error on numbers), empty in stage 1b. Operators take a state and
-return a state, so filling it later does not change them.
+**R22.** *(proposed, #296, #299)* A walk starts from a state and returns one: a
+list with the numbers and the spawning records so far. A random effect per step
+(process error on numbers) is one more element of it when that comes; stage 1b
+has no empty field for it. Operators take numbers and return numbers, so they
+do not change.
 
 ### 4.2 Pseudocode
 
