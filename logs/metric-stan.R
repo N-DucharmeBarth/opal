@@ -22,6 +22,9 @@
 # metric-stan, metric-diag  penalised             the same names (sigma_R 0.6)
 # consistency-<seed>  laplace-estimated           the same name: 30 simulated data sets
 # sdreport-<fit>      that Laplace fit            the same name: standard errors, bias correction
+# delta-<fit>         that fit                    the same name: standard errors of the quantities
+# cache               all of the above            dev/vignettes/io-yft-random-effects-cache.rds
+# test-reference      laplace-estimated, nuts-estimated  tests/testthat/_reference/io-yft-random-effects.rds
 # quantities-<fit>    that fit                    the same name, for each of pen-b1, pen, pen-at-estimate,
 #                                                 laplace-fixed, laplace-estimated,
 #                                                 nuts-fixed, nuts-fixed-long, nuts-estimated
@@ -316,9 +319,20 @@ run_nuts <- function(name, sigma_r, metric = "dense", chains = 4L, warmup = 500L
     free <- stats::setNames(rep(Inf, length(target$centre)), names(target$centre))
     x <- quiet(opal_update(x, bounds = list(lower = -free, upper = free)))
   }
+  starts <- nuts_starts(target, chains, seed)
+  if (bounded) {
+    # With finite bounds the sampler reads starting values on its own unbounded
+    # (logit) scale, and opal_mcmc() does not convert them: log_B0 = 15.3 with
+    # bounds 0 and 22 would start at 22 * plogis(15.3) = 21.999995.
+    lower <- x$bounds$lower
+    upper <- x$bounds$upper
+    stopifnot(is.finite(lower), is.finite(upper),
+              vapply(starts, function(s) all(s > lower & s < upper), logical(1)))
+    starts <- lapply(starts, function(s) stats::qlogis((s - lower) / (upper - lower)))
+  }
   settings <- list(metric = metric, chains = chains, cores = chains, num_warmup = warmup,
                    num_samples = draws, seed = seed, control = list(adapt_delta = adapt_delta),
-                   init = nuts_starts(target, chains, seed), refresh = 100L, print = FALSE)
+                   init = starts, refresh = 100L, print = FALSE)
   if (metric %in% c("dense", "diag")) settings$Qinv <- target$Qinv
   run <- timed(do.call(opal_mcmc, c(list(x, check = FALSE), settings)))
   save_out(list(x = run$value, seconds = run$seconds, name = name,
@@ -336,11 +350,16 @@ if (stage == "nuts-fixed-long") {
 if (stage == "nuts-estimated") {
   run_nuts("nuts-estimated", "estimated", adapt_delta = 0.95, seed = 20261225L)
 }
-# Metrics compared on the model with sigma_R 0.6: opal's default (the diagonal
-# metric that Stan adapts, with the object's bounds) and the diagonal of the
-# Hessian's inverse. They are short: the measure is effective draws per minute.
+# Metrics compared on the model with sigma_R 0.6: the diagonal metric that Stan
+# adapts during a longer warm-up (opal's default), the same with the object's
+# bounds, and the diagonal of the Hessian's inverse. They are short: the measure
+# is effective draws per gradient evaluation.
 if (stage == "metric-stan") {
-  run_nuts("metric-stan", "fixed", metric = "stan", bounded = TRUE, warmup = 150L, draws = 150L)
+  run_nuts("metric-stan", "fixed", metric = "stan", warmup = 500L, draws = 150L)
+}
+if (stage == "metric-stan-bounded") {
+  run_nuts("metric-stan-bounded", "fixed", metric = "stan", bounded = TRUE, warmup = 500L,
+           draws = 150L)
 }
 if (stage == "metric-diag") run_nuts("metric-diag", "fixed", metric = "diag", warmup = 150L, draws = 150L)
 
@@ -354,12 +373,47 @@ if (stage == "metric-diag") run_nuts("metric-diag", "fixed", metric = "diag", wa
 if (startsWith(stage, "consistency-")) {
   seed <- as.integer(sub("consistency-", "", stage))
   fit <- readRDS(out("laplace-estimated"))
-  x <- make_object("estimated", random = TRUE)
-  start <- quiet(opal_rtmb(make_object("estimated")))$env$parList(par = fit$last_par)
+  # The index fleet's size data are switched off, so nothing simulates them, and
+  # RTMB leaves out a data vector that is simulated in part: all length data. They
+  # are taken out of the data; the objective must not change.
+  simulated_object <- function(random) {
+    cfg <- make_config("estimated", random = random)
+    cfg$data$compositions <- subset(cfg$data$compositions, fleet != "llcpue")
+    cfg$likelihood <- subset(cfg$likelihood,
+                             !(component == "length_composition" & target == "llcpue"))
+    quiet(opal_obj(opal_setup(cfg)))
+  }
+  x <- simulated_object(TRUE)
+  # checkConsistency() puts the observations in front of the parameters, and opal
+  # finds the parameter of a prior by its position: show it the model's own only.
+  model_parameters <- names(x$parameters)
+  original <- opal::evaluate_priors
+  utils::assignInNamespace("evaluate_priors", function(parameters, priors) {
+    original(parameters[model_parameters], priors)
+  }, "opal")
+  joint <- quiet(opal_rtmb(simulated_object(FALSE)))
+  full <- quiet(opal_rtmb(make_object("estimated")))
+  difference <- joint$fn(fit$last_par) - full$fn(fit$last_par)
+  say("objective without the unused size data: difference %.3g", difference)
+  stopifnot(abs(difference) < 1e-8,
+            !is.null(joint$simulate(fit$last_par, complete = TRUE)$lf_obs_flat))
+  start <- joint$env$parList(par = fit$last_par)
   obj <- quiet(opal_rtmb(quiet(opal_update(x, parameters = start))))
   stopifnot(max(abs(obj$par - fit$par)) < 1e-10)
-  set.seed(seed)
-  check <- timed(RTMB::checkConsistency(obj, par = fit$par, n = 30L))
+  # In batches with a seed each, saved as they finish: a stopped run carries on.
+  n <- as.integer(Sys.getenv("OPAL_CONSISTENCY_N", "30"))
+  size <- 5L
+  batches <- lapply(seq_len(ceiling(n / size)), function(i) {
+    part <- sprintf("%s-part-%02d", stage, i)
+    if (!file.exists(out(part))) {
+      set.seed(1000L * seed + i)
+      save_out(timed(RTMB::checkConsistency(obj, par = fit$par, n = min(size, n - (i - 1L) * size))), part)
+      say("%s: %.0f s", part, readRDS(out(part))$seconds)
+    }
+    readRDS(out(part))
+  })
+  check <- list(value = do.call(c, lapply(batches, function(b) unclass(b$value))),
+                seconds = sum(vapply(batches, `[[`, numeric(1), "seconds")))
   priors <- x$data$priors
   prior_gradient <- unlist(lapply(unique(names(fit$par)), function(name) {
     values <- start[[name]]
@@ -453,4 +507,190 @@ if (startsWith(stage, "quantities-")) {
   save_out(result, stage)
   print(signif(cbind(estimate = result$estimate$value, mean = colMeans(result$draws$value),
                      sd = apply(result$draws$value, 2, stats::sd)), 5))
+}
+
+# Standard errors of the same quantities for the optimised fits: the delta method, with
+# derivatives by central differences and the covariance of all parameters together.
+if (startsWith(stage, "delta-")) {
+  name <- sub("delta-", "", stage)
+  fit <- readRDS(out(name))
+  penalised <- startsWith(name, "pen")
+  x <- if (penalised) fit$value else make_object(if (name == "laplace-fixed") "fixed" else "estimated")
+  obj <- quiet(opal_rtmb(x, fresh = TRUE))
+  centre <- if (penalised) x$fit$opt$par else fit$last_par
+  V <- if (penalised) solve(obj$he(centre)) else laplace_covariance(fit, obj)
+  fleet_weights <- readRDS(out("quantities-pen"))$fleet_weights
+  se <- sqrt(diag(V))
+  at <- function(p) quantities_at(obj, p, fleet_weights)$value
+  J <- do.call(cbind, parallel::mclapply(seq_along(centre), function(j) {
+    step <- replace(numeric(length(centre)), j, 0.01 * se[j])
+    (at(centre + step) - at(centre - step)) / (0.02 * se[j])
+  }, mc.cores = 4L))
+  value <- at(centre)
+  result <- list(name = name, estimate = value,
+                 se = stats::setNames(sqrt(rowSums((J %*% V) * J)), names(value)))
+  print(round(cbind(result$estimate, result$se), 4))
+  save_out(result, stage)
+}
+
+# The article's cache ------------------------------------------------------------------
+# Summaries of every fit, 1000 draws of the main quantities of each NUTS run (every
+# 4th or 6th draw, chains in turn), and the diagnostics. Left out: the draws of the
+# 311 parameters (14 MB a run), which only a rerun of this script gives.
+main <- c("B0", "R0", "sigma_r", "spawning_biomass", "depletion", "dynamic_depletion",
+          "mean_recruitment", "recent_recruitment", "msy", "b_msy", "u_msy", "b_over_bmsy")
+nuts_draws <- function(name) {
+  m <- readRDS(out(name))$x$mcmc
+  q <- readRDS(out(paste0("quantities-", name)))
+  keep <- setdiff(main, if (stats::sd(q$draws$value[, "sigma_r"]) == 0) "sigma_r")
+  parameters <- m$samples[-seq_len(m$warmup), , m$par_names, drop = FALSE]
+  labels <- make.unique(m$par_names)
+  dimnames(parameters) <- list(NULL, NULL, labels)
+  quantities <- array(q$draws$value[, keep], c(q$dim, length(keep)),
+                      dimnames = list(NULL, NULL, keep))
+  list(fit = readRDS(out(name)), quantities = quantities, parameters = parameters, q = q, m = m)
+}
+summarise <- function(draws) {
+  s <- suppressWarnings(posterior::summarise_draws(posterior::as_draws_array(draws), "mean",
+    "sd", ~stats::quantile(.x, c(0.025, 0.5, 0.975)), "rhat", "ess_bulk", "ess_tail", "mcse_mean"))
+  s <- as.data.frame(s)
+  names(s)[4:6] <- c("q2.5", "q50", "q97.5")
+  s
+}
+sampler <- function(m) {
+  do.call(rbind, lapply(seq_along(m$sampler_params), function(chain) {
+    p <- as.data.frame(m$sampler_params[[chain]])
+    d <- utils::tail(p, nrow(p) - m$warmup)
+    data.frame(chain = chain, divergent = sum(d$divergent__), max_treedepth = max(d$treedepth__),
+               leapfrogs = sum(d$n_leapfrog__), leapfrogs_warmup = sum(utils::head(p, m$warmup)$n_leapfrog__),
+               step = d$stepsize__[1L], accept = mean(d$accept_stat__),
+               e_bfmi = mean(diff(d$energy__)^2) / stats::var(d$energy__))
+  }))
+}
+if (stage == "cache") {
+  runs <- c("nuts-fixed", "nuts-fixed-long", "nuts-estimated", "metric-stan", "metric-stan-bounded",
+            "metric-diag")
+  nuts <- lapply(stats::setNames(runs, runs), function(name) {
+    d <- nuts_draws(name)
+    n <- dim(d$quantities)[1L]
+    thin <- round(seq(1, n, length.out = min(n, 250L)))
+    series <- function(x) {
+      p <- apply(x, 2L, stats::quantile, c(0.025, 0.5, 0.975))
+      data.frame(step = seq_len(ncol(x)), mean = colMeans(x), sd = apply(x, 2L, stats::sd),
+                 lower = p[1L, ], median = p[2L, ], upper = p[3L, ])
+    }
+    selected <- summarise(d$parameters)
+    list(settings = d$fit$settings, seconds = d$fit$seconds,
+         quantities = summarise(d$quantities), sampler = sampler(d$m),
+         parameters = selected,
+         cap_share = mean(d$q$draws$value[, "penalty"] > 0),
+         max_harvest_rate = max(d$q$draws$value[, "max_harvest_rate"]),
+         draws = if (!startsWith(name, "metric")) {
+           matrix(aperm(d$quantities[thin, , ], c(1L, 2L, 3L)), ncol = dim(d$quantities)[3L],
+                  dimnames = list(NULL, dimnames(d$quantities)[[3L]]))
+         },
+         spawning_biomass = series(d$q$draws$spawning_biomass),
+         recruits = series(d$q$draws$recruits))
+  })
+  optimised <- c("pen-b1", "pen", "pen-at-estimate", "laplace-fixed", "laplace-estimated")
+  fits <- lapply(stats::setNames(optimised, optimised), function(name) {
+    d <- readRDS(out(paste0("delta-", name)))
+    q <- readRDS(out(paste0("quantities-", name)))$estimate
+    fit <- readRDS(out(name))
+    c(list(quantities = data.frame(variable = main, estimate = d$estimate[main], se = d$se[main],
+                                   row.names = NULL),
+           spawning_biomass = q$spawning_biomass, recruits = q$recruits),
+      if (startsWith(name, "pen")) {
+        list(objective = fit$value$fit$opt$objective, seconds = fit$seconds,
+             max_gradient = max(abs(as.numeric(quiet(opal_rtmb(fit$value, fresh = TRUE))$gr(
+               fit$value$fit$opt$par)))),
+             mean_b = mean(fit$value$data$bias_adj_y))
+      } else {
+        r <- readRDS(out(paste0("sdreport-", name)))$report
+        r <- data.frame(quantity = rownames(r), step = sequence(rle(rownames(r))$lengths),
+                        estimate = r[, 1L], se = r[, 2L], corrected = r[, 3L], row.names = NULL)
+        list(objective = fit$objective, seconds = fit$seconds, max_gradient = max(abs(fit$gradient)),
+             inner_gradient = fit$inner_gradient, random_hessian = fit$random_hessian,
+             smallest_eigenvalue = min(eigen(fit$hessian, only.values = TRUE)$values),
+             at_bound = any(fit$at_bound), sdreport = r)
+      })
+  })
+  other <- lapply(c(start = "laplace-start-0.9", prior = "laplace-no-prior"), function(name) {
+    a <- readRDS(out("laplace-estimated"))
+    b <- readRDS(out(name))
+    at <- function(name, what) {
+      r <- readRDS(out(paste0("sdreport-", name)))$report
+      r[rownames(r) == "static_depletion_y", ][256L, what]
+    }
+    se <- sqrt(diag(solve(a$hessian)))
+    list(objective = b$objective, max_difference = max(abs(b$par - a$par)),
+         sigma_r = exp(b$par[["log_sigma_r"]]),
+         shift_se = c(log_sigma_r = (b$par[["log_sigma_r"]] - a$par[["log_sigma_r"]]) / se[2L],
+                      log_B0 = (b$par[["log_B0"]] - a$par[["log_B0"]]) / se[1L],
+                      depletion = if (name == "laplace-no-prior")
+                        (at(name, 1L) - at("laplace-estimated", 1L)) / at("laplace-estimated", 2L)))
+  })
+  estimated <- readRDS(out("laplace-estimated"))
+  parameters <- data.frame(
+    variable = make.unique(names(estimated$par)), laplace = estimated$par,
+    laplace_se = sqrt(diag(solve(estimated$hessian))), row.names = NULL)
+  own <- nuts[["nuts-estimated"]]$parameters
+  parameters <- cbind(parameters, own[match(parameters$variable, own$variable),
+                                      c("mean", "sd", "rhat", "ess_bulk")])
+  checks <- lapply(1:4, function(i) readRDS(out(paste0("consistency-", i))))
+  consistency <- local({
+    V <- solve(estimated$hessian)
+    test <- function(what) {
+      G <- do.call(rbind, lapply(checks, `[[`, what))
+      G <- sweep(G, 2L, checks[[1L]]$prior_gradient)
+      m <- colMeans(G)
+      n <- nrow(G)
+      p <- ncol(G)
+      F <- (n - p) / (p * (n - 1)) * n * sum(m * solve(stats::cov(G), m))
+      list(n = n, p_value = stats::pf(F, p, n - p, lower.tail = FALSE),
+           t = m / (apply(G, 2L, stats::sd) / sqrt(n)),
+           bias_se = as.numeric(V %*% m) / sqrt(diag(V)),
+           bias_mcse = sqrt(diag(V %*% stats::cov(G) %*% V) / n) / sqrt(diag(V)))
+    }
+    list(names = make.unique(names(estimated$par)), laplace = test("marginal"), joint = test("joint"))
+  })
+  packages <- c("opal", "RTMB", "TMB", "SparseNUTS", "StanEstimators", "posterior", "Matrix")
+  cache <- list(
+    fits = fits, nuts = nuts, second_start = other$start, no_prior = other$prior,
+    parameters = parameters, consistency = consistency,
+    sigma_r_prior = sigma_r_prior, main = main,
+    session = list(R = R.version.string,
+                   packages = vapply(packages, function(p) as.character(utils::packageVersion(p)), ""),
+                   opal_sha = Sys.getenv("OPAL_SHA"), cores = 4L, date = format(Sys.Date())))
+  saveRDS(cache, "dev/vignettes/io-yft-random-effects-cache.rds", version = 3, compress = "xz")
+  say("cache: %.0f kB", file.size("dev/vignettes/io-yft-random-effects-cache.rds") / 1000)
+}
+
+# The stored values of tests/testthat/test-io-yft-random-effects.R ---------------------
+# One evaluation of the Laplace objective with the last 20 deviations random and
+# the others fixed at the fit's (all 256 take minutes to build), the log posterior
+# and two quantities at three draws, and a short NUTS chain from one of them.
+if (stage == "test-reference") {
+  fit <- readRDS(out("laplace-estimated"))
+  m <- readRDS(out("nuts-estimated"))$x$mcmc
+  joint <- quiet(opal_rtmb(make_object("estimated")))
+  covariance <- laplace_covariance(fit, joint)
+  draws <- unname(t(vapply(1:3, function(chain) {
+    as.numeric(m$samples[m$warmup + 500L, chain, m$par_names])
+  }, numeric(length(m$par_names)))))
+  colnames(draws) <- names(fit$last_par)
+  report <- apply(draws, 1L, function(p) {
+    r <- joint$report(p)
+    c(objective = joint$fn(p), B0 = r$B0,
+      depletion = r$static_depletion_y[length(r$static_depletion_y) - 1L])
+  })
+  reference <- list(par = fit$par, mode = fit$last_par, draws = draws, draw_values = t(report),
+                    metric = diag(covariance), opal = as.character(utils::packageVersion("opal")))
+  source("tests/testthat/helper-io-yft-random-effects.R")
+  laplace <- timed(io_yft_re_laplace(make_object("estimated"), reference))
+  chain <- timed(io_yft_re_nuts(joint, reference))
+  say("Laplace %.0f s, NUTS %.0f s", laplace$seconds, chain$seconds)
+  reference$laplace <- laplace$value
+  reference$nuts <- chain$value
+  saveRDS(reference, "tests/testthat/_reference/io-yft-random-effects.rds", version = 3)
 }
