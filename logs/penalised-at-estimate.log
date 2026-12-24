@@ -1,0 +1,8 @@
+All parameters are estimable
+10:26:13 sigma_R 0.3452, bias adjusted: 14022.547524 in 350 s
+[1] TRUE
+Warning messages:
+1: In stats::nlminb(start, fn, gr, lower = bounds$lower, upper = bounds$upper,  :
+  NA/NaN function evaluation
+2: In stats::nlminb(start, fn, gr, lower = bounds$lower, upper = bounds$upper,  :
+  NA/NaN function evaluation
