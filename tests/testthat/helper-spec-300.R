@@ -1,0 +1,412 @@
+# Spec tests of opal #300 (test-spec-300-likelihoods.R): the calls to the code.
+#
+# THE CODE DOES NOT EXIST YET. Every function `s300_*()` below stands for the code and
+# runs on a STAND-IN in plain R, written from dev/ENGINE-SPEC.md only to show that the
+# tests run, can pass and can fail. The stand-in is not the source of any expected value:
+# those are worked out in the test file. To test the engine, replace the body of each
+# `s300_*()` by a call to it, keeping arguments and value; do not change the tests.
+# Where a wrapper already calls opal code (the configuration wrappers at the end), it
+# says so.
+#
+# `S300_BREAK=<name>` puts one deliberate error into the stand-in (s300_broken()).
+
+s300_broken <- function(name) identical(Sys.getenv("S300_BREAK"), name)
+
+# Index --------------------------------------------------------------------------------
+# One row per index value of the rows that use one catchability version. `V`: vulnerable
+# quantity (the 1e-6 included), `value`: observed index, `sd_log`, `creep` (c), `creep_step`,
+# `omega`, `tau`, `q` on their natural scales, `lambda` of the index's likelihood row.
+# Value: `pred` (log prediction) and `terms` (weighted negative log density per row).
+s300_index <- function(V, value, sd_log, creep = 0, creep_step = seq_along(V) - 1,
+                       omega = 1, tau = 0, q = 1, lambda = 1, centred = FALSE) {
+  mult <- if (s300_broken("idx_creep_compound")) (1 + creep)^creep_step else 1 + creep * creep_step
+  pred <- log(mult) + omega * log(V)
+  if (s300_broken("idx_omega_on_creep")) pred <- omega * log(mult * V)
+  if (centred && !s300_broken("idx_no_centre")) {
+    centre <- if (s300_broken("idx_centre_of_logs")) mean(pred) else log(mean(exp(pred)))
+    pred <- pred - centre
+  }
+  pred <- pred + log(q)
+  sigma <- if (s300_broken("idx_sd_added")) sd_log + tau else sqrt(sd_log^2 + tau^2)
+  terms <- -stats::dnorm(log(value), pred, sigma, log = TRUE)
+  if (s300_broken("idx_jacobian")) terms <- terms + log(value)
+  if (!s300_broken("idx_no_lambda")) terms <- lambda * terms
+  list(pred = pred, terms = terms)
+}
+
+# Compositions: the prediction ---------------------------------------------------------
+# `A`: numbers at age of the accumulator, [age, partition]; `key`: a list, one [length,
+# age] matrix per partition; `rebin`: [bin, length]. `legacy` selects the constant in
+# numbers. Value: p.
+s300_expected <- function(A, key, rebin, add_to_comp, legacy = FALSE) {
+  A <- as.matrix(A)
+  parts <- if (s300_broken("pred_first_partition")) 1L else seq_len(ncol(A))
+  at_length <- Reduce(`+`, lapply(parts, function(g) drop(key[[g]] %*% A[, g])))
+  y <- drop(rebin %*% at_length)
+  s300_add_constant(y, add_to_comp, legacy)
+}
+
+s300_add_constant <- function(y, a, legacy) {
+  t <- if (s300_broken("pred_no_guard")) 0 else 1e-30
+  n_bin <- length(y)
+  if (s300_broken("pred_numbers_always")) legacy <- TRUE
+  if (s300_broken("pred_proportions_always")) legacy <- FALSE
+  if (legacy) return((y + a + t / n_bin) / (sum(y + a) + t))
+  p <- (y + t / n_bin) / (sum(y) + t)
+  (p + a) / (1 + n_bin * a)
+}
+
+# Compositions: the density ------------------------------------------------------------
+# The log density as fitted (counts `x`, proportions for the Dirichlet; `p` sums to 1),
+# with all constants. The wrapper is the fitting branch: whatever cells and constants of
+# the data the code passes to its density, it derives them from `x` here.
+s300_logdens <- function(x, n, p, theta = NA, distribution) {
+  if (distribution == "dirichlet") {
+    conc <- n * theta * p
+    if (s300_broken("dens_dir_no_n")) conc <- theta * p
+    return(lgamma(sum(conc)) - sum(lgamma(conc)) + sum((conc - 1) * log(x)))
+  }
+  if (s300_broken("dens_round_counts")) x <- round(x)
+  cells <- if (s300_broken("dens_all_cells_log")) seq_along(x) else which(x > 0)
+  norm <- lgamma(n + 1) - sum(lgamma(x + 1))
+  if (s300_broken("dens_no_norm")) norm <- 0
+  if (distribution == "multinomial") return(norm + sum(x[cells] * log(p[cells])))
+  th <- if (s300_broken("dens_dm_linear")) n * theta else theta
+  x <- x[cells]
+  p <- p[cells]
+  norm + lgamma(th) - lgamma(n + th) + sum(lgamma(x + th * p) - lgamma(th * p))
+}
+
+# Value and gradient of minus the log density in c(log y, log theta), taped, where y is
+# the binned prediction and p follows from it with the constant `a`. `scale` multiplies y
+# (0 gives the all-zero prediction).
+s300_comp_gradient <- function(x, y, theta, a, distribution, legacy = FALSE, scale = 1) {
+  n <- sum(x)
+  if (distribution == "dirichlet") n <- 10
+  f <- function(par) {
+    "[<-" <- RTMB::ADoverload("[<-")
+    "c" <- RTMB::ADoverload("c")
+    z <- exp(par[seq_along(y)]) * scale
+    p <- s300_add_constant(z, a, legacy)
+    -s300_logdens(x, n, p, exp(par[length(y) + 1L]), distribution)
+  }
+  at <- c(log(y), log(if (is.na(theta)) 1 else theta))
+  tape <- RTMB::MakeTape(f, at)
+  list(value = tape(at), gradient = drop(tape$jacobian(at)))
+}
+
+# Compositions: the data ---------------------------------------------------------------
+# One sample: `count` on bins `edges`, the model's length bins `model_edges`, the fields of
+# its likelihood row, and `theta` aside. NULL when the sample is not used. Value: `n`, the
+# effective sample size; `obs`, the counts scaled to it (proportions for the Dirichlet);
+# `edges`, the bins kept; `rebin`, [bin kept, model bin].
+s300_sample <- function(count, edges, model_edges = edges, distribution = "multinomial",
+                        n_cap = NA, var_adjust = 1, add_to_comp = 1e-8, min_size = NA,
+                        max_size = NA, tails = "accumulate", legacy = FALSE) {
+  k <- seq_along(count)
+  lower <- edges[k]
+  first <- if (is.na(min_size)) 1L else match(min_size, lower)
+  last <- if (is.na(max_size)) length(count) else match(max_size, lower)
+  inside <- first:last
+  observed <- tails
+  if (legacy && tails == "truncate") observed <- "accumulate"
+  if (s300_broken("data_truncate_pools")) observed <- "accumulate"
+  if (observed == "accumulate") {
+    y <- count[inside]
+    m <- length(y)
+    y[1L] <- y[1L] + sum(count[k < first])
+    y[m] <- y[m] + sum(count[k > last])
+  } else {
+    y <- count[inside]
+  }
+  total <- sum(y)
+  if (observed != tails && s300_broken("data_legacy_drop_n")) total <- sum(count[inside])
+  if (total == 0) return(NULL)
+  n <- if (s300_broken("data_cap_after_adjust")) {
+    min(total / var_adjust, n_cap, na.rm = TRUE)
+  } else {
+    min(total, n_cap, na.rm = TRUE) / var_adjust
+  }
+  if (s300_broken("data_n_before_truncate") && tails == "truncate") {
+    n <- min(sum(count), n_cap, na.rm = TRUE) / var_adjust
+  }
+  add <- function(p) (p + add_to_comp) / sum(p + add_to_comp)
+  p <- y / sum(y)
+  if (distribution == "dirichlet_multinomial") {
+    if (!legacy) {
+      if (s300_broken("data_dm_adds_constant")) p <- add(p)
+      if (s300_broken("data_dm_rounds_always")) {
+        return(s300_sample(count, edges, model_edges, distribution, n_cap, var_adjust,
+                           add_to_comp, min_size, max_size, tails, TRUE))
+      }
+      obs <- p * n
+    } else {
+      size <- floor(n + 0.5)
+      if (s300_broken("data_round_half_even")) size <- round(n)
+      if (size == 0) return(NULL)
+      obs <- s300_whole(if (s300_broken("data_legacy_dm_no_constant")) p * n else add(p) * n, size)
+      n <- size
+    }
+  } else {
+    if (!(distribution == "multinomial" && s300_broken("data_mult_no_constant"))) p <- add(p)
+    if (distribution == "multinomial") obs <- p * n else {
+      obs <- if (legacy && !s300_broken("data_dir_once")) add(p) else p
+      if (s300_broken("data_dir_twice_always")) obs <- add(add(y / sum(y)))
+    }
+  }
+  # The model's bins to the sample's bins kept, by overlap, uniform within a model bin.
+  from <- edges[first:(last + 1L)]
+  fish_out <- tails == "accumulate" && !s300_broken("data_pred_truncated")
+  if (fish_out) {
+    from[1L] <- min(from[1L], model_edges[1L])
+    from[length(from)] <- max(from[length(from)], model_edges[length(model_edges)])
+  }
+  rebin <- outer(seq_along(inside), seq_len(length(model_edges) - 1L), Vectorize(function(b, l) {
+    max(0, min(from[b + 1L], model_edges[l + 1L]) - max(from[b], model_edges[l])) /
+      (model_edges[l + 1L] - model_edges[l])
+  }))
+  list(n = n, obs = obs, edges = edges[first:(last + 1L)], rebin = rebin)
+}
+
+# Whole counts for rounded fits and residuals (R56): largest remainders to `size`.
+s300_whole <- function(obs, n) {
+  size <- floor(n + 0.5)
+  if (size == 0 || sum(obs) == 0) return(numeric(length(obs)))
+  scaled <- obs / sum(obs) * size
+  if (s300_broken("whole_cellwise")) return(floor(scaled + 0.5))
+  counts <- floor(scaled)
+  o <- order(-(scaled - counts), seq_along(counts))
+  i <- o[seq_len(size - sum(counts))]
+  counts[i] <- counts[i] + 1
+  counts
+}
+
+# Deviations, priors, penalty ----------------------------------------------------------
+# The weighted term of the recruitment deviations `z` (SD `sigma_r`); `b` is the bias
+# adjustment of each, `lambda` the weight of the component.
+s300_recruitment <- function(z, sigma_r, b = rep(1, length(z)), lambda = 1) {
+  term <- -sum(stats::dnorm(z, 0, sigma_r, log = TRUE))
+  if (s300_broken("rec_bias_in_density")) {
+    term <- -sum(stats::dnorm(z, -b * sigma_r^2 / 2, sigma_r, log = TRUE))
+  }
+  if (s300_broken("rec_no_constant")) term <- term - length(z) * log(sqrt(2 * pi))
+  if (s300_broken("rec_b_scales_sd")) term <- -sum(stats::dnorm(z, 0, sigma_r * b, log = TRUE))
+  if (s300_broken("rec_no_lambda")) lambda <- 1
+  lambda * term
+}
+s300_initial <- function(dev, sigma_r, b = rep(1, length(dev)), lambda = 1) {
+  if (s300_broken("init_omitted") || !length(dev)) return(0)
+  if (s300_broken("init_sd_one")) sigma_r <- 1
+  s300_recruitment(dev, sigma_r, b, lambda)
+}
+
+# Priors by element on the estimation scale, as the `priors` table: `distribution`,
+# `par1`, `par2`, `lambda`, `use`; `lambda_prior` is the weight of the component.
+s300_prior <- function(x, distribution, par1, par2, lambda = 1, use = TRUE, lambda_prior = 1) {
+  n <- length(x)
+  if (!n) return(0)
+  distribution <- rep_len(distribution, n)
+  par1 <- rep_len(par1, n)
+  par2 <- rep_len(par2, n)
+  lambda <- rep_len(lambda, n)
+  use <- rep_len(use, n)
+  if (s300_broken("prior_no_lambda")) lambda[] <- 1
+  if (s300_broken("prior_ignores_use")) use[] <- TRUE
+  lp <- vapply(seq_len(n), function(i) {
+    z <- (x[i] - par1[i]) / par2[i]
+    switch(distribution[i],
+      normal = stats::dnorm(x[i], par1[i], par2[i], log = TRUE) -
+        (if (s300_broken("prior_jacobian")) x[i] else 0),
+      student = stats::dt(z, if (s300_broken("prior_student_df")) 4 else 3, log = TRUE) -
+        log(par2[i]),
+      beta = {
+        a <- par1[i] * par2[i]
+        b <- (1 - par1[i]) * par2[i]
+        if (s300_broken("prior_beta_shapes")) {
+          a <- par1[i]
+          b <- par2[i]
+        }
+        stats::dbeta(x[i], a, b, log = TRUE)
+      })
+  }, numeric(1))
+  -sum((lambda * lp)[use]) * lambda_prior
+}
+s300_penalty <- function(penalty, lambda_penalty = 1) {
+  if (s300_broken("penalty_no_lambda")) lambda_penalty <- 1
+  lambda_penalty * sum(penalty)
+}
+
+# The objective ------------------------------------------------------------------------
+# `m`: `index` (list of argument lists of s300_index()), `compositions` (list of records:
+# `component`, `x`, `n`, `p`, `theta`, `distribution`, `lambda`), `z`, `b`, `sigma_r`,
+# `init_dev`, `prior` (argument list of s300_prior(), without lambda_prior), `penalty`,
+# and `lambda`, the weights of the four scalar components. Value: `objective` and
+# `terms`, the seven weighted components by name.
+s300_objective <- function(m) {
+  lambda <- utils::modifyList(list(recruitment = 1, initial_recruitment = 1, prior = 1,
+                                   penalty = 1), as.list(m$lambda))
+  comp <- function(component) {
+    sum(vapply(m$compositions, function(r) {
+      if (r$component != component) return(0)
+      -(r$lambda %||% 1) * s300_logdens(r$x, r$n, r$p, r$theta %||% NA, r$distribution)
+    }, numeric(1)))
+  }
+  terms <- c(
+    recruitment = s300_recruitment(m$z, m$sigma_r, lambda = lambda$recruitment),
+    initial_recruitment = s300_initial(m$init_dev, m$sigma_r,
+                                       lambda = lambda$initial_recruitment),
+    prior = do.call(s300_prior, c(m$prior, lambda_prior = lambda$prior)),
+    penalty = s300_penalty(m$penalty, lambda$penalty),
+    index = sum(unlist(lapply(m$index, function(i) do.call(s300_index, i)$terms))),
+    length_composition = comp("length_composition"),
+    weight_composition = comp(if (s300_broken("obj_weight_as_length")) "length_composition" else
+      "weight_composition"))
+  objective <- if (s300_broken("obj_no_penalty")) sum(terms[names(terms) != "penalty"]) else
+    sum(terms)
+  list(objective = objective, terms = terms)
+}
+
+# Simulation ---------------------------------------------------------------------------
+# `R` draws, one per row, of a sample with binned prediction `y` (before the constant),
+# effective sample size `n`, dispersion `theta` and constant `add_to_comp`, under the
+# preset. Value: counts (proportions for the Dirichlet). The caller sets the seed.
+s300_draw <- function(R, y, n, theta = NA, add_to_comp = 1e-8, distribution, legacy = FALSE) {
+  fitted <- s300_add_constant(y, add_to_comp, legacy)
+  plain <- if (sum(y) > 0) y / sum(y) else rep(1 / length(y), length(y))
+  size <- floor(n + 0.5)
+  if (s300_broken("sim_floor_n")) size <- floor(n)
+  K <- length(y)
+  gammas <- function(shape) {
+    g <- matrix(stats::rgamma(R * K, rep(shape, each = R)), R, K)
+    if (!s300_broken("sim_dir_zeros")) g[g == 0] <- .Machine$double.xmin
+    g / rowSums(g)
+  }
+  if (distribution == "dirichlet") {
+    return(gammas(n * theta * if (s300_broken("sim_dir_no_constant")) plain else fitted))
+  }
+  if (distribution == "multinomial" || (legacy && !s300_broken("sim_legacy_dm_fitted"))) {
+    p <- if (s300_broken("sim_constant_again")) fitted else plain
+    probs <- matrix(p, R, K, byrow = TRUE)
+    if (distribution == "dirichlet_multinomial") probs <- gammas(theta * p)
+  } else {
+    p <- if (s300_broken("sim_dm_no_constant")) plain else fitted
+    probs <- if (s300_broken("sim_dm_as_mult")) matrix(p, R, K, byrow = TRUE) else gammas(theta * p)
+  }
+  t(apply(probs, 1L, function(q) stats::rmultinom(1L, size, q)))
+}
+# `R` draws of the `n_z` recruitment or initial-age deviations, one per row.
+s300_draw_deviations <- function(R, n_z, sigma_r, b = rep(1, n_z)) {
+  mean <- if (s300_broken("sim_dev_bias")) -b * sigma_r^2 / 2 else rep(0, n_z)
+  matrix(stats::rnorm(R * n_z, mean, sigma_r), R, n_z, byrow = TRUE)
+}
+# `R` draws of the log index values with log predictions `pred`.
+s300_draw_index <- function(R, pred, sd_log, tau = 0) {
+  sigma <- if (s300_broken("sim_index_no_tau")) sd_log else sqrt(sd_log^2 + tau^2)
+  matrix(stats::rnorm(R * length(pred), pred, sigma), R, length(pred), byrow = TRUE)
+}
+
+# Residuals ----------------------------------------------------------------------------
+# One-step-ahead residuals of one sample, cells in bin order: whole counts `x`
+# (proportions for the Dirichlet). The caller sets the seed.
+s300_residual <- function(x, n, p, theta = NA, distribution) {
+  K <- length(x)
+  vapply(seq_len(K), function(k) {
+    if (k == K) return(stats::rnorm(1L))
+    before <- sum(x[seq_len(k - 1L)])
+    rest <- if (s300_broken("resid_marginal")) 1 else sum(p[k:K])
+    later <- sum(p[(k + 1L):K])
+    if (distribution == "dirichlet") {
+      conc <- n * theta * p
+      left <- if (s300_broken("resid_dir_marginal")) 1 else 1 - before
+      return(stats::qnorm(stats::pbeta(x[k] / left, conc[k], sum(conc[(k + 1L):K]))))
+    }
+    size <- n - before
+    if (s300_broken("resid_marginal")) size <- n
+    if (size == 0) return(stats::rnorm(1L))
+    d <- 0:size
+    pd <- if (distribution == "multinomial" || s300_broken("resid_dm_as_mult")) {
+      stats::dbinom(d, size, if (s300_broken("resid_marginal")) p[k] else p[k] / rest)
+    } else {
+      a <- theta * p[k]
+      b <- theta * later
+      exp(lchoose(size, d) + lbeta(d + a, size - d + b) - lbeta(a, b))
+    }
+    lo <- sum(pd[d < x[k]])
+    hi <- lo + pd[d == x[k]]
+    if (s300_broken("resid_upper_end")) return(stats::qnorm(min(1, hi + 0.01)))
+    u <- stats::runif(1L, lo, hi)
+    stats::qnorm(min(max(u, .Machine$double.xmin), 1 - 1e-16))
+  }, numeric(1))
+}
+
+# One-step-ahead residuals of index values whose log prediction is `mu` + u, with one
+# random effect u ~ N(0, re_sd) and observation SD `sd`: the index density inside an
+# RTMB model, as the engine runs it.
+s300_index_residuals <- function(logvalue, sd, mu = 0, re_sd = 1) {
+  data <- list(y = logvalue)
+  f <- function(par) {
+    y <- data$y
+    y <- RTMB::OBS(y)
+    nll <- -RTMB::dnorm(par$u, 0, re_sd, log = TRUE)
+    sigma <- if (s300_broken("resid_index_wrong_sd")) sd * 1.1 else sd
+    nll - sum(RTMB::dnorm(y, mu + par$u, sigma, log = TRUE))
+  }
+  environment(f) <- list2env(list(data = data, mu = mu, sd = sd, re_sd = re_sd,
+                                  s300_broken = s300_broken), parent = globalenv())
+  obj <- RTMB::MakeADFun(f, list(u = 0), random = "u", silent = TRUE)
+  if (s300_broken("resid_index_unconditional")) return((logvalue - mu) / sqrt(sd^2 + re_sd^2))
+  obj$fn(obj$par)
+  RTMB::oneStepPredict(obj, observation.name = "y", method = "oneStepGaussianOffMode",
+                       trace = FALSE)$residual
+}
+
+# Configurations (these call opal) -----------------------------------------------------
+s300_quiet <- function(x) suppressMessages(suppressWarnings(x))
+
+# The engine's `priors` table of a configuration and its engine parameters. STAND-IN for
+# R57: opal's table has a row per element; under the default preset the rows of one map
+# level are cut to the first.
+s300_inputs <- function(cfg) {
+  e <- s300_quiet(.opal_engine_inputs(cfg))
+  default <- .opal_setting(cfg, "preset") != "legacy"
+  if (s300_broken("r57_legacy_once")) default <- TRUE
+  if (s300_broken("r57_default_per_element")) default <- FALSE
+  if (default) {
+    p <- e$priors
+    level <- vapply(seq_len(nrow(p)), function(i) {
+      m <- e$map[[p$parameter[i]]]
+      if (is.null(m) || is.na(m[p$position[i]])) paste(p$parameter[i], p$position[i]) else
+        paste(p$parameter[i], "level", as.integer(m[p$position[i]]))
+    }, "")
+    if (!s300_broken("r57_no_check")) {
+      for (l in unique(level)) {
+        r <- p[level == l, ]
+        if (nrow(unique(r[c("distribution", "par1", "par2", "lambda")])) > 1L) {
+          rows <- cfg$parameters[!is.na(cfg$parameters$share), ]
+          stop("Shared rows with different priors: ",
+               paste(rows$target, rows$version, collapse = ", "), call. = FALSE)
+        }
+      }
+    }
+    e$priors <- p[!duplicated(level), ]
+  }
+  e
+}
+# Minus the log prior of a configuration, every parameter moved by `shift` from its start.
+s300_prior_of <- function(cfg, shift = 0) {
+  e <- s300_inputs(cfg)
+  p <- e$priors
+  x <- vapply(seq_len(nrow(p)), function(i) e$parameters[[p$parameter[i]]][p$position[i]], 1)
+  s300_prior(x + shift, p$distribution, p$par1, p$par2, p$lambda, p$use,
+             e$options$lambda_prior)
+}
+# The number of prior terms of one engine parameter.
+s300_prior_count <- function(cfg, parameter) {
+  p <- s300_inputs(cfg)$priors
+  sum(p$parameter == parameter & p$use & p$lambda > 0)
+}
+# Setup of a configuration, as a user runs it. STAND-IN for the R57 check.
+s300_setup <- function(cfg) {
+  s300_quiet(opal_setup(cfg))
+  s300_inputs(cfg)
+}
