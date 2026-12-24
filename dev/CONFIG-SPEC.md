@@ -2449,6 +2449,12 @@ The class is `opal_<id>`. All but the two `*_at_bounds` warnings also carry
 `opal_condition`. The remaining warnings and errors of these functions have no
 id.
 
+The checks that only inform (`composition_no_catch`, `setup_dm_integerization`,
+`setup_truncate_tails`, `setup_bias_adjustment`, `bias_adjust_below_one` and
+`init_bias_adj_default`) never stop a preparation, a setup or a fit, and say
+nothing where they cannot read the data. Fleets and steps in a data list are read as subscripts, as the
+likelihood reads them (step 12.5 is step 12).
+
 | Id | Kind | Raised when |
 |---|---|---|
 | `attach_eval_error` | E | `opal_fit()` or `opal_attach_fit()`: at `opt$par` the objective is not finite or does not reproduce `opt$objective`. In `opal_fit()` with random effects this first failure is retried when the fitted random effects are finite (next row); if the retry fails too, the error has no id |
