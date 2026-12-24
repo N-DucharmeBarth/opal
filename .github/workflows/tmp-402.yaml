@@ -1,7 +1,7 @@
 on:
   push:
-    branches: [tmp-402-reference]
-name: tmp-402
+    branches: [tmp-402-repair-check]
+name: tmp-402-repair
 permissions:
   contents: read
 jobs:
@@ -29,9 +29,9 @@ jobs:
       - uses: ./.github/actions/setup-opal-env
       - name: Install opal 0.2.1 in its own library
         run: Rscript dev/install-reference-library.R "$OPAL_REFERENCE_LIBRARY"
-      - name: The other version
-        run: git worktree add ../opal-dev abd9c282cce3c9f3f29d69b02fd59a3ad46d3b3b && git worktree add ../opal-head fe93a76721bf846194d1c664b77c0261bbf9dccc
-      - name: Order of the recruitment prior
+      - name: The repaired test file
         run: |
+          git worktree add ../opal-rep 9d09865bdd600db6ff5199aa161e4a59ef9d7928
+          cd ../opal-rep
           lscpu | grep 'Model name'
-          Rscript dev/tmp402/order.R
+          Rscript -e 'r <- as.data.frame(testthat::test_local(filter="^reference", stop_on_failure=FALSE, reporter="check")); cat("REPAIRED checks", sum(r$nb), "failed", sum(r$failed), "errors", sum(r$error), "skipped", sum(r$skipped), "\n")'
