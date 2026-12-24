@@ -25,3 +25,37 @@ Chain 4: Gradient evaluation took 0.034546 seconds
 Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 345.46 seconds.
 Chain 4: Adjust your expectations accordingly!
 Chain 4: Iteration:   1 / 300 [  0%]  (Warmup)
+Chain 3: Iteration: 100 / 300 [ 33%]  (Warmup)
+Chain 4: Iteration: 100 / 300 [ 33%]  (Warmup)
+Chain 2: Iteration: 100 / 300 [ 33%]  (Warmup)
+Chain 1: Iteration: 100 / 300 [ 33%]  (Warmup)
+Chain 3: Iteration: 151 / 300 [ 50%]  (Sampling)
+Chain 4: Iteration: 151 / 300 [ 50%]  (Sampling)
+Chain 1: Iteration: 151 / 300 [ 50%]  (Sampling)
+Chain 2: Iteration: 151 / 300 [ 50%]  (Sampling)
+Chain 3: Iteration: 250 / 300 [ 83%]  (Sampling)
+Chain 4: Iteration: 250 / 300 [ 83%]  (Sampling)
+Chain 1: Iteration: 250 / 300 [ 83%]  (Sampling)
+Chain 2: Iteration: 250 / 300 [ 83%]  (Sampling)
+Chain 3: Iteration: 300 / 300 [100%]  (Sampling)
+Chain 3:  Elapsed Time: 3137.7 seconds (Warm-up)
+Chain 3:                3355.3 seconds (Sampling)
+Chain 3:                6493 seconds (Total)
+Warning: unable to access index for repository https://cloud.r-project.org/src/contrib:   cannot open URL 'https://cloud.r-project.org/src/contrib/PACKAGES' Warning message: failed to bootstrap renv: the project will not be loaded. Reason: failed to download: All download methods failed Use `renv::activate()` to re-initialize the project. 
+Chain 4: Iteration: 300 / 300 [100%]  (Sampling)
+Chain 4:  Elapsed Time: 3143.41 seconds (Warm-up)
+Chain 4:                3510.99 seconds (Sampling)
+Chain 4:                6654.41 seconds (Total)
+Warning: unable to access index for repository https://cloud.r-project.org/src/contrib:   cannot open URL 'https://cloud.r-project.org/src/contrib/PACKAGES' Warning message: failed to bootstrap renv: the project will not be loaded. Reason: failed to download: All download methods failed Use `renv::activate()` to re-initialize the project. 
+Chain 1: Iteration: 300 / 300 [100%]  (Sampling)
+Chain 1:  Elapsed Time: 3731.11 seconds (Warm-up)
+Chain 1:                3212.95 seconds (Sampling)
+Chain 1:                6944.06 seconds (Total)
+Warning: unable to access index for repository https://cloud.r-project.org/src/contrib:   cannot open URL 'https://cloud.r-project.org/src/contrib/PACKAGES' Warning message: failed to bootstrap renv: the project will not be loaded. Reason: failed to download: All download methods failed Use `renv::activate()` to re-initialize the project. 
+Chain 2: Iteration: 300 / 300 [100%]  (Sampling)
+Chain 2:  Elapsed Time: 3773.64 seconds (Warm-up)
+Chain 2:                3184.95 seconds (Sampling)
+Chain 2:                6958.59 seconds (Total)
+
+
+14:21:41 metric-stan: 7077 s
