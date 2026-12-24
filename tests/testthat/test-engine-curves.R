@@ -195,7 +195,11 @@ test_that("a form's function that returns something else is an error that names 
     changed <- forms
     changed[[quantity]]$forms[[form]]$engine <- engine
     local_mocked_bindings(.opal_forms = changed)
-    error <- expect_error(.opal_engine(e$parameters, e), "has to return")
+    error <- expect_error({
+      .opal_engine_curves(e$parameters, e)
+      .opal_engine_curve(which(e$versions$quantity == "stock_recruit"), NULL, e$parameters, e,
+                         list(spawning_per_recruit = 1))
+    }, "has to return")
     text <- conditionMessage(error)
     expect_match(text, sprintf("form \"%s\" of %s (version '", form, quantity), fixed = TRUE)
     expect_match(text, message, fixed = TRUE)
@@ -228,10 +232,12 @@ test_that("a form's function that returns something else is an error that names 
 
   # The check reads no value: a form with it is on the tape.
   changed <- forms
-  changed$growth$forms$von_bertalanffy$engine <- growth()
+  changed$growth$forms$von_bertalanffy$engine <- function(x, par, options) {
+    growth(length = x * exp(par$log_L1))(x, par, options)
+  }
   local_mocked_bindings(.opal_forms = changed)
   F <- RTMB::MakeTape(function(p) {
-    .opal_engine(replace(e$parameters, "log_B0", list(p)), e)$spawning_output[1]
-  }, e$parameters$log_B0)
-  expect_equal(F$jacobian(e$parameters$log_B0)[1], exp(e$parameters$log_B0), tolerance = 1e-8)
+    .opal_engine_curves(replace(e$parameters, "log_L1", list(p)), e)$biology[[1]]$length
+  }, log(20))
+  expect_equal(F$jacobian(log(20))[, 1], 20 * 1:6)
 })

@@ -192,14 +192,14 @@ test_that("an owned interval is followed by the survival of the rest of the step
 
 test_that("survival factors: by biology, one for intervals that differ by rounding", {
   events <- data.frame(kind = c("survival", "removal", "survival", "survival", "survival"),
-                       fraction = c(0.1, 0.4, 0.4, 0.4, 0), biology = c(1L, 1L, 1L, 2L, 1L),
-                       fraction_end = c(0.4, NA, 0.7, 0.7, 1))
-  expect_false(0.4 - 0.1 == 0.7 - 0.4)
+                       fraction = c(0, 0.4, 0.9999, 0.9999, 0), biology = c(1L, 1L, 1L, 2L, 1L),
+                       fraction_end = c(0.0001, NA, 1, 1, 1))
+  expect_false(1 - 0.9999 == 0.0001)
   curves <- list(biology = list(list(natural_mortality = c(1, 2)),
                                 list(natural_mortality = c(3, 4))))
   x <- .opal_walk_survival_factors(events, curves)
   expect_identical(x$id, c(1L, NA, 1L, 2L, 3L))
-  expect_equal(x$factor, list(exp(-0.3 * 1:2), exp(-0.3 * 3:4), exp(-1:-2)))
+  expect_equal(x$factor, list(exp(-1e-4 * 1:2), exp(-1e-4 * 3:4), exp(-1:-2)))
 })
 
 test_that("rows of settlement: their shares and their deviations", {
