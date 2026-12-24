@@ -221,6 +221,7 @@
   total <- sum(count)
   if (total == 0) return(NULL)
   n <- min(total, lik$n_cap, na.rm = TRUE) / lik$var_adjust
+  empty <- sum(count == 0)
   add_constant <- function(p) (p + lik$add_to_comp) / sum(p + lik$add_to_comp)
   p <- count / total
   if (lik$distribution == "dirichlet_multinomial") {
@@ -231,7 +232,7 @@
   }
   p <- add_constant(p)
   if (lik$distribution == "multinomial") return(list(n = n, obs = p * n))
-  list(n = n, obs = if (legacy) add_constant(p) else p)
+  list(n = n, obs = if (legacy) add_constant(p) else p, empty = empty)
 }
 
 # A message for each fleet and type whose samples have fish, but none inside the size range.
@@ -248,6 +249,22 @@
       samples$type[k[1]], samples$fleet[k[1]], paste(range, collapse = ", "),
       if (r$tails == "truncate") "they are not used" else "all fish go to the end bins"))
   }
+}
+
+# A message that counts the empty bins of the Dirichlet samples, by fleet and type. A
+# Dirichlet reads the constant put there as a measurement (ENGINE-SPEC 13.1, 2026-12-24).
+.opal_engine_message_empty <- function(records, samples) {
+  empty <- vapply(records, function(x) x$empty %||% 0L, 1L)
+  k <- vapply(records, `[[`, 1L, "sample")[empty > 0]
+  if (!length(k)) return(invisible(NULL))
+  count <- tapply(empty[empty > 0], paste0(samples$type[k], " samples of '", samples$fleet[k], "'"),
+                  sum)
+  .opal_inform("setup_dirichlet_empty", paste0(
+    "Dirichlet compositions have empty bins, which get the constant add_to_comp: ",
+    .opal_enumerate(paste(count, "in the", names(count)), 10L), ". The Dirichlet reads it as a ",
+    "measured proportion, so the weight of these samples depends on it. Pool the tails with ",
+    "min_size and max_size (tails = \"accumulate\") or use wider bins, or choose add_to_comp ",
+    "knowing this."))
 }
 
 # One row per composition sample used, in order of time, fleet and type, with its `step`
@@ -316,6 +333,7 @@
     .opal_engine_message_outside(s[k, , drop = FALSE], lik[k, , drop = FALSE], fish[k], inside[k])
   }
 
+  .opal_engine_message_empty(records, s)
   i <- vapply(records, `[[`, 1L, "sample")
   n <- vapply(records, function(x) as.numeric(x$n), 1)
   obs <- lapply(records, `[[`, "obs")
