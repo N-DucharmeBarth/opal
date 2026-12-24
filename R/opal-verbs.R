@@ -800,6 +800,27 @@ spawning <- function(cfg, pool = "stock", group = "all", fraction = NULL,
 #' whose samples may have been capped before the import. A prepared data list
 #' given straight to [opal_obj()] is not checked.
 #'
+#' **Choosing a composition likelihood.** An empty bin means something else to
+#' each distribution.
+#' * The multinomial reads the fish that there are; with the default
+#'   `add_to_comp` an empty bin adds next to nothing.
+#' * The Dirichlet-multinomial reads a trace of fish in an empty bin as
+#'   evidence. Keep the small default of `add_to_comp`: a large one biases the
+#'   fit.
+#' * The Dirichlet cannot have a proportion of 0. An empty bin gets
+#'   `add_to_comp`, which then counts as a measured proportion. An example: the
+#'   expected shares of five bins are 0.10, 0.33, 0.41, 0.155 and 0.005, and
+#'   the observed ones 0.10, 0.35, 0.40, 0.15 and 0. The sample size that this
+#'   sample supports is 315 when `add_to_comp` is 1e-3, 81 when it is 1e-5 and
+#'   37 when it is 1e-8; with the last two bins pooled it is 1,454. So pool
+#'   the tails (`min_size` and `max_size` with `tails = "accumulate"`), use
+#'   wider bins when bins in the middle are empty, or choose the constant
+#'   knowing this.
+#'
+#' The Dirichlet is a density of proportions, the other two are probabilities
+#' of numbers of fish, so objective values of a model with the one and with the
+#' other cannot be compared.
+#'
 #' @param object An [opal_config()] object.
 #' @param component `"index"`, `"length_composition"`,
 #'   `"weight_composition"`, `"recruitment"`, `"initial_recruitment"`,
@@ -826,6 +847,7 @@ spawning <- function(cfg, pool = "stock", group = "all", fraction = NULL,
 #'   Its counts are rounded to whole numbers, which can narrow small samples;
 #'   [opal_setup()] names the fitted fleets where this is noticeable
 #'   (`opal_setup_dm_integerization`).
+#'   See "Choosing a composition likelihood".
 #' @param use `FALSE` leaves the target's data out of the likelihood.
 #' @param add_to_comp Compositions: constant added to proportions, `>= 0`. On
 #'   this engine the predicted side adds it to the predicted catch in the
