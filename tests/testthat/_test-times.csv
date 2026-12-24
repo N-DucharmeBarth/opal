@@ -2,7 +2,7 @@
 # Source: hosted run 50146780424 (fork tmp-329-gemini-baseline, ubuntu-22.04 GitHub-hosted runner, R release), dev 80a27ec plus the #329 tests, 2026-12-17.
 # #337 (local, R 4.6.2): test-opal-setup.R, test-opal-legacy.R and test-selectivity-units.R are measured locally, not from a hosted run; the PR refreshes them from its test-times artifact.
 # #307 (local, R 4.6.2): test-reference-0.2.1.R and test-reference-harness.R are measured locally without the reference library; refresh from the test-times artifact.
-# main-into-dev 0.2.4 (local, R 4.6.2, 2026-12-23): the 28 files of bias-adjustment*, composition-no-catch, fit-start-warnings, form-registry, io-yft-matches/new-interface*, length-grid, model-signature, setup-start-messages, simulate-random-effects, spec-349 to spec-380, truncate-tails and verb-gaps are measured locally, about 1.2 times slower than the hosted run; refresh from the test-times artifact.
+# main-into-dev 0.2.4 (local, R 4.6.2, 2026-12-24): the 38 files of bias-adjustment*, composition-no-catch, fit-start-warnings, form-registry, informing-checks, io-yft-matches/new-interface*, length-grid, model-signature, outputs-by-name, setup-start-messages, simulate-random-effects, spec-348 to spec-380, truncate-tails and verb-gaps are measured locally, about 1.2 times slower than the hosted run; refresh from the test-times artifact.
 # Refresh: see "Test-time budget" in .github/CONTRIBUTING.md.
 "file","seconds","test_seconds","expectations"
 "test-assessment-regressions.R",0.18,0.16,16
@@ -11,11 +11,11 @@
 "test-attach-diagnostics.R",0.59,0.59,18
 "test-attach-random-start.R",6.3,6.2,57
 "test-benchmark-models.R",0.85,0.82,190
-"test-bias-adjustment-config.R",10.61,10.59,11
-"test-bias-adjustment-defaults.R",48.37,48.33,43
+"test-bias-adjustment-config.R",9.48,9.47,12
+"test-bias-adjustment-defaults.R",47.4,47.36,87
 "test-bias-adjustment-fixed.R",7.25,7.23,63
 "test-bias-adjustment-one-refit.R",29.16,29.15,11
-"test-bias-adjustment-shared.R",2.46,2.44,23
+"test-bias-adjustment-shared.R",2.55,2.54,23
 "test-bias-adjustment.R",24.87,24.84,49
 "test-biological-validation.R",1.27,1.26,19
 "test-blas-check.R",0.96,0.94,32
@@ -34,7 +34,7 @@
 "test-dynamics.R",0.11,0.08,22
 "test-elapsed-time.R",0.38,0.38,13
 "test-fit-start-jitter.R",3.09,3.07,106
-"test-fit-start-warnings.R",2.89,2.88,9
+"test-fit-start-warnings.R",31.74,31.73,49
 "test-fit-verbose.R",1.77,1.76,45
 "test-form-registry.R",22.29,22.16,846
 "test-golden-opaka.R",3.68,3.66,104
@@ -42,6 +42,7 @@
 "test-growth.R",6.39,6.29,211
 "test-harvest-rate-consistency.R",0.71,0.7,99
 "test-hessian-pd.R",2.91,2.9,38
+"test-informing-checks.R",19.95,19.85,1954
 "test-initial-devs.R",0.03,0.02,6
 "test-initial-harvest.R",0.16,0.15,39
 "test-io-yft-matches-0.2.0.R",0.02,0.01,2
@@ -78,6 +79,7 @@
 "test-opal-units.R",0.47,0.44,108
 "test-opal-verbs.R",2.11,2.03,224
 "test-osa-residuals.R",22.3,22.27,101
+"test-outputs-by-name.R",43.34,43.24,187
 "test-parameters.R",0.06,0.06,19
 "test-performance-gates.R",0.82,0.81,46
 "test-plot-opal-data.R",18.48,18.43,219
@@ -103,11 +105,19 @@
 "test-setup-start-messages.R",152.47,152.33,407
 "test-sex-ratio.R",2,1.99,6
 "test-simulate-random-effects.R",11.66,11.63,48
-"test-spec-338-catch.R",3.91,3.84,137
+"test-spec-338-catch.R",3.13,3.09,142
 "test-spec-338-docs.R",3.21,3.17,26
 "test-spec-338-errors.R",10.48,10.42,163
 "test-spec-338-makeadfun-args.R",0.83,0.76,60
 "test-spec-338-rename.R",4.11,4.05,97
+"test-spec-348-age.R",1.95,1.93,31
+"test-spec-348-arguments.R",0.69,0.68,1
+"test-spec-348-bounds.R",2.96,2.95,32
+"test-spec-348-estimates.R",10.3,10.28,68
+"test-spec-348-legacy.R",3.29,3.28,39
+"test-spec-348-names.R",4.05,4.03,25
+"test-spec-348-outputs.R",6.82,6.81,32
+"test-spec-348-random.R",4.82,4.81,32
 "test-spec-349-osa-include.R",30.66,30.63,108
 "test-spec-356-simulate-random-effects.R",16.42,16.41,17
 "test-spec-358-init-bias-adj.R",5.02,5,17
@@ -120,6 +130,6 @@
 "test-spec-380-truncate-tails.R",2.79,2.73,99
 "test-string-options.R",23.76,23.73,145
 "test-test-times-report.R",3.62,3.59,61
-"test-truncate-tails.R",97.54,97.5,67
+"test-truncate-tails.R",14.61,14.58,69
 "test-utils.R",0.07,0.06,13
 "test-verb-gaps.R",6.67,6.6,139
