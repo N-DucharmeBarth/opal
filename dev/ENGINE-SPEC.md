@@ -358,7 +358,17 @@ CONFIG-SPEC section 5.6 says (`.opal_version_lookup()`).
 
 **R15.** A curve is computed once per version and looked up by row, never
 copied per step or per fleet. The walk takes the version from the event's
-rows, so a curve that changes by step needs no change to the walk.
+rows, so a curve that changes by step needs no change to the walk. The curve is
+made by the function that the registry names in the form's `engine` field. Each
+quantity has one set of arguments, `f(x, par, options)`, listed at the top of
+`R/opal-forms.R` (#384): a new form of growth, natural mortality or recruitment
+is an entry and a function.
+
+*(proposed, #299)* **Starting values of a new form** of growth or catchability:
+the entry's `init` may be a list named by parameter, in the units of the table.
+`form()` writes those rows and asks by name for a parameter that has none, as
+it does now; it never assumes 0. This is built with the first form that needs it
+(#384).
 
 **R16. `share` across versions stays.** `parameters.share` remains valid
 between rows of different versions after stage 1b: rows with one label are one
