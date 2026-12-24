@@ -52,6 +52,7 @@ setup_catalogue_elsewhere <- c(
   setup_inputs_unavailable = "test-engine-inputs.R",
   setup_composition_snapshot = "test-engine-records.R",
   setup_composition_outside = "test-engine-records.R",
+  setup_dirichlet_empty = "test-engine-objective.R",
   setup_spawning_youngest = "test-engine-walk.R",
   setup_spawning_youngest_only = "test-engine-walk.R")
 
