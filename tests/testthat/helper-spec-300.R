@@ -410,3 +410,11 @@ s300_setup <- function(cfg) {
   s300_quiet(opal_setup(cfg))
   s300_inputs(cfg)
 }
+# The records of the observations and the weights of the scalar components that setup
+# makes (opal's code, #298).
+s300_records <- function(cfg) {
+  e <- s300_quiet(.opal_engine_inputs(cfg))
+  names <- c("recruitment", "initial_recruitment", "prior", "penalty")
+  list(compositions = e$composition_records, index = e$index_records,
+       weights = setNames(e$options[paste0("lambda_", names)], names))
+}
