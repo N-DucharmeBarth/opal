@@ -221,14 +221,14 @@ biomass in their product, rates per step, ages in steps.
 | `versions`, `version_index` | version of a quantity; and the version of each target, step and partition |
 | `version_values` | value of a version: its `index` (slot, age class or bin), and the `parameter` and `position` that hold it, in `parameters` or `constants`. The `index` of a K multiplier counts from the model's first age: its age in steps is `index + first_age - 1` (`options`), while the ages of growth start at `first_growth_age` |
 | `biology` | biology version |
-| `initial_removals` | fleet with an initial F: its position in `log_init_F_f`, and its selectivity version at step 1 (R23) |
+| `initial_removals` | fleet with an initial F: its position in the `log_init_F_f` of `source` (`"parameters"` or `"constants"`), and its selectivity version at step 1 (R23) |
 | `initial_ages` | initial deviation: age class, position in `init_rdev_a` and bias adjustment |
-| `settlement` | settlement event: step, deviation row, pool, partition set and share |
+| `settlement` | settlement event: step, `spawning_record` (the `ref` of the spawning record its recruits come from), deviation row, pool, partition set and share |
 | `deviation_map` | entry of M (section 7) |
 | `parameters`, `map`, `bounds`, `priors`, `random`, `phases` | as today, from the `parameters` and `phases` tables; each parameter is a vector |
 | `constants` | input that 0.2.0 holds as data (M, maturity, ...): the same shape as `parameters`, so that estimating one later only moves it |
 | `index_obs`, `comp_obs` | flat vectors of the observations (R7) |
-| `options` | resolved choice (R4) |
+| `options` | resolved choice (R4), among them `catch_method`, `penalty_reads` (R29: `"largest_rate"`; `"sum_of_rates"` under the legacy preset), and `cap_eps` and `catch_penalty_eps`, the `eps` of the cap and of the penalty (section 5), both 0.001 and no settings |
 
 *(proposed, #298)* `opal_setup()` makes these tables for every configuration, so
 that what is wrong with them is reported there. It stores them as
@@ -313,7 +313,9 @@ catch, one index, one composition of a survey and one of longline. `ref` of a
 **R13.** *(proposed, #296)* The table starts with a `spawning` record at step
 0 (the initial state, 0.2.0's first spawning biomass; fraction 1, the start of
 step 1) and ends with the `terminal` record. There is therefore one more
-spawning record than there are steps.
+spawning record than there are steps. Which record a settlement reads stands
+in `settlement$spawning_record`: setup decides it (in stage 1b the latest one,
+record s + 1 in step s), so that a delay or a pool (stage 7) changes setup only.
 
 **R14. Rows that span two model years.** With `year_start_month` other than 1,
 an annual index or composition row belongs to the model year that contains its
@@ -386,7 +388,9 @@ mean length and SD at age, the age-length key, weight, M, and spawning
 potential at age. In stage 1b every event uses biology at the start of the
 step, so there is one row per combination of these versions.
 All partitions share one group in stage 1b, so an event or record names one
-row; the sex partition (stage 11a) says how it names one per partition.
+row; the sex partition (stage 11a) says how it names one per partition. Until
+then the builder of the tables stops if a biology row does not cover all
+partitions, and if there are fewer than two age classes.
 A vector at length is converted by the key when its version's `basis` is
 `"length"`; its length is never used to guess.
 
@@ -417,6 +421,7 @@ so (#301).
 | `accumulator` | int | Row number |
 | `fleet` | chr | |
 | `form` | chr | `"snapshot"` or `"catch_weighted"` |
+| `selectivity` | int | Selectivity version of a snapshot; NA for a catch-weighted one, which has that of the `removals` |
 | `open`, `close` | int | First and last event that adds to it; NA when none does (a legacy sample in a step without catch, R18): the accumulator exists and stays 0 |
 
 `composition_records`: `record`, `accumulator`, `component`, `n` (effective
@@ -514,8 +519,8 @@ after it: a helper that is given z, evaluates its density and then uses the
 same argument can stop too. Every random effect added later follows this
 order.
 
-`k` is the latest spawning record: recruits come from the spawning output
-of the same step boundary, before they enter. `SB` at a step boundary is
+`k` is the settlement row's `spawning_record`: in stage 1b recruits come from
+the spawning output of the same step boundary, before they enter. `SB` at a step boundary is
 taken after ageing, with age class 1 still empty. Settlement adds to the class:
 several settlement events in a step (stage 7) then need no other rule.
 
@@ -534,7 +539,10 @@ as `initial_f` x `dt` (the scale of `log_init_F_f`, R19), however many pulses
 the step has *(proposed, #296)*. Under the legacy preset it acts once per
 season, as in 0.2.0. The engine reads the number of applications from
 `options$initial_f_pulses` (1; `n_season` under the legacy preset, each with
-that share of F).
+that share of F). A fleet with no `initial_f` row removes nothing under the
+default preset. Under the legacy preset it has the initial F of 0.2.0, 1e-8,
+held in `constants$log_init_F_f`: without it the spawning output of
+`opal_baseline` differs from 0.2.0's by up to 1e-6.
 
 **R24.** One survivorship function serves the initial state, the unfished
 state, `opal_msy()` and projections (invariant 11).
@@ -1373,6 +1381,7 @@ Proposed, by the issue that settles each:
 | CONFIG-SPEC has no value of `biology_timing` that says "start of step". A seasonal model saved in 1b would change when `"auto"` means biology at the event | before #308; a new value, or a rule for old configurations |
 | With a settlement delay d, what do the first d settlements read? Their spawning events lie before the first step, and `recruitment_deviation` has no row for them. Proposed: the spawning output of the initial state, deviation 0 and b = 0. Deviations whose recruits settle after the last step have no data and are fixed at 0. In stage 1b the delay is 0 | stage 7 |
 | Deviations by pool or settlement group need several blocks of z, each with its density; `deviation_map` has no column for one | stage 7 |
+| The cap has one factor per removal event. With several areas, a catch that cannot be taken in one area would then cut the catch of every area. One factor per area, or per group of fleets that share fish? | stage 11b |
 | Splitting an owned interval at events inside it; the order of a pulse and an owning removal at the same fraction | stage 10 |
 | Is the deviation z sampled as it is, or scaled by `sigma_r`, under MCMC? | #351 with #361 |
 | Default treatment of deviations at the ends of the series | #362 (section 11) |
