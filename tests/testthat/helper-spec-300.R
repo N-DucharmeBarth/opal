@@ -272,7 +272,16 @@ s300_objective <- function(m) {
 # `R` draws, one per row, of a sample with binned prediction `y` (before the constant),
 # effective sample size `n`, dispersion `theta` and constant `add_to_comp`, under the
 # preset. Value: counts (proportions for the Dirichlet). The caller sets the seed.
-s300_draw <- function(R, y, n, theta = NA, add_to_comp = 1e-8, distribution, legacy = FALSE) {
+# `lambda`: the weight of the sample's likelihood row; `name`: its fleet, for warnings.
+s300_draw <- function(R, y, n, theta = NA, add_to_comp = 1e-8, distribution, legacy = FALSE,
+                      lambda = 1, name = "") {
+  weighted <- distribution == "multinomial" ||
+    (distribution == "dirichlet_multinomial" && s300_broken("lambda_on_dm"))
+  if (lambda == 0 || (!weighted && lambda != 1)) {
+    warning("Simulated without the weight: '", name, "'.", call. = FALSE)
+  }
+  factor <- if (weighted && lambda > 0) lambda else 1
+  if (!s300_broken("lambda_after_rounding")) n <- n * factor
   fitted <- s300_add_constant(y, add_to_comp, legacy)
   plain <- if (sum(y) > 0) y / sum(y) else rep(1 / length(y), length(y))
   # The size of each draw: n rounded up with its fraction as probability (2026-12-24).
@@ -282,6 +291,7 @@ s300_draw <- function(R, y, n, theta = NA, add_to_comp = 1e-8, distribution, leg
   if (s300_broken("sim_round_nearest")) size <- rep(floor(n + 0.5), R)
   if (s300_broken("sim_round_up")) size <- rep(ceiling(n), R)
   if (s300_broken("sim_round_reversed")) size <- ceiling(n) - (up < f)
+  if (s300_broken("lambda_after_rounding")) size <- floor(size * factor + 0.5)
   K <- length(y)
   gammas <- function(shape) {
     g <- matrix(stats::rgamma(R * K, rep(shape, each = R)), R, K)
@@ -315,7 +325,8 @@ s300_simulate_set <- function(samples, legacy = FALSE) {
   end <- cumsum(bins)
   records <- data.frame(sample = used, obs_start = end - bins + 1L, obs_end = end)
   draws <- lapply(samples[used], function(s) {
-    drop(s300_draw(1L, s$y, s$n, s$theta, s$add_to_comp, s$distribution, legacy))
+    drop(s300_draw(1L, s$y, s$n, s$theta, s$add_to_comp, s$distribution, legacy,
+                   s$lambda %||% 1, s$fleet %||% ""))
   })
   empty <- vapply(draws, function(x) sum(x) == 0, TRUE)
   if ((length(used) < length(samples) || any(empty)) && s300_broken("sim_set_all_lost")) {
@@ -331,14 +342,23 @@ s300_simulate_set <- function(samples, legacy = FALSE) {
   }
   list(records = records, comp_obs = comp_obs)
 }
+# The SD of a normal term under its weight: SD / sqrt(lambda); unweighted at lambda 0.
+s300_weighted_sd <- function(sd, lambda) {
+  if (lambda == 0) return(sd)
+  if (s300_broken("lambda_sd_times")) sd * sqrt(lambda) else sd / sqrt(lambda)
+}
 # `R` draws of the `n_z` recruitment or initial-age deviations, one per row.
-s300_draw_deviations <- function(R, n_z, sigma_r, b = rep(1, n_z)) {
+s300_draw_deviations <- function(R, n_z, sigma_r, b = rep(1, n_z), lambda = 1) {
+  if (lambda == 0) warning("Deviations simulated without the weight 0.", call. = FALSE)
+  sigma_r <- s300_weighted_sd(sigma_r, lambda)
   mean <- if (s300_broken("sim_dev_bias")) -b * sigma_r^2 / 2 else rep(0, n_z)
   matrix(stats::rnorm(R * n_z, mean, sigma_r), R, n_z, byrow = TRUE)
 }
 # `R` draws of the log index values with log predictions `pred`.
-s300_draw_index <- function(R, pred, sd_log, tau = 0) {
+s300_draw_index <- function(R, pred, sd_log, tau = 0, lambda = 1) {
   sigma <- if (s300_broken("sim_index_no_tau")) sd_log else sqrt(sd_log^2 + tau^2)
+  if (lambda == 0) warning("Index values simulated without the weight 0.", call. = FALSE)
+  sigma <- s300_weighted_sd(sigma, lambda)
   matrix(stats::rnorm(R * length(pred), pred, sigma), R, length(pred), byrow = TRUE)
 }
 
@@ -377,34 +397,59 @@ s300_residual <- function(x, n, p, theta = NA, distribution) {
 }
 
 # The composition residuals of one call, as `opal_osa()` gives them (decisions of
-# 2026-12-24). `samples`: one list per sample: `type` ("length" or "weight"), `x`, the
-# observed counts, `p`, `theta`, `distribution`, `n_cap`, `var_adjust`; the sample's size
-# is n = min(sum(x), n_cap) / var_adjust, and the code must work that out. Value: a
+# 2026-12-24). `samples`: one list per sample: `type` ("length" or "weight"), `fleet`,
+# `year`, `x`, the observed counts (proportions times the total for the Dirichlet), `p`
+# (with the constant), `theta`, `distribution`, `n_cap`, `var_adjust`, `lambda`. The
+# sample's size is min(sum(x), n_cap) / var_adjust, times lambda for the multinomial; the
+# code must work that out. `fleets`, `years`: what is chosen (NULL: all). Value: a
 # data.frame, one row per sample and bin, with `sample` (position in `samples`), `bin`,
 # `fish` (the whole number the residual is taken with; NA for the Dirichlet and for a
 # sample without residuals), `residual`, `include` and `reason`. What the user is told
-# comes as a message(). The caller sets the seed.
-s300_residual_table <- function(samples) {
+# comes as a message(), a warning as a warning(). The caller sets the seed.
+s300_residual_table <- function(samples, fleets = NULL, years = NULL) {
   info <- lapply(samples, function(s) {
+    lambda <- s$lambda %||% 1
+    dm <- s$distribution == "dirichlet_multinomial"
+    weighted <- s$distribution == "multinomial" || (dm && s300_broken("lambda_on_dm"))
     total <- sum(s$x)
-    n <- min(total, s$n_cap, na.rm = TRUE) / s$var_adjust
+    size <- min(total, s$n_cap, na.rm = TRUE) / s$var_adjust
+    n <- if (weighted && lambda > 0) size * lambda else size
+    if (weighted && lambda > 0 && s300_broken("lambda_after_rounding")) {
+      n <- floor(size + 0.5) * lambda
+    }
     used <- if (s300_broken("osa_limit_before_adjust")) total else n
+    if (s300_broken("lambda_limit_without")) used <- size
     limit <- if (s300_broken("osa_limit_half")) 0.5 else 1
     if (!s300_broken("osa_no_tolerance")) limit <- limit - 1e-9
     counted <- s$distribution != "dirichlet" || s300_broken("osa_dirichlet_too")
-    list(n = n, counted = counted, small = counted && used < limit)
+    list(n = n, lambda = lambda, counted = counted && lambda > 0,
+         small = counted && lambda > 0 && used < limit,
+         warn = lambda > 0 && lambda != 1 && s$distribution != "multinomial")
   })
   rows <- lapply(seq_along(samples), function(i) {
     s <- samples[[i]]
     d <- info[[i]]
     K <- length(s$x)
     out <- data.frame(sample = rep(i, K), bin = seq_len(K), fish = NA_real_,
-                      residual = NA_real_, include = !d$small,
-                      reason = if (d$small) "sample size below 1" else "")
+                      residual = NA_real_, include = TRUE, reason = "")
+    none <- if (d$lambda == 0) "lambda = 0" else if (d$small) "sample size below 1" else ""
     if (d$small && s300_broken("osa_small_takes_a_draw")) stats::runif(1L)
-    if (d$small) return(out)
+    if (nzchar(none)) {
+      out$include <- FALSE
+      out$reason <- none
+      return(out)
+    }
     if (s$distribution == "dirichlet") {
       out$residual <- s300_residual(s$x / sum(s$x), d$n, s$p, s$theta, s$distribution)
+      conc <- if (s300_broken("dir_blank_on_p")) s$p else d$n * s$theta * s$p
+      blank <- which(conc < 1e-4)
+      if (length(blank) && s300_broken("dir_blank_shifts")) {
+        later <- seq_len(K) > blank[1]
+        out$residual[later] <- c(out$residual[-1L], NA)[later]
+      }
+      out$residual[blank] <- NA
+      out$include[blank] <- FALSE
+      out$reason[blank] <- "concentration below 1e-4"
     } else {
       x <- s300_whole(d$n * s$x / sum(s$x), d$n)
       out$fish <- sum(x)
@@ -412,6 +457,15 @@ s300_residual_table <- function(samples) {
     }
     out
   })
+  table <- do.call(rbind, rows)
+  chosen <- vapply(samples, function(s) {
+    (is.null(fleets) || (s$fleet %||% "") %in% fleets) &&
+      (is.null(years) || (s$year %||% 0) %in% years)
+  }, TRUE)
+  off <- !chosen[table$sample]
+  table$residual[off] <- NA
+  table$include[off] <- FALSE
+  table$reason[off] <- "not chosen"
   small <- vapply(info, function(d) d$small, TRUE)
   if (any(small)) {
     counted <- vapply(info, function(d) d$counted, TRUE)
@@ -427,13 +481,58 @@ s300_residual_table <- function(samples) {
       sum(small & type == "weight"), sum(counted & type == "weight"),
       format(signif(100 * share, 2))))
   }
-  do.call(rbind, rows)
+  warn <- vapply(info, function(d) d$warn, TRUE)
+  if (any(warn)) {
+    warning("Residuals without the weight: ",
+            paste(unique(vapply(samples[warn], function(s) s$fleet %||% "", "")),
+                  collapse = ", "), call. = FALSE)
+  }
+  table
+}
+
+# The residuals of index values as `opal_osa()` gives them, with a choice of fleets and
+# years. One row per value, in the order of the observations (by time, then index). The
+# model is that of s300_index_residuals(). Value: `residual`, `include`, `reason`.
+s300_index_osa <- function(logvalue, sd, mu, fleet, year, fleets = NULL, years = NULL) {
+  chosen <- (is.null(fleets) | fleet %in% fleets) & (is.null(years) | year %in% years)
+  residual <- rep(NA_real_, length(logvalue))
+  if (s300_broken("osa_unchosen_left_out")) {
+    residual[chosen] <- s300_index_residuals(logvalue[chosen], sd, mu)
+  } else {
+    residual[chosen] <- s300_index_residuals(logvalue, sd, mu)[chosen]
+  }
+  data.frame(residual = residual, include = chosen,
+             reason = ifelse(chosen, "", "not chosen"))
+}
+
+# Setup's message for Dirichlet compositions with empty bins. `samples`: one list per
+# sample: `fleet`, `count` on bins `edges`, `distribution`, `min_size`, `max_size`,
+# `tails`, `add_to_comp`. Value: nothing; the message comes as a message().
+s300_dirichlet_setup <- function(samples) {
+  empty <- vapply(samples, function(s) {
+    if (s$distribution != "dirichlet") return(0)
+    if (s300_broken("empty_before_pooling")) return(sum(s$count == 0))
+    x <- s300_sample(s$count, s$edges, add_to_comp = 0, min_size = s$min_size,
+                     max_size = s$max_size, tails = s$tails)
+    if (is.null(x)) 0 else sum(x$obs == 0)
+  }, 1)
+  fleet <- vapply(samples, function(s) s$fleet, "")
+  for (f in unique(fleet[empty > 0])) {
+    message(sprintf(paste(
+      "Dirichlet compositions of '%s' have %d empty bins. Pool the tails with min_size",
+      "and max_size (tails = \"accumulate\"), or raise add_to_comp."),
+      f, sum(empty[fleet == f])))
+  }
+  invisible(NULL)
 }
 
 # One-step-ahead residuals of index values whose log prediction is `mu` + u, with one
 # random effect u ~ N(0, re_sd) and observation SD `sd`: the index density inside an
 # RTMB model, as the engine runs it.
-s300_index_residuals <- function(logvalue, sd, mu = 0, re_sd = 1) {
+# `lambda`: the weight of the index; NA values at lambda 0.
+s300_index_residuals <- function(logvalue, sd, mu = 0, re_sd = 1, lambda = 1) {
+  if (lambda == 0) return(rep(NA_real_, length(logvalue)))
+  sd <- s300_weighted_sd(sd, lambda)
   data <- list(y = logvalue)
   f <- function(par) {
     y <- data$y
