@@ -308,3 +308,12 @@
        catch_not_taken = not_taken, cap = vapply(kept$taken, `[[`, 1, "cap"),
        removal_penalty = vapply(kept$taken, `[[`, 1, "penalty"))
 }
+
+# A tape of `objective(parameters, inputs)`, a function that calls .opal_engine() itself: it
+# can then evaluate the density of random deviations first (section 4.2). For the tests until
+# opal_obj() builds the new engine (#301).
+.opal_engine_object <- function(inputs, objective, parameters = inputs$parameters,
+                                map = inputs$map, random = inputs$random, ...) {
+  RTMB::MakeADFun(function(p) objective(p, inputs), parameters, map = map,
+                  random = if (length(random)) random, ...)
+}
