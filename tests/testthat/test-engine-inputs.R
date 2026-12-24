@@ -319,12 +319,77 @@ test_that("partitions: two that share everything have one row of biology", {
   expect_identical(nrow(e$version_index), 2L * nrow(one$version_index))
   expect_identical(e$biology, one$biology)
   expect_identical(e$parameters, one$parameters)
-  # An event names one biology, so two that differ stop here.
-  index <- e$version_index
-  index$version[index$quantity == "maturity" & index$partition == 2L] <- 99L
-  sets <- c(e$partition_sets, list(p1 = 1L, p2 = 2L))
-  expect_error(.opal_engine_biology(cfg, e$versions, index, sets),
-               "from step 1 on, the biology of partition 1 is not that of every partition")
+})
+
+# The partitions `names`, with the maturity version "other" for those in `other`, from the
+# step `from` on.
+engine_two_biologies <- function(names, other, from = 1L) {
+  cfg <- engine_config()
+  cfg$partitions <- cfg$partitions[rep(1L, length(names)), ]
+  cfg$partitions$partition <- names
+  cfg$partitions$morph <- paste0("m", seq_along(names))
+  cfg$partition_groups <- data.frame(group = c(rep("all", length(names)), names),
+                                     partition = c(names, names))
+  v <- cfg$versions[cfg$versions$quantity == "maturity", ]
+  v$version <- "other"
+  cfg$versions <- rbind(cfg$versions, v)
+  p <- cfg$parameters[cfg$parameters$quantity == "maturity", ]
+  p$version <- "other"
+  cfg$parameters <- rbind(cfg$parameters, p)
+  m <- cfg$version_map[cfg$version_map$quantity == "maturity", ]
+  base <- m[rep(1L, 5L * length(names)), ]
+  base$step <- rep(1:5, each = length(names))
+  base$group <- rep(names, 5L)
+  base$version[base$group %in% other & base$step >= from] <- "other"
+  cfg$version_map <- rbind(cfg$version_map[cfg$version_map$quantity != "maturity", ], base)
+  cfg
+}
+engine_biology_table <- function(cfg) {
+  versions <- .opal_engine_versions(cfg)
+  c(list(versions = versions, partitions = .opal_engine_partitions(cfg)$partitions,
+         version_index = .opal_engine_version_index(cfg, versions)),
+    .opal_engine_biology(cfg, versions, .opal_engine_version_index(cfg, versions)))
+}
+
+test_that("biology that differs by partition has a row for each set that shares it", {
+  # Partitions 1 and 3 share one and are no group of the configuration.
+  cfg <- engine_two_biologies(c("p1", "p2", "p3"), "p2")
+  e <- engine_biology_table(cfg)
+  expect_identical(nrow(e$biology), 2L)
+  expect_identical(unname(e$partition_sets[e$biology$partition_set]), list(c(1L, 3L), 2L))
+  expect_identical(e$versions$name[e$biology$maturity], c("base", "other"))
+  expect_identical(length(unique(e$biology$growth)), 1L)
+  # The groups stay first, and the new set has a name that no group has.
+  groups <- .opal_engine_partitions(cfg)$partition_sets
+  expect_identical(e$partition_sets[seq_along(groups)], groups)
+  expect_identical(names(e$partition_sets)[-seq_along(groups)], "biology of p1, p3")
+  taken <- c(groups, list("biology of p1, p3" = 3L))
+  sets <- .opal_engine_biology(cfg, e$versions, e$version_index, taken)$partition_sets
+  expect_identical(sets[seq_along(taken)], taken)
+  expect_identical(anyDuplicated(names(sets)), 0L)
+
+  # The engine runs one biology for all partitions: it stops where an event asks for it.
+  message <- "in step 1 partitions 1 and 2 have different biologies.*until stage 11a"
+  expect_error(.opal_engine_biology_at(e, 1:5), message)
+  expect_error(.opal_engine_inputs(cfg), message)
+})
+
+test_that("partitions that part later: the row of a step is the one of all of them", {
+  cfg <- engine_two_biologies(c("p1", "p2"), "p2", from = 3L)
+  e <- engine_biology_table(cfg)
+  # Both; then each its own, partition 1 with the same versions as before.
+  expect_identical(unname(e$partition_sets[e$biology$partition_set]), list(1:2, 1L, 2L))
+  expect_identical(e$biology$maturity[1], e$biology$maturity[2])
+  expect_identical(.opal_engine_biology_at(e, c(2L, 1L)), c(1L, 1L))
+  expect_error(.opal_engine_biology_at(e, 1:5), "in step 3 partitions 1 and 2")
+  # The other way round the shared row comes last.
+  cfg <- engine_two_biologies(c("p1", "p2"), "p2")
+  map <- cfg$version_map
+  map$version[map$quantity == "maturity" & map$step %in% 3:5] <- "base"
+  cfg$version_map <- map
+  e <- engine_biology_table(cfg)
+  expect_identical(unname(e$partition_sets[e$biology$partition_set]), list(1L, 2L, 1:2))
+  expect_identical(.opal_engine_biology_at(e, 3:5), rep(3L, 3))
 })
 
 test_that("a version of some steps has its own rows from its first step", {

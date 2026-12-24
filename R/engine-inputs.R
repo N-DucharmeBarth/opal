@@ -29,8 +29,8 @@
          version_index = version_index),
     .opal_engine_parameters(cfg, versions, rows),
     list(options = .opal_engine_options(cfg)))
-  inputs$biology <- .opal_engine_biology(cfg, versions, version_index,
-                                         partitions$partition_sets)
+  biology <- .opal_engine_biology(cfg, versions, version_index, partitions$partition_sets)
+  inputs[names(biology)] <- biology
   inputs <- .opal_engine_initial_removals(cfg, inputs, rows)
 
   # Time and data (engine-records.R).
@@ -62,7 +62,8 @@
   cfg$calendar[c("step", "year", "step_in_year", "t_start", "dt")]
 }
 
-# `partitions`, and `partition_sets`: the partitions of each group, "all" first.
+# `partitions`, and `partition_sets`: the partitions of each group, "all" first. The table
+# of biology may add sets that are no group (.opal_engine_biology()).
 .opal_engine_partitions <- function(cfg) {
   p <- cfg$partitions
   sets <- lapply(.opal_group_members(cfg), function(x) sort(match(x, p$partition)))
@@ -209,49 +210,63 @@
   "growth", "growth_variability", "natural_mortality", "maturity", "fecundity", "sex_ratio",
   "spawning_potential", "weight", "length_weight")
 
-# One row per distinct biology: here always that of the start of the step (fraction 0),
-# so one per combination of versions and set of partitions that has it.
+# `biology`: one row per combination of versions and set of partitions that has it, here
+# always at the start of the step (fraction 0). Several rows may hold at one step. A set
+# that is no partition group is added to `partition_sets`, after the groups.
 .opal_engine_biology <- function(cfg, versions, version_index,
                                  partition_sets = .opal_engine_partitions(cfg)$partition_sets) {
   quantities <- .opal_engine_biology_quantities
-  n_partition <- nrow(cfg$partitions)
+  partitions <- cfg$partitions$partition
   steps <- sort(unique(version_index$from_step[version_index$quantity %in% quantities]))
-  at <- expand.grid(partition = seq_len(n_partition), step = steps)
+  at <- expand.grid(partition = seq_along(partitions), step = steps)
   used <- lapply(stats::setNames(quantities, quantities), function(q) {
     .opal_engine_version_at(version_index, q, NA_character_, at$step, at$partition)
   })
   id <- do.call(paste, used)
-  # The partitions that share a biology at a step, as one set of `partition_sets`.
-  members <- vapply(seq_along(id), function(k) {
-    paste(at$partition[at$step == at$step[k] & id == id[k]], collapse = " ")
+  # The partitions that share a biology at a step.
+  sharing <- lapply(seq_along(id), function(k) {
+    at$partition[at$step == at$step[k] & id == id[k]]
+  })
+  key <- function(sets) vapply(sets, paste, character(1), collapse = " ")
+  first <- !duplicated(paste(id, key(sharing), sep = "\r"))
+  sharing <- sharing[first]
+  new <- unique(sharing[!(key(sharing) %in% key(partition_sets))])
+  names <- vapply(new, function(set) {
+    paste("biology of", paste(partitions[set], collapse = ", "))
   }, character(1))
-  sets <- vapply(partition_sets, paste, character(1), collapse = " ")
-  first <- !duplicated(paste(id, members, sep = "\r"))
-  set <- match(members[first], sets)
-  if (anyNA(set)) {
-    stop("internal: partitions ", members[first][is.na(set)][1],
-         " share a biology but are no partition group.", call. = FALSE)
-  }
-  # An event names one biology row, for all its partitions (section 3.3).
-  part <- lengths(partition_sets[set]) < n_partition
-  if (any(part)) {
-    k <- which(first)[part][1]
-    stop("internal: from step ", at$step[k], " on, the biology of partition ", at$partition[k],
-         " is not that of every partition, which the engine cannot run before stage 11a.",
-         call. = FALSE)
-  }
+  # A group may have such a name already.
+  names <- make.unique(c(names(partition_sets), names))
+  partition_sets <- stats::setNames(c(partition_sets, new), names)
   n <- sum(first)
-  .opal_data_frame(c(list(biology = seq_len(n), fraction = rep(0, n), partition_set = set),
-                     lapply(used, `[`, first)), n)
+  list(partition_sets = partition_sets,
+       biology = .opal_data_frame(c(
+         list(biology = seq_len(n), fraction = rep(0, n),
+              partition_set = match(key(sharing), key(partition_sets))),
+         lapply(used, `[`, first)), n))
 }
 
-# The row of `biology` for each step. All partitions share one in stage 1b.
+# The row of `biology` for each step. An event or record names one row, for all its
+# partitions, until stage 11a.
 .opal_engine_biology_at <- function(inputs, step) {
+  # One row: every partition has it at every step.
   if (nrow(inputs$biology) == 1L) return(rep(1L, length(step)))
-  id <- lapply(.opal_engine_biology_quantities, function(q) {
-    .opal_engine_version_at(inputs$version_index, q, NA_character_, step)
+  partitions <- inputs$partitions$partition
+  id <- lapply(partitions, function(p) {
+    do.call(paste, lapply(.opal_engine_biology_quantities, function(q) {
+      .opal_engine_version_at(inputs$version_index, q, NA_character_, step, p)
+    }))
   })
-  match(do.call(paste, id), do.call(paste, inputs$biology[.opal_engine_biology_quantities]))
+  for (p in partitions[-1L]) {
+    k <- which(id[[p]] != id[[1L]])[1]
+    if (!is.na(k)) {
+      stop("internal: in step ", step[k], " partitions 1 and ", p, " have different ",
+           "biologies. The engine runs one biology for all partitions until stage 11a.",
+           call. = FALSE)
+    }
+  }
+  b <- inputs$biology
+  b <- b[lengths(inputs$partition_sets[b$partition_set]) == length(partitions), , drop = FALSE]
+  b$biology[match(id[[1L]], do.call(paste, b[.opal_engine_biology_quantities]))]
 }
 
 # Parameters ---------------------------------------------------------------------------

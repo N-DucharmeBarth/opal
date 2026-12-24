@@ -216,7 +216,7 @@ biomass in their product, rates per step, ages in steps.
 | `accumulators` | expected composition that the walk collects |
 | `composition_records` | composition sample used |
 | `schemes` | way to compare a sample with the model: `type`, `edges` (the bins kept), `tails`, and `rebin`, the matrix from the model's length bins to them, tails and pooling included |
-| `partitions`, `partition_sets` | partition; and the partitions of each group, by name |
+| `partitions`, `partition_sets` | partition; and the partitions of each group, by name, then of each other set that shares a biology (3.3) |
 | `length_bins` | length bin: `lower`, `upper`, `mid`; NULL without a length grid |
 | `versions`, `version_index` | version of a quantity; and the version of each target, step and partition |
 | `version_values` | value of a version: its `index` (slot, age class or bin), and the `parameter` and `position` that hold it, in `parameters` or `constants`. The `index` of a K multiplier counts from the model's first age: its age in steps is `index + first_age - 1` (`options`), while the ages of growth start at `first_growth_age` |
@@ -397,10 +397,14 @@ spawning potential, weight and the length-weight relationship. Its curves are
 mean length and SD at age, the age-length key, weight, M, and spawning
 potential at age. In stage 1b every event uses biology at the start of the
 step, so there is one row per combination of these versions.
-All partitions share one group in stage 1b, so an event or record names one
-row; the sex partition (stage 11a) says how it names one per partition. Until
-then the builder of the tables stops if a biology row does not cover all
-partitions, and if there are fewer than two age classes.
+*(proposed, #299)* Several rows may hold at one step, one per set of partitions
+that shares a biology. A set that is no partition group of the configuration
+is added to `partition_sets`, after the groups and with a name that no group
+has. An event or record names one row, for all partitions, until the sex
+partition (stage 11a) says how it names one per partition. Until then the
+builder stops where an event or record asks for the biology of a step at which
+partitions differ; the table itself is right. It also stops if there are fewer
+than two age classes.
 A vector at length is converted by the key when its version's `basis` is
 `"length"`; its length is never used to guess.
 
