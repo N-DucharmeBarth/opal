@@ -61,6 +61,7 @@ s300_add_constant <- function(y, a, legacy) {
 # with all constants. The wrapper is the fitting branch: whatever cells and constants of
 # the data the code passes to its density, it derives them from `x` here.
 s300_logdens <- function(x, n, p, theta = NA, distribution) {
+  if (s300_broken("fit_random_draw")) n <- floor(n) + (stats::runif(1L) < n - floor(n))
   if (distribution == "dirichlet") {
     conc <- n * theta * p
     if (s300_broken("dens_dir_no_n")) conc <- theta * p
@@ -171,6 +172,7 @@ s300_sample <- function(count, edges, model_edges = edges, distribution = "multi
 # Whole counts for rounded fits and residuals (R56): largest remainders to `size`.
 s300_whole <- function(obs, n) {
   size <- floor(n + 0.5)
+  if (s300_broken("whole_random")) size <- floor(n) + (stats::runif(1L) < n - floor(n))
   if (size == 0 || sum(obs) == 0) return(numeric(length(obs)))
   scaled <- obs / sum(obs) * size
   if (s300_broken("whole_cellwise")) return(floor(scaled + 0.5))
@@ -273,8 +275,13 @@ s300_objective <- function(m) {
 s300_draw <- function(R, y, n, theta = NA, add_to_comp = 1e-8, distribution, legacy = FALSE) {
   fitted <- s300_add_constant(y, add_to_comp, legacy)
   plain <- if (sum(y) > 0) y / sum(y) else rep(1 / length(y), length(y))
-  size <- floor(n + 0.5)
-  if (s300_broken("sim_floor_n")) size <- floor(n)
+  # The size of each draw: n rounded up with its fraction as probability (2026-12-24).
+  f <- n - floor(n)
+  up <- stats::runif(R)
+  size <- floor(n) + (up < f)
+  if (s300_broken("sim_round_nearest")) size <- rep(floor(n + 0.5), R)
+  if (s300_broken("sim_round_up")) size <- rep(ceiling(n), R)
+  if (s300_broken("sim_round_reversed")) size <- ceiling(n) - (up < f)
   K <- length(y)
   gammas <- function(shape) {
     g <- matrix(stats::rgamma(R * K, rep(shape, each = R)), R, K)
@@ -292,7 +299,8 @@ s300_draw <- function(R, y, n, theta = NA, add_to_comp = 1e-8, distribution, leg
     p <- if (s300_broken("sim_dm_no_constant")) plain else fitted
     probs <- if (s300_broken("sim_dm_as_mult")) matrix(p, R, K, byrow = TRUE) else gammas(theta * p)
   }
-  t(apply(probs, 1L, function(q) stats::rmultinom(1L, size, q)))
+  t(vapply(seq_len(R), function(i) drop(stats::rmultinom(1L, size[i], probs[i, ])),
+           numeric(K)))
 }
 # One simulation of a whole set of compositions at once, as `simulate()` on a model
 # (#403). `samples`: one list per composition sample of the data, in order: `y` (binned
@@ -306,15 +314,15 @@ s300_simulate_set <- function(samples, legacy = FALSE) {
   bins <- vapply(samples[used], function(s) length(s$y), 1L)
   end <- cumsum(bins)
   records <- data.frame(sample = used, obs_start = end - bins + 1L, obs_end = end)
-  left_out <- length(used) < length(samples) ||
-    any(vapply(samples[used], function(s) floor(s$n + 0.5) == 0, TRUE))
-  if (left_out && s300_broken("sim_set_all_lost")) {
+  draws <- lapply(samples[used], function(s) {
+    drop(s300_draw(1L, s$y, s$n, s$theta, s$add_to_comp, s$distribution, legacy))
+  })
+  empty <- vapply(draws, function(x) sum(x) == 0, TRUE)
+  if ((length(used) < length(samples) || any(empty)) && s300_broken("sim_set_all_lost")) {
     return(list(records = records, comp_obs = numeric(0)))
   }
-  comp_obs <- unlist(lapply(samples[used], function(s) {
-    if (floor(s$n + 0.5) == 0 && s300_broken("sim_set_shifted")) return(NULL)
-    drop(s300_draw(1L, s$y, s$n, s$theta, s$add_to_comp, s$distribution, legacy))
-  }))
+  if (s300_broken("sim_set_shifted")) draws <- draws[!empty]
+  comp_obs <- unlist(draws)
   # Positions counted over every sample of the data, the unused ones too.
   if (s300_broken("sim_set_shifted") && length(used) < length(samples)) {
     all_end <- cumsum(vapply(samples, function(s) length(s$y), 1L))

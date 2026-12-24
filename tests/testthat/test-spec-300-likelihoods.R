@@ -602,6 +602,12 @@ test_that("gradient of the Dirichlet-multinomial and multinomial, unrounded data
   }
 })
 
+# A sample whose whole prediction is in bin `hot`, without a constant.
+s300_one_bin <- function(bins, hot, n, distribution = "multinomial", use = TRUE,
+                         theta = if (distribution == "multinomial") NA else 5) {
+  list(y = replace(numeric(bins), hot, 7), n = n, theta = theta,
+       distribution = distribution, add_to_comp = 0, use = use)
+}
 # Simulation ---------------------------------------------------------------------------
 # Frequencies of R = 20000 draws with a fixed seed against exact probabilities P: each
 # within 5 sqrt(P (1 - P) / R). Under a correct code one outcome is further off with
@@ -616,38 +622,113 @@ s300_freq <- function(draws, outcomes, P, label) {
                             format(max(abs(f - P) / sqrt(P * (1 - P) / nrow(draws))), digits = 3)))
 }
 
-test_that("R56/R54: draws of each discrete likelihood, both presets", {
+# By decision (2026-12-24) a fractional n is rounded up or down at random in simulation,
+# with its fraction as the probability of rounding up: n = 2.4 gives 2 fish with
+# probability 0.6 and 3 with 0.4. So each outcome of 2 or of 3 fish has that weight.
+test_that("R56/R54: draws of each discrete likelihood, both presets, mixed over sizes", {
   y <- c(6, 3, 1)                                  # plain p = (.6, .3, .1)
   a <- 0.2                                         # large, to tell the two apart
   plain <- c(0.6, 0.3, 0.1)
   fitted <- (plain + 0.2) / 1.6                    # (.5, .3125, .1875)
-  o <- h_outcomes(3, 3)                            # n = 2.6 gives floor(3.1) = 3 fish
+  o <- rbind(h_outcomes(2, 3), h_outcomes(3, 3))
+  w <- ifelse(rowSums(o) == 2, 0.6, 0.4)
   R <- 20000
-  for (legacy in c(FALSE, TRUE)) {
-    set.seed(300)
-    d <- s300_draw(R, if (legacy) y / 10 else y, 2.6, NA, a, "multinomial", legacy)
-    s300_freq(d, o, apply(o, 1, dmultinom, prob = plain), paste("multinomial", legacy))
-  }
   # Under the legacy preset y sums to 1 here, so that the constant in numbers, added by
   # mistake, would give `fitted` and not stay near `plain`.
+  for (legacy in c(FALSE, TRUE)) {
+    set.seed(300)
+    d <- s300_draw(R, if (legacy) y / 10 else y, 2.4, NA, a, "multinomial", legacy)
+    s300_freq(d, o, w * apply(o, 1, dmultinom, prob = plain), paste("multinomial", legacy))
+  }
   # Dirichlet-multinomial, theta = 4: the fitted p under the default preset, the plain p
   # under the legacy one.
   set.seed(301)
-  d <- s300_draw(R, y, 2.6, 4, a, "dirichlet_multinomial", FALSE)
-  s300_freq(d, o, apply(o, 1, function(x) exp(h_dm(x, fitted, 4))), "DM default")
+  d <- s300_draw(R, y, 2.4, 4, a, "dirichlet_multinomial", FALSE)
+  s300_freq(d, o, w * apply(o, 1, function(x) exp(h_dm(x, fitted, 4))), "DM default")
   set.seed(302)
-  d <- s300_draw(R, y / 10, 2.6, 4, a, "dirichlet_multinomial", TRUE)
-  s300_freq(d, o, apply(o, 1, function(x) exp(h_dm(x, plain, 4))), "DM legacy")
+  d <- s300_draw(R, y / 10, 2.4, 4, a, "dirichlet_multinomial", TRUE)
+  s300_freq(d, o, w * apply(o, 1, function(x) exp(h_dm(x, plain, 4))), "DM legacy")
 })
 
-test_that("R56: floor(n + 0.5) whole fish", {
-  set.seed(303)
-  for (n in c(2.5, 34.99997, 4.4999)) {
-    size <- c("2.5" = 3, "34.99997" = 35, "4.4999" = 4)[[as.character(n)]]
-    for (d in c("multinomial", "dirichlet_multinomial")) {
-      x <- s300_draw(50, c(1, 2, 3), n, 5, 1e-8, d)
-      expect_true(all(x == round(x)) && all(rowSums(x) == size), label = paste(d, n))
+# The total of each of R = 20000 draws is one of the two whole numbers about n, the upper
+# one in a share f = n - floor(n) of them, within 5 sqrt(f (1 - f) / R): 0.016 at f = 0.3
+# and 0.017 at f = 0.4 (a correct code is further off with probability about 6e-7).
+test_that("fractional n: 0.3 gives one fish in 3 of 10, 7.4 gives 7 or 8", {
+  R <- 20000
+  for (d in c("multinomial", "dirichlet_multinomial")) {
+    for (legacy in c(FALSE, TRUE)) {
+      for (case in list(c(n = 0.3, low = 0, f = 0.3), c(n = 7.4, low = 7, f = 0.4),
+                        c(n = 34.99997, low = 34, f = 0.99997))) {
+        set.seed(309)
+        total <- rowSums(s300_draw(R, c(1, 2, 3), case[["n"]], 5, 1e-8, d, legacy))
+        label <- paste(d, legacy, "n", case[["n"]])
+        expect_true(all(total %in% (case[["low"]] + 0:1)), label = label)
+        f <- case[["f"]]
+        expect_lte(abs(mean(total == case[["low"]] + 1) - f), 5 * sqrt(f * (1 - f) / R),
+                   label = paste("share rounded up,", label))
+      }
     }
+  }
+})
+
+test_that("a whole n is never changed", {
+  set.seed(310)
+  for (d in c("multinomial", "dirichlet_multinomial")) {
+    for (n in c(1, 3, 35)) {
+      x <- s300_draw(2000, c(1, 2, 3), n, 5, 1e-8, d)
+      expect_true(all(x == round(x)) && all(rowSums(x) == n), label = paste(d, n))
+    }
+  }
+})
+
+# Sizes (0.3, 7.4, 2.5, 4, 11.9) sum to 26.1. The SD of the total is at most the sum of
+# sqrt(f (1 - f)) = .458 + .490 + .5 + 0 + .3 = 1.75, whether or not the samples are
+# rounded independently; the mean of M = 2000 sets is within 5 x 1.75 / sqrt(M) = 0.196.
+# Nearest rounding gives 26, always up 28, the fraction the wrong way round 26.9.
+test_that("the mean total over a set of samples is the sum of the sizes", {
+  dm <- "dirichlet_multinomial"
+  samples <- list(s300_one_bin(3, 1, 0.3), s300_one_bin(3, 2, 7.4, dm),
+                  s300_one_bin(5, 3, 2.5), s300_one_bin(5, 4, 4, dm),
+                  s300_one_bin(3, 3, 11.9))
+  set.seed(311)
+  total <- replicate(2000, sum(s300_simulate_set(samples)$comp_obs))
+  expect_lte(abs(mean(total) - 26.1), 5 * 1.75 / sqrt(2000))
+})
+
+test_that("simulation: the same seed gives the same data, another seed other data", {
+  sim <- function(seed) {
+    set.seed(seed)
+    list(s300_draw(20, c(1, 2, 3), 7.4, 5, 1e-8, "multinomial"),
+         s300_draw(20, c(1, 2, 3), 0.3, 5, 1e-8, "dirichlet_multinomial"))
+  }
+  expect_identical(sim(1), sim(1))
+  expect_false(identical(sim(1), sim(2)))
+})
+
+test_that("the fit's value and gradient draw no random number", {
+  x <- c(1.5, 0, 0.75, 2.05)                       # n = 4.3
+  fit <- function(seed) {
+    set.seed(seed)
+    before <- .Random.seed
+    r <- list(s300_comp_gradient(x, c(3, 1, 4, 2), 3, 0.01, "multinomial"),
+              s300_comp_gradient(x, c(3, 1, 4, 2), 3, 0.01, "dirichlet_multinomial"),
+              s300_comp_gradient(x, c(3, 1, 4, 2), 3, 0.01, "dirichlet_multinomial", TRUE),
+              s300_objective(s300_model()))
+    expect_identical(.Random.seed, before, label = paste("seed", seed))
+    r
+  }
+  expect_identical(fit(1), fit(2))
+})
+
+test_that("residuals keep the nearest whole number of fish, at every seed", {
+  n <- c(0.3, 2.4, 2.5, 7.4, 7.6, 34.99997)
+  want <- c(0, 2, 3, 7, 8, 35)
+  for (seed in 1:20) {
+    set.seed(seed)
+    before <- .Random.seed
+    got <- vapply(n, function(m) sum(s300_whole(m * c(0.2, 0.3, 0.5), m)), 1)
+    s300_equal(got, want, label = paste("seed", seed))
+    expect_identical(.Random.seed, before)
   }
 })
 
@@ -693,13 +774,10 @@ test_that("simulation of deviations and index values", {
 
 # A whole set of samples at once (#403). With the constant 0 and all of the prediction in
 # one bin, the draw is known whatever the random numbers: floor(n + 0.5) fish in that
-# bin. Each sample has its own bin and size, so a sample in another's cells shows.
-s300_one_bin <- function(bins, hot, n, distribution = "multinomial", use = TRUE,
-                         theta = if (distribution == "multinomial") NA else 5) {
-  list(y = replace(numeric(bins), hot, 7), n = n, theta = theta,
-       distribution = distribution, add_to_comp = 0, use = use)
-}
-# `fish`: the total of each sample that has a record, named by its position.
+# bin, a fractional n rounded up or down at random. Each sample has its own bin and size,
+# so a sample in another's cells shows.
+# `fish`: the total of each sample that has a record, named by its position; two values
+# where the size is rounded at random and either may come.
 s300_check_set <- function(samples, fish) {
   for (legacy in c(FALSE, TRUE)) {
     set.seed(403)
@@ -709,10 +787,11 @@ s300_check_set <- function(samples, fish) {
     expect_length(r$comp_obs, sum(vapply(samples[used], function(s) length(s$y), 1L)))
     for (i in used) {
       k <- r$records[r$records$sample == i, ]
-      want <- numeric(length(samples[[i]]$y))
-      want[which.max(samples[[i]]$y)] <- fish[[as.character(i)]]
-      expect_equal(as.numeric(r$comp_obs[k$obs_start:k$obs_end]), want,
-                   label = paste("sample", i, "legacy", legacy))
+      got <- as.numeric(r$comp_obs[k$obs_start:k$obs_end])
+      hot <- which.max(samples[[i]]$y)
+      label <- paste("sample", i, "legacy", legacy)
+      expect_true(got[hot] %in% fish[[as.character(i)]], label = label)
+      expect_equal(sum(got[-hot]), 0, label = label)
     }
   }
 }
@@ -722,14 +801,14 @@ test_that("#403: a fleet with use = FALSE leaves the other fleets their samples"
   samples <- list(s300_one_bin(4, 1, 10), s300_one_bin(4, 2, 11, use = FALSE),
                   s300_one_bin(4, 3, 12), s300_one_bin(4, 4, 13.5),
                   s300_one_bin(4, 1, 14, use = FALSE), s300_one_bin(4, 2, 15.4))
-  s300_check_set(samples, c("1" = 10, "3" = 12, "4" = 14, "6" = 15))
+  s300_check_set(samples, list("1" = 10, "3" = 12, "4" = 13:14, "6" = 15:16))
 })
 
 test_that("#403: a sample of 0 fish has counts of 0, its neighbours their own cells", {
-  # n = 0.3 gives floor(0.8) = 0 fish.
-  samples <- list(s300_one_bin(3, 1, 6), s300_one_bin(3, 2, 0.3), s300_one_bin(3, 3, 8),
+  # A size that gives no fish whatever the seed: n = 1e-9 has one with probability 1e-9.
+  samples <- list(s300_one_bin(3, 1, 6), s300_one_bin(3, 2, 1e-9), s300_one_bin(3, 3, 8),
                   s300_one_bin(3, 2, 9))
-  s300_check_set(samples, c("1" = 6, "2" = 0, "3" = 8, "4" = 9))
+  s300_check_set(samples, list("1" = 6, "2" = 0, "3" = 8, "4" = 9))
 })
 
 test_that("#403: both, length and weight samples and two distributions in one vector", {
@@ -739,10 +818,10 @@ test_that("#403: both, length and weight samples and two distributions in one ve
                   s300_one_bin(5, 4, 21, dm),              # weight, fleet a
                   s300_one_bin(3, 1, 22, use = FALSE),     # length, fleet b
                   s300_one_bin(5, 2, 23, dm, use = FALSE), # weight, fleet b
-                  s300_one_bin(3, 3, 0.3, dm),             # length, fleet c: no fish
+                  s300_one_bin(3, 3, 1e-9),                # length, fleet c: no fish
                   s300_one_bin(5, 5, 24),                  # weight, fleet c
                   s300_one_bin(3, 1, 25, dm))              # length, fleet a
-  s300_check_set(samples, c("1" = 20, "2" = 21, "5" = 0, "6" = 24, "7" = 25))
+  s300_check_set(samples, list("1" = 20, "2" = 21, "5" = 0, "6" = 24, "7" = 25))
 })
 
 # Residuals ----------------------------------------------------------------------------
