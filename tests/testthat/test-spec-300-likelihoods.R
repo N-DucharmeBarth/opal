@@ -743,7 +743,11 @@ test_that("R54: the Dirichlet is drawn from the density as fitted, values above 
     # Mean p, variance p (1 - p) / 21; 5 SDs of the mean of R draws.
     expect_true(all(abs(colMeans(d) - p) < 5 * sqrt(p * (1 - p) / 21 / R)),
                 label = paste("mean", legacy))
-    expect_equal(apply(d, 2, var), p * (1 - p) / 21, tolerance = 0.08)
+    # Relative, variance by variance: they are about 0.01, and testthat would compare
+    # numbers below `tolerance` by their absolute difference. A Dirichlet drawn without n
+    # (concentration 2 p) has 7 times the variance.
+    expect_true(all(abs(apply(d, 2, var) / (p * (1 - p) / 21) - 1) < 0.08),
+                label = paste("variance", legacy))
     expect_true(all(abs(rowSums(d) - 1) < 1e-10))
   }
   set.seed(305)
@@ -1468,4 +1472,531 @@ test_that("unsorted rows, an October start: each record has its own sample and f
   }
   # Each index row keeps its value with its sd_log.
   s300_equal(exp(r$index_obs[r$index$obs]), 10 * r$index$sd_log, 1e-8)
+})
+
+# Parts that the tests above did not reach ---------------------------------------------
+
+test_that("section 6: a Dirichlet-multinomial bin given those before it is beta-binomial", {
+  # p of this bin 0.3, of the later ones 0.45, theta 4: a = 1.2, b = 1.8; 5 fish left.
+  # (Neither a nor b is 1 or 2, where lgamma() is 0 and a missing term would not show.)
+  for (c in 0:5) {
+    s300_equal(s300_dm_bin(c, 5, 0.3, 0.45, 4),
+               log(choose(5, c)) + lbeta(c + 1.2, 5 - c + 1.8) - lbeta(1.2, 1.8),
+               label = paste("count", c))
+  }
+  s300_equal(sum(exp(s300_dm_bin(0:5, 5, 0.3, 0.45, 4))), 1)
+})
+
+test_that("a Dirichlet concentration below 0.01 is said on simulation, 0.01 is not", {
+  # n = 10, theta = 2, no constant: the smallest concentration is 20 p, p = low / 1.
+  for (conc in c(0.0099, 0.0101, 0.05)) {
+    y <- c(conc / 20, 0.5, 0.5 - conc / 20)
+    r <- s300_heard(s300_seeded(1, s300_draw(1, y, 10, 2, 0, "dirichlet", name = "gamma_f")))
+    if (conc < 0.01) {
+      expect_match(r$told, "gamma_f")
+      expect_match(r$told, "0.01")
+    } else {
+      expect_identical(r$told, "", label = paste("concentration", conc))
+    }
+  }
+})
+
+test_that("section 6: data written for a refit carry the weight once", {
+  of <- function(n, lambda, distribution = "multinomial") {
+    list(y = c(1, 1, 1), obs = c(1, 1, 1), n = n, lambda = lambda,
+         distribution = distribution, theta = if (distribution == "multinomial") NA else 5)
+  }
+  samples <- list(of(8, 0.5), of(3, 4), of(4, 0), of(4, 0.5, "dirichlet_multinomial"),
+                  of(10, 0.5, "dirichlet"))
+  # What was drawn: 8 x 0.5 = 4 fish, 3 x 4 = 12, 4 (weight 0), 4 (DM, unweighted), and
+  # proportions.
+  drawn <- c(1, 2, 1,  2, 6, 4,  1, 2, 1,  0, 3, 1,  0.2, 0.3, 0.5)
+  w <- s300_written(samples, drawn)
+  got <- function(i) w$count[w$record == i][order(w$bin[w$record == i])]
+  s300_equal(got(1), c(2, 4, 2))          # n = 8 again: the refit takes 0.5 x 8
+  s300_equal(got(2), c(0.5, 1.5, 1))      # n = 3 again
+  s300_equal(got(3), c(1, 2, 1))          # nothing to divide by
+  s300_equal(got(4), c(0, 3, 1))          # the fit multiplies the term, not the fish
+  s300_equal(got(5), c(2, 3, 5))          # proportions times the n of the fit, 10
+})
+
+test_that("section 6: a random deviation that the map fixes keeps the object's value", {
+  set.seed(312)
+  # The object is built at 0.7 for the fixed one; the configuration says 0.2.
+  d <- s300_draw_fixed(4000, start = c(0, 0.7, 0), conf = c(0, 0.2, 0), fixed = 2,
+                       sigma_r = 0.8)
+  s300_equal(d[, 2], rep(0.7, 4000))
+  # The others are drawn: SD 0.8 (its SD over 4000 draws is 1.1%).
+  expect_true(all(abs(apply(d[, c(1, 3)], 2, sd) / 0.8 - 1) < 0.06))
+})
+
+test_that("R37, section 6: two indices, each centred by its own rows, with its own SD", {
+  index <- list(list(V = c(10, 30), sd_log = c(0.4, 0.8), q = 2, tau = 0.3),
+                list(V = c(100, 300, 500), sd_log = rep(0.12, 3), q = 0.5, tau = 0.16))
+  r <- s300_indices(index, centred = TRUE)
+  # Means of the two: 20 and 300.
+  s300_equal(r$mean, log(c(c(10, 30) / 20 * 2, c(100, 300, 500) / 300 * 0.5)))
+  s300_equal(r$sd, c(0.5, sqrt(0.64 + 0.09), rep(0.2, 3)))
+})
+
+test_that("index residuals without random effects: the SD with tau, the weight", {
+  V <- c(10, 30)
+  value <- c(25, 50)
+  # Predictions 2 V = (20, 60); SD sqrt(.12^2 + .16^2) = .2 and sqrt(.3^2 + .16^2) = .34.
+  z <- log(c(25 / 20, 50 / 60)) / c(0.2, 0.34)
+  for (l in c(1, 0.25, 4)) {
+    s300_equal(s300_index_exact_residuals(value, V, c(0.12, 0.3), q = 2, tau = 0.16,
+                                          lambda = l), z * sqrt(l), label = paste("lambda", l))
+  }
+})
+
+test_that("section 6: the penalty of the initial state is in the walk's, counted once", {
+  s300_equal(s300_walk_penalty(5.5, initial = 2), 5.5)
+  s300_equal(s300_walk_penalty(5.5, initial = 2, lambda = 3), 16.5)
+})
+
+test_that("section 6: simulate() stops at a prior on random deviations and says why", {
+  expect_error(s300_draw_with_prior(), "rdev_y.*prior")
+})
+
+test_that("priors: lognormal is the density of the value on its own scale", {
+  # log x ~ N(0.5, 0.4): the density of x has the 1 / x, and nothing more is added.
+  s300_equal(s300_prior(2.5, "lognormal", 0.5, 0.4),
+             log(2.5) + log(0.4) + 0.5 * log(2 * pi) + (log(2.5) - 0.5)^2 / (2 * 0.16))
+})
+
+test_that("theta of a record is that of its fleet, whatever order the records come in", {
+  cfg <- s300_two_fleets()
+  d <- cfg$data$compositions
+  # Each fleet in turn has no sample in the first year, so the other one's record comes
+  # first: one of the two orders is not that of theta's values.
+  for (late in c("zed", "alpha")) {
+    cfg$data$compositions <- d[!(d$fleet == late & d$year == min(d$year)), ]
+    r <- s300_records(cfg)
+    x <- r$compositions
+    expect_false(x$fleet[1] == late)
+    s300_equal(exp(r$parameters$log_lf_tau[x$dispersion]), ifelse(x$fleet == "zed", 2, 4),
+               label = paste("theta,", late, "late"))
+  }
+})
+
+test_that("residuals take the fitted proportions, with the constant", {
+  # y = (6, 3, 1), a = 0.2: p = ((.6, .3, .1) + .2) / 1.6 = (.5, .3125, .1875), not the
+  # proportions that simulation draws from. 10 fish, (6, 2, 2).
+  s <- list(y = c(6, 3, 1), obs = c(6, 2, 2), n = 10, add_to_comp = 0.2)
+  for (seed in 1:5) {
+    set.seed(seed)
+    u <- pnorm(s300_engine_residuals(list(s))$residual)
+    expect_true(u[1] >= pbinom(5, 10, 0.5) - 1e-6 && u[1] <= pbinom(6, 10, 0.5) + 1e-6,
+                label = paste("bin 1, seed", seed))
+    # Of the 4 left, 2 in bin 2: .3125 / .5 = .625.
+    expect_true(u[2] >= pbinom(1, 4, 0.625) - 1e-6 && u[2] <= pbinom(2, 4, 0.625) + 1e-6,
+                label = paste("bin 2, seed", seed))
+  }
+})
+
+test_that("theta of length samples and of weight samples, each from its own parameter", {
+  q <- c(0.25, 0.45, 0.3)
+  p <- c(0.2, 0.5, 0.3)
+  sample <- function(type, theta) {
+    list(y = p, obs = q, n = 8, theta = theta, distribution = "dirichlet",
+         add_to_comp = 0, type = type)
+  }
+  samples <- list(sample("length", 1.5), sample("weight", 3))
+  s300_equal(s300_engine_terms(samples, other = 50),
+             -c(h_dir(q, 8 * 1.5 * p), h_dir(q, 8 * 3 * p)))
+  r <- s300_engine_residuals(samples, other = 50)
+  for (i in 1:2) {
+    conc <- 8 * c(1.5, 3)[i] * p
+    s300_equal(pnorm(r$residual[r$record == i][1:2]),
+               c(pbeta(q[1], conc[1], sum(conc[2:3])),
+                 pbeta(q[2] / (1 - q[1]), conc[2], conc[3])), 1e-6, label = paste("record", i))
+  }
+})
+
+test_that("section 6: a weight of 0 gives 0, also for a composition term that is infinite", {
+  # A Dirichlet proportion of 0 with a concentration below 1: the density is infinite.
+  s <- list(y = c(1, 1, 1), obs = c(0, 0.4, 0.6), n = 1, theta = 0.5,
+            distribution = "dirichlet", add_to_comp = 0)
+  expect_identical(s300_engine_terms(list(s)), -Inf)
+  s$lambda <- 0
+  expect_identical(as.numeric(s300_engine_terms(list(s))), 0)
+})
+
+test_that("Dirichlet bins take no random number from the counts that follow them", {
+  # A Dirichlet residual is exact, so a Dirichlet sample before a multinomial one leaves
+  # its residuals as they are for the same seed.
+  count <- s300_sample_of(10)
+  other <- s300_sample_of(8, distribution = "dirichlet", theta = 5)
+  for (seed in 1:3) {
+    alone <- s300_seeded(seed, s300_residual_table(list(count)))
+    after <- s300_seeded(seed, s300_residual_table(list(other, count)))
+    expect_equal(after$residual[after$sample == 2], alone$residual)
+  }
+})
+
+# After the independent review ---------------------------------------------------------
+
+test_that("R37: two indices on one catchability version are each centred by their rows", {
+  # Index a: V = (1, 3), mean 2. Index b: V = (10, 30), mean 20. q = 1, rows interleaved.
+  rows <- data.frame(index = c("a", "b", "a", "b"), version = "v", V = c(1, 10, 3, 30),
+                     creep = 0, creep_step = c(0, 0, 1, 1), omega = 1)
+  s300_equal(exp(s300_shared_q(rows, c(v = 1))), c(0.5, 0.5, 1.5, 1.5))
+  # Index a, 2 rows, creep 0.1: (1 + 0.1 step) V = (2, 4.4) from V = (2, 4), mean 3.2.
+  # Index b, 3 rows, omega 2: V^2 = (100, 400, 900), mean 1400 / 3. q = 4.
+  rows <- data.frame(index = c("a", "b", "a", "b", "b"), version = "v",
+                     V = c(2, 10, 4, 20, 30), creep = c(0.1, 0, 0.1, 0, 0),
+                     creep_step = c(0, 0, 1, 1, 2), omega = c(1, 2, 1, 2, 2))
+  want <- numeric(5)
+  want[c(1, 3)] <- 4 * c(2, 4.4) / 3.2
+  want[c(2, 4, 5)] <- 4 * c(100, 400, 900) / (1400 / 3)
+  s300_equal(exp(s300_shared_q(rows, c(v = 4))), want)
+  # Uncentred, nothing is taken off: q (1 + c step) V^omega.
+  s300_equal(exp(s300_shared_q(rows, c(v = 4), centred = FALSE)),
+             4 * c(2, 100, 4.4, 400, 900))
+})
+
+test_that("R37: one index with two versions is centred by the rows of each", {
+  rows <- data.frame(index = "a", version = c("early", "early", "late", "late"),
+                     V = c(1, 3, 10, 30), creep = 0, creep_step = 0:3, omega = 1)
+  s300_equal(exp(s300_shared_q(rows, c(early = 2, late = 5))), c(1, 3, 2.5, 7.5))
+  # And two indices that share the late one only: b has V = (100, 300).
+  rows <- rbind(rows, data.frame(index = "b", version = "late", V = c(100, 300), creep = 0,
+                                 creep_step = 0:1, omega = 1))
+  s300_equal(exp(s300_shared_q(rows, c(early = 2, late = 5))),
+             c(1, 3, 2.5, 7.5, 2.5, 7.5))
+})
+
+# Residuals of data simulated from the model are standard normal: each residual is exactly
+# N(0, 1), independent of the others, when its point is uniform in its range. 20000 samples
+# of 2 fish, drawn here, not by opal's code. Ten checks, each two-sided at 5.5 normal SDs
+# (3.8e-8), together below 4e-7 for a right code: the mean of N residuals is N(0, 1 / N);
+# (N - 1) var is chi-square with N - 1 degrees of freedom; the correlation of the two bins'
+# residuals times sqrt(N) is about N(0, 1). A point always in the middle gives an SD of
+# 0.74 in bin 1, one near an end of the range a mean near 1.
+test_that("residuals of simulated data are standard normal in mean, SD and independence", {
+  R <- 20000
+  p <- c(0.2, 0.5, 0.3)
+  tail <- pnorm(-5.5)
+  for (d in c("multinomial", "dirichlet_multinomial")) {
+    set.seed(313)
+    x <- if (d == "multinomial") t(rmultinom(R, 2, p)) else {
+      g <- matrix(rgamma(3 * R, rep(4 * p, R)), 3)
+      t(apply(g, 2, function(v) rmultinom(1, 2, v)))
+    }
+    theta <- if (d == "multinomial") NA else 4
+    samples <- lapply(seq_len(R), function(i) {
+      list(type = "length", x = x[i, ], p = p, theta = theta, distribution = d,
+           n_cap = NA, var_adjust = 1)
+    })
+    set.seed(314)
+    r <- s300_residual_table(samples)
+    z <- lapply(1:2, function(k) r$residual[r$bin == k])
+    for (k in 1:2) {
+      v <- z[[k]][!is.na(z[[k]])]
+      N <- length(v)
+      # Bin 2 is blank when both fish were in bin 1.
+      expect_identical(N, if (k == 1) as.integer(R) else sum(x[, 1] < 2))
+      label <- paste(d, "bin", k)
+      expect_lt(abs(mean(v)) * sqrt(N), 5.5, label = paste("mean,", label))
+      expect_gt(var(v), qchisq(tail, N - 1) / (N - 1), label = paste("variance,", label))
+      expect_lt(var(v), qchisq(tail, N - 1, lower.tail = FALSE) / (N - 1),
+                label = paste("variance,", label))
+    }
+    both <- !is.na(z[[2]])
+    expect_lt(abs(cor(z[[1]][both], z[[2]][both])) * sqrt(sum(both)), 5.5,
+              label = paste("correlation,", d))
+  }
+})
+
+test_that("section 6: a square rebinning matrix is not taken for the identity", {
+  # key %*% (10, 20) = (10, 13, 7); rebinned: 10 + 13 = 23, 0.4 x 7 = 2.8, 0.6 x 7 = 4.2.
+  key <- cbind(c(0.6, 0.3, 0.1), c(0.2, 0.5, 0.3))
+  rebin <- rbind(c(1, 1, 0), c(0, 0, 0.4), c(0, 0, 0.6))
+  r <- s300_binned(c(10, 20), key, rebin)
+  s300_equal(r$fixed, c(23, 2.8, 4.2))
+  s300_equal(r$taped, c(23, 2.8, 4.2))
+  s300_equal(s300_binned(c(10, 20), key, diag(3))$taped, c(10, 13, 7))
+})
+
+test_that("priors: each element of a parameter has its own form", {
+  want <- -dnorm(2, 0, 1, log = TRUE) - dlnorm(3, 0, 1, log = TRUE)     # 5.539964
+  s300_equal(want, 5.539964, 1e-6)
+  s300_equal(s300_prior(c(2, 3), c("normal", "lognormal"), 0, 1), want)
+  s300_equal(s300_prior(c(3, 2), c("lognormal", "normal"), 0, 1), want)
+  s300_equal(s300_prior(c(2, 3, 4), c("normal", "lognormal", "student"), 0, 1),
+             want - dt(4, 3, log = TRUE))
+})
+
+test_that("R57: one share label on two different parameters ties each to itself only", {
+  cfg <- engine_config(data = engine_data(fleets = c("alpha_f", "beta_f")))
+  k <- cfg$parameters$parameter == "selectivity" & cfg$parameters$index == 1
+  theta <- cfg$parameters$parameter == "length_comp_theta"
+  before <- c(s300_prior_count(cfg, "log_lf_tau"), s300_prior_count(cfg, "par_sel"))
+  expect_equal(before[1], 2)
+  apart <- s300_prior_of(cfg)
+  # The two priors have other forms and values; the label is the same.
+  cfg$parameters$share[k | theta] <- "x"
+  expect_equal(c(s300_prior_count(cfg, "log_lf_tau"), s300_prior_count(cfg, "par_sel")),
+               before - 1)
+  # One term less of each. Theta's two are lognormal(1, 2) at 1: -log dnorm(0, 0, 2) on the
+  # log. The two selectivity terms are equal, so either one is what the other fleet's is.
+  s300_equal(cfg$parameters$prior_par1[theta], c(1, 1))
+  without <- cfg
+  without$parameters$share[k | theta] <- NA
+  without$parameters$prior[which(k)[1]] <- "none"
+  sel <- apart - s300_prior_of(without)
+  expect_gt(sel, 0)
+  s300_equal(apart - s300_prior_of(cfg), sel - dnorm(0, 0, 2, log = TRUE), 1e-8)
+})
+
+test_that("R57: one label with priors that differ in form, location, SD or weight stops", {
+  # Setup's forms are fixed by the kind of a parameter, so this is on its table of priors.
+  same <- s300_priors(c(0, 0), "normal", 3, 1)
+  expect_identical(nrow(s300_counted_once(same)), 1L)
+  other <- list(distribution = "student", par1 = 4, par2 = 2, lambda = 0.5)
+  for (column in names(other)) {
+    priors <- same
+    priors[[column]][2] <- other[[column]]
+    e <- tryCatch({
+      s300_counted_once(priors)
+      ""
+    }, error = conditionMessage)
+    expect_match(e, "first", label = paste(column, "differs: message"))
+    expect_match(e, "second", label = paste(column, "differs: message"))
+  }
+})
+
+test_that("R56: a Dirichlet-multinomial with a tiny theta puts all fish in one bin", {
+  # theta = 1e-6: the shares are all but a point in one bin, bin i with probability p_i.
+  # The gammas behind them are far below the smallest number, so they are drawn as logs.
+  p <- c(0.6, 0.3, 0.1)
+  o <- h_outcomes(3, 3)
+  set.seed(315)
+  d <- s300_draw(20000, p, 3, 1e-6, 0, "dirichlet_multinomial")
+  s300_freq(d, o, apply(o, 1, function(x) exp(h_dm(x, p, 1e-6))), "tiny theta")
+})
+
+# A Dirichlet with an empty bin and no constant ----------------------------------------
+
+s300_dirichlet_config <- function(a, empty = TRUE, lambda = 1, distribution = "dirichlet") {
+  cfg <- engine_config()
+  k <- cfg$likelihood$component == "length_composition"
+  cfg$likelihood$distribution[k] <- distribution
+  cfg$likelihood$add_to_comp[k] <- a
+  cfg$likelihood$lambda[k] <- lambda
+  if (empty) cfg$data$compositions$count[1] <- 0
+  cfg
+}
+s300_error_of <- function(cfg) {
+  tryCatch({
+    s300_setup(cfg)
+    ""
+  }, error = conditionMessage)
+}
+
+test_that("an empty Dirichlet bin with add_to_comp 0 stops setup, which names the way out", {
+  e <- s300_error_of(s300_dirichlet_config(0))
+  expect_match(e, "add_to_comp")
+  expect_match(e, "min_size|max_size|accumulate|[Pp]ool")
+  # The density is infinite only there: with a constant, without an empty bin, with a
+  # weight of 0, and for the counts' distributions setup goes on.
+  expect_identical(s300_error_of(s300_dirichlet_config(1e-8)), "")
+  expect_identical(s300_error_of(s300_dirichlet_config(0, empty = FALSE)), "")
+  expect_identical(s300_error_of(s300_dirichlet_config(0, lambda = 0)), "")
+  for (d in c("multinomial", "dirichlet_multinomial")) {
+    expect_identical(s300_error_of(s300_dirichlet_config(0, distribution = d)), "", label = d)
+  }
+})
+
+test_that("residuals of a model without compositions are an empty table", {
+  cfg <- engine_config(data = engine_data(compositions = FALSE))
+  r <- s300_config_residuals(cfg)
+  expect_s3_class(r, "data.frame")
+  expect_identical(nrow(r), 0L)
+  expect_true(all(c("record", "bin", "residual", "include", "reason") %in% names(r)))
+})
+
+# Residuals of models with random effects ----------------------------------------------
+# One random effect u ~ N(0, 0.4^2) behind all samples of a call: p(u) is proportional to
+# exp(base + load u). The expected values integrate over u on a fine grid: given all cells
+# before it, a count has the probabilities sum(w pmf(count; u)) / sum(w), where w is the
+# density of u times that of those cells. The code integrates by the Laplace approximation,
+# so the ends of a range are compared on the normal scale within 0.1.
+
+s300_u <- seq(-3.2, 3.2, length.out = 2001)                  # 8 SDs of 0.4
+
+s300_of_u <- function(x, distribution = "multinomial", theta = NA, n = sum(x),
+                      base = log(c(2, 5, 3)), load = c(1, 0, -0.5)) {
+  list(x = x, distribution = distribution, theta = theta, n = n, base = base, load = load)
+}
+# p(u): one row per grid point.
+s300_p_u <- function(s) {
+  y <- exp(outer(s300_u, s$load) + rep(s$base, each = length(s300_u)))
+  y / rowSums(y)
+}
+# For every sample and every bin but the last: the range of the residual on the normal scale
+# (a point for the Dirichlet), NA where no fish are left.
+s300_exact_re <- function(samples) {
+  w <- dnorm(s300_u, 0, 0.4)
+  out <- list()
+  for (j in seq_along(samples)) {
+    s <- samples[[j]]
+    p <- s300_p_u(s)
+    K <- ncol(p)
+    for (k in seq_len(K - 1L)) {
+      rest <- rowSums(p[, (k + 1L):K, drop = FALSE])
+      if (s$distribution == "dirichlet") {
+        share <- s$x[k] / sum(s$x[k:K])
+        a <- s$n * s$theta * p[, k]
+        b <- s$n * s$theta * rest
+        u <- sum(w * pbeta(share, a, b)) / sum(w)
+        z <- c(qnorm(u), qnorm(u))
+        w <- w * dbeta(share, a, b)
+      } else {
+        left <- sum(s$x[k:K])
+        if (left == 0) {
+          z <- c(NA, NA)
+        } else {
+          pmf <- vapply(0:left, function(c) {
+            if (s$distribution == "multinomial") {
+              dbinom(c, left, p[, k] / (p[, k] + rest))
+            } else {
+              a <- s$theta * p[, k]
+              b <- s$theta * rest
+              exp(lchoose(left, c) + lbeta(c + a, left - c + b) - lbeta(a, b))
+            }
+          }, numeric(length(s300_u)))
+          prob <- colSums(w * pmf) / sum(w)
+          x <- s$x[k]
+          below <- sum(prob[seq_len(x)])
+          above <- sum(prob[-seq_len(x + 1L)])
+          # Each end from its smaller tail.
+          at <- function(low, up) if (low < up) qnorm(low) else -qnorm(up)
+          z <- c(at(below, prob[x + 1L] + above), at(below + prob[x + 1L], above))
+          w <- w * pmf[, x + 1L]
+        }
+      }
+      out[[length(out) + 1L]] <- data.frame(sample = j, bin = k, low = z[1], high = z[2])
+    }
+  }
+  do.call(rbind, out)
+}
+# The table of the code against the exact ranges.
+s300_check_re <- function(samples, seeds = 1:3, label = "") {
+  want <- s300_exact_re(samples)
+  for (seed in seeds) {
+    set.seed(seed)
+    r <- s300_re_residuals(samples)
+    at <- match(paste(want$sample, want$bin), paste(r$sample, r$bin))
+    got <- r[at, ]
+    gone <- is.na(want$low)
+    expect_false(any(got$include[gone]), label = paste(label, "exhausted included"))
+    expect_true(all(is.na(got$residual[gone])) && all(nzchar(got$reason[gone])),
+                label = paste(label, "exhausted blank with a reason"))
+    z <- got$residual[!gone]
+    ok <- is.finite(z) & z >= want$low[!gone] - 0.1 & z <= want$high[!gone] + 0.1
+    expect_true(all(ok) && all(got$include[!gone]), label = paste(
+      label, "seed", seed, ":", paste(sprintf("%d/%d %.3f in [%.3f, %.3f]", want$sample[!gone],
+        want$bin[!gone], z, want$low[!gone], want$high[!gone])[!ok], collapse = "; ")))
+    # The last bin of each sample is determined by the others.
+    expect_false(any(r$include[r$bin == 3]))
+  }
+}
+
+# Three samples of 10 fish, or of proportions, for a distribution.
+s300_three <- function(distribution, theta = NA, x = list(c(3, 5, 2), c(3, 4, 3), c(4, 4, 2))) {
+  lapply(x, s300_of_u, distribution = distribution, theta = theta, n = 10)
+}
+s300_dir_x <- list(c(0.25, 0.5, 0.25), c(0.3, 0.45, 0.25), c(0.35, 0.4, 0.25))
+
+test_that("the exact ranges used below: a second route, and no random effect", {
+  # With u all but fixed at 0 (load 0), they are the ranges of binomials.
+  s <- s300_of_u(c(3, 5, 2), load = c(0, 0, 0))
+  r <- s300_exact_re(list(s))
+  s300_equal(r$low, qnorm(c(pbinom(2, 10, 0.2), pbinom(4, 7, 0.625))), 1e-8)
+  s300_equal(r$high, qnorm(c(pbinom(3, 10, 0.2), pbinom(5, 7, 0.625))), 1e-8)
+  # And of beta-binomials and betas: theta 4, so a = 4 p and b = 4 (1 - p) for bin 1.
+  r <- s300_exact_re(list(s300_of_u(c(3, 5, 2), "dirichlet_multinomial", 4,
+                                    load = c(0, 0, 0))))
+  bb <- choose(10, 0:3) * beta(0:3 + 0.8, 10 - 0:3 + 3.2) / beta(0.8, 3.2)
+  s300_equal(pnorm(c(r$low[1], r$high[1])), c(sum(bb[1:3]), sum(bb)), 1e-8)
+  r <- s300_exact_re(list(s300_of_u(c(0.25, 0.5, 0.25), "dirichlet", 3, n = 10,
+                                    load = c(0, 0, 0))))
+  s300_equal(r$low, qnorm(c(pbeta(0.25, 6, 24), pbeta(0.5 / 0.75, 15, 9))), 1e-8)
+  # The grid against integrate(), for the first cell.
+  s <- s300_of_u(c(3, 5, 2))
+  f <- function(u, c) {
+    vapply(u, function(v) {
+      y <- exp(s$base + s$load * v)
+      dnorm(v, 0, 0.4) * pbinom(c, 10, y[1] / sum(y))
+    }, 1)
+  }
+  r <- s300_exact_re(list(s))
+  s300_equal(pnorm(c(r$low[1], r$high[1])),
+             c(integrate(f, -4, 4, c = 2, rel.tol = 1e-10)$value,
+               integrate(f, -4, 4, c = 3, rel.tol = 1e-10)$value), 1e-6)
+})
+
+test_that("random effects, multinomial: ordinary values, an outlier, exhausted samples", {
+  s300_check_re(s300_three("multinomial"), label = "ordinary")
+  # 20 of 30 fish in bin 3, expected there 0.3 of them.
+  s300_check_re(list(s300_of_u(c(3, 5, 2)), s300_of_u(c(2, 8, 20)), s300_of_u(c(4, 4, 2))),
+                label = "outlier")
+  s300_check_re(list(s300_of_u(c(10, 0, 0)), s300_of_u(c(0, 0, 10)), s300_of_u(c(4, 4, 2))),
+                label = "exhausted")
+})
+
+test_that("random effects, Dirichlet-multinomial: ordinary, outlier, mass at 0 and at n", {
+  dm <- "dirichlet_multinomial"
+  s300_check_re(s300_three(dm, 20), label = "ordinary")
+  s300_check_re(s300_three(dm, 20, list(c(3, 5, 2), c(2, 8, 20), c(4, 4, 2))),
+                label = "outlier")
+  # theta 0.5: theta p below 1 in every bin, so 0 and all fish are the likeliest counts.
+  s300_check_re(s300_three(dm, 0.5, list(c(0, 7, 3), c(10, 0, 0), c(2, 5, 3))),
+                label = "mass at 0 and n")
+})
+
+test_that("random effects, Dirichlet: ordinary values and an outlier", {
+  s300_check_re(s300_three("dirichlet", 3, s300_dir_x), label = "ordinary")
+  s300_check_re(s300_three("dirichlet", 3,
+                           list(s300_dir_x[[1]], c(0.02, 0.08, 0.9), s300_dir_x[[3]])),
+                label = "outlier")
+})
+
+test_that("random effects, index: exact for normal data, an outlier too", {
+  y <- 1 + 0.7 + 0.2 * c(0.5, -1, 6, 0, -0.3)
+  s300_equal(s300_index_residuals(y, 0.2, mu = 1), s300_index_exact(y, 0.2, 1), 1e-3)
+})
+
+# A failed evaluation is a blank with a reason, never a number. The objective is NaN when
+# one cell has one value: the observed count, one beside it, or one far out in a tail.
+s300_check_failed <- function(samples, sample, bin, values, label) {
+  set.seed(1)
+  clean <- s300_re_residuals(samples)
+  for (value in values) {
+    set.seed(1)
+    r <- s300_re_residuals(samples, nan = list(sample = sample, bin = bin, value = value))
+    failed <- r$sample == sample & r$bin == bin
+    what <- paste(label, "value", value)
+    expect_true(is.na(r$residual[failed]), label = paste(what, "residual is blank"))
+    expect_false(r$include[failed], label = paste(what, "included"))
+    expect_true(nzchar(r$reason[failed]), label = paste(what, "has a reason"))
+    expect_identical(r$include[!failed], clean$include[!failed], label = what)
+    expect_equal(r$residual[!failed], clean$residual[!failed], tolerance = 1e-6,
+                 label = what)
+  }
+}
+
+test_that("random effects: an evaluation that fails blanks its cell and no other", {
+  for (d in c("multinomial", "dirichlet_multinomial")) {
+    samples <- s300_three(d, if (d == "multinomial") NA else 20)
+    # Sample 2 (3, 4, 3), bin 1: beside the observed 3 on either side, and in each tail.
+    s300_check_failed(samples, 2, 1, c(2, 4, 0, 10), paste(d, "middle sample"))
+    # The observed count: of the last cell with a residual, since every later cell is given
+    # it, so that it has no probability either.
+    s300_check_failed(samples, 3, 2, 4, paste(d, "observed count"))
+  }
+  # Continuous data have the observed value only.
+  s300_check_failed(s300_three("dirichlet", 3, s300_dir_x), 3, 2, 0.4, "dirichlet")
 })

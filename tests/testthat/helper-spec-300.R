@@ -363,6 +363,186 @@ s300_index_residuals <- function(logvalue, sd, mu = 0, re_sd = 1, lambda = 1) {
                  lambda = lambda)$residual
 }
 
+# Parts that a user does not call --------------------------------------------------------
+# Log probability of `count` of the `left` fish for one bin of a Dirichlet-multinomial:
+# `p` of this bin, `rest` of those after it.
+s300_dm_bin <- function(count, left, p, rest, theta) {
+  .opal_dirichlet_multinomial_bin(count, left, p, rest, theta)
+}
+# Simulated `comp_obs` written as data for a refit; `samples` as for s300_engine().
+s300_written <- function(samples, comp_obs) {
+  .opal_simulated_counts(s300_engine(samples)$inputs$composition_records, comp_obs)
+}
+# `R` draws of deviations built at `start`, of which the map fixes those in `fixed`; the
+# configuration has `conf`. One row per draw.
+s300_draw_fixed <- function(R, start, conf, fixed, sigma_r) {
+  map <- factor(replace(seq_along(start), fixed, NA))
+  inputs <- list(settlement = data.frame(bias_adjustment = rep(1, length(start))),
+                 map = list(rdev_y = map), parameters = list(rdev_y = conf))
+  obj <- RTMB::MakeADFun(function(p) {
+    rdev_y <- p$rdev_y
+    term <- .opal_deviation_term(rdev_y, "rdev_y", sigma_r, inputs, 1)
+    term + sum(rdev_y^2) * 1e-3
+  }, list(rdev_y = start), map = list(rdev_y = map), random = "rdev_y", silent = TRUE)
+  t(vapply(seq_len(R), function(i) obj$simulate()$rdev_y, numeric(length(start))))
+}
+# Log predictions and SDs of several indices (argument lists of s300_index()).
+s300_indices <- function(index, centred = FALSE) {
+  t <- s300_index_tables(index, centred)
+  .opal_index_expected(t$vulnerable, t$parameters, s300_index_inputs(t))
+}
+# opal's index residuals of a model without random effects, its walk replaced by `V`.
+s300_index_exact_residuals <- function(value, V, sd_log, q = 1, tau = 0, lambda = 1) {
+  t <- s300_index_tables(list(list(V = V, sd_log = sd_log, q = q, tau = tau,
+                                   lambda = lambda)))
+  inputs <- c(s300_index_inputs(t), list(index_obs = log(value)))
+  inputs$index_records$row <- seq_along(value)
+  testthat::local_mocked_bindings(.opal_engine = function(...) list(vulnerable = V),
+                                  .package = "opal")
+  .opal_index_residuals(inputs, t$parameters,
+                        data.frame(fleet = "cpue", year = 2000 + seq_along(value)))$residual
+}
+# The penalty term of a walk whose penalty is `total`, of which `initial` is that of the
+# initial state.
+s300_walk_penalty <- function(total, initial, lambda = 1) {
+  inputs <- list(options = list(lambda_penalty = lambda), index_records = data.frame(),
+                 composition_records = data.frame())
+  .opal_sum_terms(list(penalty = total, initial_penalty = initial), numeric(), numeric(),
+                  list(), inputs, list())$penalty
+}
+# simulate() on random deviations that also have a normal prior.
+s300_draw_with_prior <- function() {
+  inputs <- list(settlement = data.frame(bias_adjustment = c(1, 1)))
+  priors <- s300_priors(c(0, 0), "normal", 0, 1)
+  priors$parameter <- "rdev_y"
+  obj <- RTMB::MakeADFun(function(p) {
+    rdev_y <- p$rdev_y
+    term <- .opal_deviation_term(rdev_y, "rdev_y", 0.6, inputs, 1)
+    term + .opal_prior_term(p, priors, 1) + p$a^2   # the parameter list, as the engine does
+  }, list(rdev_y = c(0, 0), a = 0), random = "rdev_y", silent = TRUE)
+  obj$simulate()
+}
+# Composition residuals as the engine takes them from parameters, its walk replaced:
+# `samples` as for s300_engine(), `obs` whole counts, `theta` in the parameter list that
+# the sample's type reads. `other`: theta in the list of the other type.
+s300_engine_thetas <- function(samples, other) {
+  e <- s300_engine(samples)
+  theta <- vapply(samples, function(s) s$theta %||% NA_real_, 1)
+  weight <- vapply(samples, function(s) identical(s$type, "weight"), TRUE)
+  e$parameters <- list(log_lf_tau = log(ifelse(weight, other, theta)),
+                       log_wf_tau = log(ifelse(weight, theta, other)))
+  e
+}
+s300_engine_residuals <- function(samples, other = 1) {
+  e <- s300_engine_thetas(samples, other)
+  testthat::local_mocked_bindings(.opal_engine = function(...) e$walk, .package = "opal")
+  .opal_engine_composition_residuals(e$inputs, NULL, e$parameters)
+}
+# The weighted term of each sample, the same way.
+s300_engine_terms <- function(samples, other = 1) {
+  e <- s300_engine_thetas(samples, other)
+  .opal_composition_terms(e$inputs$comp_obs, e$walk, e$parameters, e$inputs)
+}
+
+# Catchability versions that rows of several indices share. `rows`: data.frame with
+# `index`, `version`, `V`, `creep`, `creep_step`, `omega` (creep and omega are the same on
+# every row of an index); `q`, by version, named.
+s300_shared_q <- function(rows, q, centred = TRUE) {
+  index <- unique(rows$index)
+  versions <- names(q)
+  first <- match(index, rows$index)
+  i <- match(rows$index, index)
+  records <- data.frame(index = rows$index, lambda = 1, sd_log = 0.1,
+                        creep_step = rows$creep_step, creep = i, hyperstability = i,
+                        extra_sd = NA_integer_, catchability = match(rows$version, versions))
+  inputs <- list(index_records = records,
+                 versions = data.frame(quantity = "catchability", form = "estimated",
+                                       name = versions),
+                 version_values = data.frame(version = seq_along(versions),
+                                             parameter = "log_cpue_q",
+                                             position = seq_along(versions), index = 1L),
+                 options = list(catchability_unit = if (centred) "centred" else "uncentred"))
+  parameters <- list(cpue_creep = rows$creep[first], log_cpue_omega = log(rows$omega[first]),
+                     log_cpue_q = log(unname(q)))
+  .opal_index_expected(rows$V, parameters, inputs)$mean
+}
+# The expected numbers in the bins of one sample, as numbers and on a tape on which the key
+# (growth) is a variable: a list with both. `numbers` at age; `key` [length, age]; `rebin`.
+s300_binned <- function(numbers, key, rebin) {
+  wanted <- data.frame(accumulator = 1L, biology = 1L, scheme = 1L)
+  of <- function(k) {
+    .opal_composition_binned(wanted, list(matrix(numbers, ncol = 1)), list(k),
+                             list(list(rebin = rebin)))[[1L]]
+  }
+  tape <- RTMB::MakeTape(function(v) of(RTMB::matrix(v, nrow(key))), as.vector(key))
+  list(fixed = as.numeric(of(key)), taped = as.numeric(tape(as.vector(key))))
+}
+# Composition residuals of a configuration at its start values, without random effects.
+s300_config_residuals <- function(cfg) {
+  e <- s300_inputs(cfg)
+  e$random <- character()
+  s300_quiet(.opal_engine_composition_residuals(e, NULL, e$parameters))
+}
+
+# The priors left when the elements 1 and 2 of 'x' share one estimated value: `priors` as
+# s300_priors() gives them.
+s300_counted_once <- function(priors) {
+  shared <- data.frame(name = "x", position = 1:2, share = "s", parameter = "x",
+                       version = c("first", "second"), target = NA_character_,
+                       group = .opal_default_group, index = 1L)
+  .opal_priors_counted_once(priors, shared)
+}
+
+# Residuals of a small model with one random effect u ~ N(0, sd_u^2) that all samples
+# share: the binned prediction of a sample is exp(base + load * u), so p is that over its
+# sum (no constant). `samples`: `x` (whole counts; proportions for the Dirichlet), `n` (the
+# size, for the Dirichlet; else sum(x)), `base`, `load`, `theta`, `distribution`. `nan`:
+# NULL, or list(sample, bin, value): the model's objective is NaN when that cell is in it
+# and has that value, as happens to an evaluation that fails. The caller sets the seed.
+# Value: one row per sample and bin, with `sample`, `bin`, `residual`, `include`, `reason`.
+#
+# TO BE CONNECTED to the code for residuals of models with random effects: the contract is
+# the arguments and the value above. It now calls .opal_engine_composition_residuals() with
+# a model of its own, which the code of 1a270aa3 runs for the multinomial only.
+s300_re_residuals <- function(samples, sd_u = 0.4, nan = NULL) {
+  e <- s300_engine(lapply(samples, function(s) {
+    list(y = exp(s$base), obs = s$x, n = s$n %||% sum(s$x), theta = s$theta %||% NA,
+         distribution = s$distribution, add_to_comp = 0)
+  }))
+  inputs <- e$inputs
+  inputs$random <- "u"
+  biology <- e$walk$biology
+  objective <- function(parameters, inputs) {
+    u <- parameters$u
+    walk <- list(compositions = lapply(samples, function(s) {
+      y <- exp(s$base + s$load * u)
+      dim(y) <- c(length(y), 1L)
+      y
+    }), biology = biology)
+    comp_obs <- inputs$comp_obs
+    comp_obs <- RTMB::OBS(comp_obs)
+    nll <- -RTMB::dnorm(u, 0, sd_u, log = TRUE) +
+      sum(.opal_composition_terms(comp_obs, walk, parameters, inputs))
+    if (!is.null(nan) && inherits(comp_obs, "osa")) {
+      r <- inputs$composition_records
+      cell <- r$obs_start[r$record == nan$sample] + nan$bin - 1L
+      # 1 at that value and all but 0 elsewhere; `keep` is 0 while the cell is left out.
+      at <- 1 / (1 + 1e12 * (comp_obs@x[cell] - nan$value)^2)
+      v <- 1 - 2 * comp_obs@keep[cell, 1L] * at
+      nll <- nll + (sqrt(v) - sqrt(abs(v)))          # 0, or NaN
+    }
+    nll
+  }
+  parameters <- c(list(u = 0), e$parameters)
+  # The model has no biology, which the builder of 1a270aa3 checks.
+  testthat::local_mocked_bindings(.opal_engine_one_biology = function(...) NULL,
+                                  .opal_engine_youngest_spawning = function(...) NULL,
+                                  .package = "opal")
+  r <- s300_quiet(.opal_engine_composition_residuals(inputs, objective, parameters))
+  names(r)[names(r) == "record"] <- "sample"
+  r[c("sample", "bin", "residual", "include", "reason")]
+}
+
 # Configurations (these call opal) -----------------------------------------------------
 s300_quiet <- function(x) suppressMessages(suppressWarnings(x))
 
