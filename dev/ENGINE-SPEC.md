@@ -176,8 +176,46 @@ for simulated data and residuals are the same under both presets (decided
 `index_obs` and `comp_obs`. Each is marked once, by the objective, after the
 density of the deviations and before the walk (#300), and the records hold
 positions into it (section 3.4): RTMB refuses a second `OBS()` in a loop over
-records. `opal_osa()` calls `oneStepPredict()` once for
-the whole-count cells and once for the Dirichlet cells.
+records.
+
+*Residuals with random effects* (#300; the numbers are RTMB's by decision of
+2026-12-24, opal has no sum of its own). `opal_osa()` calls
+`oneStepPredict(method = "oneStepGeneric")` once for the index, once for the
+whole-count cells and once for the Dirichlet cells, in the order of the
+observations, each given all of its series before it; the other series are held
+at their values. Cells that are not asked for and lie between others, by a
+choice of fleets or years or because they are of the other kind, split a call.
+
+* **A failed evaluation is a blank, never a number.** RTMB walks up and down
+  from the observed value and stops where the probability has changed enough.
+  TMB 1.9.25 also stops, without a warning, where the model has no finite
+  value, and gives a finite but wrong residual. The only sign is a line that
+  `tmbprofile()` prints when its own argument `trace` is 2. opal therefore reads
+  what is printed. An observation whose walk failed at a point is blank with a
+  reason, also an index value whose other walks agree. If anything else is
+  printed than one walk up and one down for each observation, all residuals of
+  the call are blank. Once per session a tiny model that fails on purpose shows
+  whether TMB still prints this; if not, a warning says so (`osa_steps_unreadable`)
+  and there are no such residuals of indices and counts. This is a workaround:
+  a warning or a value from TMB itself replaces it. `parallel` is never used,
+  because the lines would mix.
+* **Counts.** The walk goes one past the largest sample of the call, where the
+  density of a count above the fish left is finite and all but 0 (`exp(-1e6)`),
+  so that a sum over all counts ends there and is no failure. It ends earlier
+  where the probability has changed by exp(25), or for the
+  Dirichlet-multinomial by up to exp(25) n / (4 max(a, b)), which passes the
+  gap between 0 and n. An outlier, for which the other counts are more
+  probable than that together, is summed again with exp(650); beyond it is
+  blank as an extreme outlier, with the side.
+* **Dirichlet.** RTMB is given the logit of each bin's share of what the bins
+  before it leave. It integrates the density itself (`splineApprox = FALSE`),
+  which gives no value if an evaluation fails.
+* **Index.** The walks of 0.2.4: one that ends where the objective has changed
+  by 10, and for a residual above 2 longer ones, up to 650, until two agree to
+  1e-3. The log values and their means are shifted by 100, because RTMB also
+  integrates the mean, which fails near 0.
+* All residuals are calculated by default; `opal_osa()` (#312) gives the
+  expected time before it starts and shows its progress.
 
 *(Proposed, #296.)* Until #301 connects `opal_obj(setup)`, an internal builder
 (`MakeADFun()` on the inputs) and a bare `nlminb()` fit serve the tests of
@@ -1614,7 +1652,7 @@ Decided, with the row of DESIGN.md section 9 or the invariant (section 6):
 | 2026-12-24 (#299) | Default preset: age class 1 does not count in spawning output, neither in B0 nor in the walk, so an unfished stock stays at B0; the legacy preset keeps 0.2.0's rule | R23 |
 | 2026-12-24 (#300) | Simulation rounds every sample size that is not whole up or down at random, with its fraction as the probability; residuals keep `floor(n + 0.5)` | R7, R56 |
 | 2026-12-24 (#300) | A multinomial or Dirichlet-multinomial sample with n below 1 has no residual, and the user is told; from 1 up it has the nearest whole number of fish. Residuals are tested by the ends of the range of each count | R56 |
-| 2026-12-24 (#300) | Fits with random effects: all residuals are calculated by default, exactly, with the expected time and progress shown; a choice of fleets or years gives the same numbers for those calculated. No fast approximation. The sums are RTMB's; opal has none of its own. How they are asked for is open | R7 |
+| 2026-12-24 (#300) | Fits with random effects: all residuals are calculated by default, exactly, with the expected time and progress shown; a choice of fleets or years gives the same numbers for those calculated. No fast approximation. The sums are RTMB's; opal has none of its own. They are asked for as in R7, with a check of what TMB prints: a failed evaluation is a blank, never a number | R7 |
 | 2026-12-24 (#300) | Dirichlet samples with empty bins: likelihood and constant unchanged; a setup message names the fleets and gives both ways out (pooled tails or wider bins, or a constant chosen knowingly). Residuals of bins with a concentration below 1e-4 are left out | R54, R56 |
 | 2026-12-24 (#300, #363) | Simulated data and residuals follow the weights (lambda) for normal terms and the multinomial; the Dirichlet, the Dirichlet-multinomial and a weight of 0 do not, with a warning | section 6 |
 
