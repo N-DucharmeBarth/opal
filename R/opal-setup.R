@@ -1608,8 +1608,9 @@ print.opal_setup <- function(x, ...) {
   }
 }
 
-# The rows of `pt` (default `cfg$parameters`) that are estimated dispersion
-# parameters (length_comp_theta, weight_comp_theta) of a fleet and partition
+# The rows of `pt` (default `cfg$parameters`) that are estimated parameters of
+# a data component (the dispersions; `parameters` in
+# .opal_likelihood_components) of a fleet and partition
 # group whose likelihood rows for that component are all use = FALSE: the
 # data are left out, so the parameter has a zero likelihood gradient and only
 # its prior holds it (the prior's constant term stays in the objective, as for
@@ -1620,16 +1621,18 @@ print.opal_setup <- function(x, ...) {
   out <- rep(FALSE, nrow(pt))
   # Nothing to do without an estimated dispersion row (the legacy preset
   # fixes them), which keeps the common case cheap.
-  if (!any(pt$parameter %in% c("length_comp_theta", "weight_comp_theta") & pt$estimate %in% TRUE)) {
+  owned <- unlist(lapply(.opal_likelihood_components, `[[`, "parameters"))
+  if (!any(pt$parameter %in% owned & pt$estimate %in% TRUE)) {
     return(out)
   }
   lik <- cfg$likelihood
   key <- function(x) paste(x$target, x$group, sep = "\r")
-  for (type in c("length", "weight")) {
-    parameter <- paste0(type, "_comp_theta")
-    r <- lik[lik$component == paste0(type, "_composition"), , drop = FALSE]
+  for (component in names(.opal_likelihood_components)) {
+    parameters <- .opal_likelihood_components[[component]]$parameters
+    if (is.null(parameters)) next
+    r <- lik[lik$component == component, , drop = FALSE]
     off <- setdiff(key(r)[!r$use %in% TRUE], key(r)[r$use %in% TRUE])
-    out <- out | (pt$parameter == parameter & pt$estimate %in% TRUE & !is.na(pt$target) &
+    out <- out | (pt$parameter %in% parameters & pt$estimate %in% TRUE & !is.na(pt$target) &
                     key(pt) %in% off)
   }
   if (any(out)) {
