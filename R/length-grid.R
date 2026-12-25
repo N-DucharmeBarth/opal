@@ -1,7 +1,8 @@
 # The engine's length grid (#357) ----------------------------------------------
 
-# Every model needs `len_lower`, `len_upper` and `len_mid` (the probability of
-# length at age is computed on them), with or without length compositions.
+# Every model needs `len_lower` and `len_upper` (the probability of length at age is
+# computed on them), with or without length compositions; most need `len_mid` too, see
+# .opal_uses_len_mid().
 # prep_lf_data() writes them; a list without them gets them here.
 
 .opal_length_grid_names <- c("len_lower", "len_upper", "len_mid")
@@ -98,7 +99,7 @@
       "The data list has no `len_mid`, and opal cannot work it out, because `len_lower`,",
       "`len_upper` and the number of bins `n_len` do not agree or are not numbers. The model",
       "needs it for weight or selectivity at length. Correct them, or give the bin midpoints",
-      "`len_mid`."))
+      "`len_mid`. A fit made with this list has to be made again."))
   }
   invisible(data)
 }

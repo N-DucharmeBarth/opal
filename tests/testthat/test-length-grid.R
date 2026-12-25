@@ -332,6 +332,22 @@ test_that("a list whose len_mid cannot be worked out is refused when the model r
                    opal_build(opal_obj(whole, example$parameters, example$map))$build$objective)
 })
 
+test_that("an older saved fit without a usable len_mid is not rebuilt (#409)", {
+  fit <- suppressWarnings(read_opal_fit(
+    system.file("extdata", "opaka_quickstart_fit.rds", package = "opal"), rebuild = FALSE))
+  before <- get0("len_mid", envir = globalenv(), inherits = FALSE)
+  withr::defer(if (is.null(before)) rm("len_mid", envir = globalenv()) else
+    assign("len_mid", before, envir = globalenv()))
+  # The list's own values: without the check the objective would even be right.
+  assign("len_mid", fit$data$len_mid, envir = globalenv())
+  fit$data$len_mid <- NULL
+  fit$data$n_len <- as.character(fit$data$n_len)
+  # As if it had been fitted with this list.
+  fit$runtime_id <- opal:::.opal_fit_runtime_id(fit)
+  expect_error(suppressWarnings(rebuild_opal_object(fit, strict = FALSE)),
+               "has to be made again", class = "opal_data_length_grid")
+})
+
 test_that("filling len_mid clears a stored fit made without it", {
   inputs <- opal_example_inputs()
   data <- inputs$data
