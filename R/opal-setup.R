@@ -303,7 +303,7 @@ print.opal_setup <- function(x, ...) {
       }
     }
   }
-  .opal_config_check(cfg)
+  .opal_config_check(cfg, issue)
 }
 
 # Whether a table is a data frame with these columns (checks of the format
@@ -317,8 +317,10 @@ print.opal_setup <- function(x, ...) {
   # A malformed table is the structure check's problem (C11).
   if (!.opal_setup_table_ok(s, c("setting", "target"))) return(invisible(NULL))
   for (i in which(!is.na(s$target))) {
+    # A global setting with a target, and a name that is no setting, are the
+    # settings check's to report.
     spec <- .opal_settings_spec[[s$setting[i]]]
-    if (isTRUE(spec$global) || is.null(spec$targets)) {
+    if (!is.null(spec) && !isTRUE(spec$global) && is.null(spec$targets)) {
       issue("setup_setting", sprintf(
         "Setting '%s' takes no target in this version, but a row gives target '%s'; use NA (one value for the whole model); see the settings table in dev/CONFIG-SPEC.md.",
         s$setting[i], s$target[i]))
@@ -366,7 +368,7 @@ print.opal_setup <- function(x, ...) {
 
 # Phase "structure" ------------------------------------------------------------------
 
-.opal_setup_check_structure <- function(cfg, issue) .opal_check_structure(cfg)
+.opal_setup_check_structure <- function(cfg, issue) .opal_check_structure(cfg, issue)
 
 # Phase "references and row counts" -------------------------------------------------
 
@@ -400,8 +402,7 @@ print.opal_setup <- function(x, ...) {
   pt <- cfg$parameters
   nm <- .opal_setup_names(cfg)
   key <- c("quantity", "parameter", "version", "target", "group", "index")
-  tryCatch(.opal_check_keys(pt, "parameters", key),
-           opal_setup_duplicate = function(e) issue("setup_duplicate", conditionMessage(e)))
+  .opal_check_keys(pt, "parameters", key, issue)
   seen <- character()
   once <- function(id, text) {
     if (!(text %in% seen)) {
@@ -473,8 +474,7 @@ print.opal_setup <- function(x, ...) {
 .opal_setup_check_likelihood_references <- function(cfg, issue) {
   lik <- cfg$likelihood
   nm <- .opal_setup_names(cfg)
-  tryCatch(.opal_check_keys(lik, "likelihood", c("component", "target", "group")),
-           opal_setup_duplicate = function(e) issue("setup_duplicate", conditionMessage(e)))
+  .opal_check_keys(lik, "likelihood", c("component", "target", "group"), issue)
   known <- c(names(.opal_likelihood_components), names(.opal_reserved_components))
   for (i in seq_len(nrow(lik))) {
     comp <- lik$component[i]
@@ -538,9 +538,8 @@ print.opal_setup <- function(x, ...) {
   pt <- cfg$parameters
   key <- function(x) paste(x$quantity, x$parameter, x$version, x$target, x$group, x$index,
                            sep = "\r")
-  tryCatch(.opal_check_keys(ph, "phases", c("phase", "quantity", "parameter", "version",
-                                            "target", "group", "index")),
-           opal_setup_duplicate = function(e) issue("setup_duplicate", conditionMessage(e)))
+  .opal_check_keys(ph, "phases", c("phase", "quantity", "parameter", "version", "target",
+                                   "group", "index"), issue)
   bad <- which(!(key(ph) %in% key(pt)))
   for (i in utils::head(bad, 5L)) {
     issue("setup_phases", sprintf(
@@ -1721,7 +1720,7 @@ print.opal_setup <- function(x, ...) {
     local$data$compositions <- comps[comps$type != "weight", , drop = FALSE]
   }
   if (!nrow(local$data$compositions)) return(invisible(NULL))
-  .opal_composition_mapping(local, length_weight = lw)
+  .opal_composition_mapping(local, length_weight = lw, problem = issue)
   invisible(NULL)
 }
 
