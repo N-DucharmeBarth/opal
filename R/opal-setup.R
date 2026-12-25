@@ -763,14 +763,28 @@ print.opal_setup <- function(x, ...) {
         if (length(missing) == 1L) "has" else "have"))
     }
   }
-  # The index observation terms the engine takes for every index (found by
-  # the fuzz test: without them opal_obj() fails on a missing parameter).
-  if (nrow(cfg$data$indices)) {
-    for (p in c("index_extra_sd", "index_hyperstability")) {
-      if (!any(pt$parameter == p)) {
-        issue("setup_parameter_value", sprintf(
-          "Parameter '%s' has no rows; the model needs one per index (opal_config() writes them).", p))
-      }
+  .opal_setup_check_index_terms(cfg, issue)
+}
+
+# The index observation terms: the engine takes `index_extra_sd` and
+# `index_hyperstability` of every index of the data, and `index_creep` of
+# every index once one has a row (without any, there is no creep).
+.opal_setup_check_index_terms <- function(cfg, issue) {
+  indices <- unique(cfg$data$indices$index)
+  if (!length(indices)) return(invisible(NULL))
+  pt <- cfg$parameters
+  for (p in c("index_creep", "index_extra_sd", "index_hyperstability")) {
+    have <- pt$target[pt$parameter == p]
+    missing <- setdiff(indices, have)
+    if (!length(missing) || (p == "index_creep" && !length(have))) next
+    if (!length(have)) {
+      issue("setup_parameter_value", sprintf(
+        "Parameter '%s' has no rows; the model needs one per index (opal_config() writes them).", p))
+    } else {
+      issue("setup_parameter_value", sprintf(
+        "Parameter '%s' has no row for %s %s; the model needs one per index (opal_config() writes them).",
+        p, if (length(missing) == 1L) "index" else "indices",
+        .opal_enumerate(missing, quote = TRUE)))
     }
   }
 }
