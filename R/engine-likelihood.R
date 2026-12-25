@@ -177,7 +177,7 @@
   if (is.null(logit)) stop("Dirichlet residuals need the logits of the shares.")
   if (ncol(x@keep) != 1L) stop("Composition residuals need method = \"oneStepGeneric\".")
   order <- order(attr(x@keep, "ord"))
-  y <- (logit$at + (x@x - logit$at) * logit$by)[order]
+  y <- (logit$at + (x@x - logit$at) * logit$by * logit$times$value)[order]
   x <- x[order]
   a <- a[order]
   K <- length(a)

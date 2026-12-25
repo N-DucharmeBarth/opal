@@ -17,6 +17,7 @@
   unchecked = "could not be calculated: the steps of the calculation cannot be checked",
   nonfinite = "non-finite residual",
   integral = "could not be calculated: an extreme outlier, or a failure of the integration",
+  size = "an extreme outlier: its size could not be determined",
   steps = "could not be calculated: it depends on the steps of the calculation",
   empty = "expected share almost zero: residual cannot be calculated")
 
@@ -198,20 +199,26 @@
 # integrate() starts from the observation with points at fixed distances, from 0.004 to 230:
 # it missed the peak of a density much narrower than 1 (5.5 where 5.0 is exact, with a
 # concentration of 1e6). With a small concentration the logit's SD is large, but the density
-# still bends within about 1.
+# still bends within about 1. `times` is an environment whose `value` multiplies `by`, so that
+# .opal_predict_shares() can change the scale without another object.
 .opal_logits <- function(records, comp_obs, p, theta) {
+  times <- new.env(parent = emptyenv())
+  times$value <- 1
   lapply(seq_len(nrow(records)), function(i) {
     if (records$distribution[i] != "dirichlet") return(NULL)
     after <- function(x) rev(cumsum(rev(x)))[-1L]
     x <- comp_obs[records$obs_start[i]:records$obs_end[i]]
     a <- records$n[i] * theta[[i]] * p[[i]]
     list(at = c(log(x[-length(x)]) - log(after(x)), 0),
-         by = c(pmin(sqrt(trigamma(a[-length(a)]) + trigamma(after(a))), 1), 1))
+         by = c(pmin(sqrt(trigamma(a[-length(a)]) + trigamma(after(a))), 1), 1),
+         times = times)
   })
 }
 .opal_observe_logits <- function(object, records) {
   for (i in which(records$distribution == "dirichlet")) {
     object$env$obs$comp_obs[records$obs_start[i]:records$obs_end[i]] <- records$logit[[i]]$at
+    # One environment for all records.
+    object$env$logit_times <- records$logit[[i]]$times
   }
   object
 }
@@ -292,12 +299,30 @@
 # it fails anywhere. A spline through the points of a walk would miss the sharp bend that the
 # density has when a bin's concentration is far below 1. The integral can also fail for an
 # observation far in the tail, from about 7 on; RTMB does not tell the two apart.
+#
+# It can also be finite and wrong, if the bulk of the density is thousands of steps from the
+# observation, with a strong random effect: -2.38 where -8.66 is exact. A residual above 1 in
+# size is therefore calculated again with the logit on 0.6 times the scale, given the same
+# observations, and is blank if the two differ by more than 0.01.
 .opal_predict_shares <- function(object, cells, others) {
-  out <- .opal_predict_runs(cells, others, function(subset, conditional) {
+  ask <- function(subset, conditional) {
     .opal_predict(object, "comp_obs", subset, conditional, walk = FALSE, discrete = FALSE,
                   range = c(-Inf, Inf), splineApprox = FALSE, seed = NULL)
-  })
+  }
+  size <- function(q) .opal_tail_residual(as.matrix(q[c("below", "at", "above")]), 0.5)
+  out <- .opal_predict_runs(cells, others, ask)
   out$reason[out$reason != ""] <- .opal_reason$integral
+  z <- size(out)
+  again <- which(out$reason == "" & !(abs(z) <= 1))
+  if (length(again)) {
+    times <- object$env$logit_times
+    on.exit(times$value <- 1)
+    times$value <- 0.6
+    second <- .opal_predict_runs(cells[again], c(others, cells[-again]), ask)
+    differ <- second$reason != "" | !(abs(size(second) - z[again]) <= 0.01)
+    out$reason[again[differ]] <- .opal_reason$size
+  }
+  out[out$reason != "", c("below", "at", "above")] <- NaN
   out[c("below", "at", "above", "reason")]
 }
 
@@ -329,11 +354,11 @@
 #   more than 10, less than the difference between any two walks.
 #
 # A walk with a failed point ends all this: the residual is blank, also if two walks would
-# agree. So does one of `.opal_index_points` steps. With large random effects (a sigma_R of 1)
-# the inner optimum can change from one minimum to another along the walk. The Laplace density
-# then has a jump, and two step lengths may not agree; or it has no finite value beside the
-# jump, which short steps meet more often. The latter is why a step of 0.06 gave worse
-# residuals than one of 0.3 in 0.2.4, where such a failure was not seen.
+# agree. So does one of `.opal_index_points` steps. With large random effects (a sigma_R of 1,
+# in a short series also 0.6) the inner optimum can change from one minimum to another along
+# the walk. The Laplace density then has a jump, and two step lengths may not agree; or it has
+# no finite value beside the jump, which short steps meet more often. The latter is why a step
+# of 0.06 gave worse residuals than one of 0.3 in 0.2.4, where such a failure was not seen.
 #
 # RTMB's method "cdf" would be faster, but its Laplace approximation is of a normal
 # distribution function, a step where the index error is small next to the random effects: 0.7
