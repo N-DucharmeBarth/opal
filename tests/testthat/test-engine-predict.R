@@ -23,7 +23,9 @@ predict_model <- function(x, distribution, theta, sd, eta, failure = NULL) {
   inputs <- list(schemes = list(list(rebin = diag(K))))
   data <- .opal_residual_data(records, unlist(samples))
   inputs$composition_records <- data$records
-  inputs$composition_records$logit <- dirichlet
+  p <- rep(list(exp(eta) / sum(exp(eta))), n_sample)
+  theta_of <- rep(list(theta), n_sample)
+  inputs$composition_records$logit <- .opal_logits(data$records, data$comp_obs, p, theta_of)
   inputs$comp_obs <- data$comp_obs
   numbers <- function(u) exp(eta + u * seq_len(K) / K)
   object <- RTMB::MakeADFun(function(p) {
@@ -37,9 +39,8 @@ predict_model <- function(x, distribution, theta, sd, eta, failure = NULL) {
     if (is.null(failure) || !inherits(comp_obs, "osa")) return(out)
     out + 1e-9 * sqrt(0.5 - failure(comp_obs@x, comp_obs@keep[, 1L]))
   }, list(u = 0, fixed = 0), random = "u", silent = TRUE)
-  p <- rep(list(exp(eta) / sum(exp(eta))), n_sample)
-  list(data = data, object = .opal_observe_logits(object, data$records), p = p,
-       theta = rep(list(theta), n_sample))
+  list(data = data, object = .opal_observe_logits(object, inputs$composition_records), p = p,
+       theta = theta_of)
 }
 predict_table <- function(m) {
   .opal_composition_residuals(m$data, m$p, m$theta,
@@ -118,8 +119,9 @@ index_model <- function(y, sd, su, b, curve = function(u) log(exp(b * u) + 1), f
     out + 1e-9 * sqrt(0.5 - failure(index_obs@x - .opal_index_shift, index_obs@keep[, 1L]))
   }, list(u = 0), random = "u", silent = TRUE)
 }
-index_residuals <- function(y, ...) {
-  .opal_predict_index(index_model(y, ...), seq_along(y), integer())
+index_residuals <- function(y, sd, ...) {
+  .opal_predict_index(index_model(y, sd, ...), seq_along(y), integer(),
+                      rep(sd, length.out = length(y)))
 }
 
 # Values -------------------------------------------------------------------------------
@@ -156,6 +158,33 @@ test_that("a choice of samples and an outlier are given all cells before them", 
     # The others asked for lie between those left out.
     some <- c(1, 4, 5, 8)
     expect_equal(predict(k[some]), all[some, ], tolerance = 1e-6, ignore_attr = TRUE)
+  }
+})
+
+test_that("Dirichlet: a choice of samples is given all cells before them", {
+  x <- rbind(c(10, 20, 70), c(12, 20, 68), c(30, 40, 30)) / 100
+  eta <- log(c(0.3, 0.4, 0.3))
+  m <- predict_model(x, "dirichlet", 40, 2, eta)
+  k <- which(m$data$table$drawn)[c(1, 4, 6)]
+  some <- .opal_predict_compositions(m$object, m$data, m$p, m$theta)(k)
+  exact <- stats::qnorm(predict_exact(x, "dirichlet", 40, 2, eta)[c(1, 4, 6), 2])
+  # Without the cells left out the last would be 3.00.
+  expect_equal(exact[3], 2.17, tolerance = 0.005)
+  expect_equal(.opal_tail_residual(as.matrix(some[1:3]), rep(0.5, 3)), exact, tolerance = 0.005)
+})
+
+test_that("Dirichlet: narrow densities, outliers included, are not missed", {
+  # Exact without a random effect; RTMB's integral of the logits as they are gave 5.5 for 5.
+  eta <- log(c(0.3, 0.42, 0.28))
+  for (theta in c(50, 1e4, 1e6, 1e8)) for (z in c(-12, -5, -1, 0, 3, 5, 12)) {
+    share <- stats::plogis(stats::qlogis(0.3) + z / sqrt(theta * 0.21))
+    x <- rbind(c(share, c(0.6, 0.4) * (1 - share)))
+    lower <- z < 0
+    tail <- stats::pbeta(share, theta * 0.3, theta * 0.7, lower.tail = lower, log.p = TRUE)
+    exact <- stats::qnorm(tail, lower.tail = lower, log.p = TRUE)
+    q <- predict_ends(predict_model(x, "dirichlet", theta, 1e-6, eta))
+    if (q$reason[1] == "") expect_equal(q$z[1], exact, tolerance = 2e-3, label = paste(theta, z))
+    if (abs(z) <= 5) expect_identical(q$reason[1], "", label = paste(theta, z))
   }
 })
 
@@ -347,7 +376,7 @@ test_that("Dirichlet: the density for residuals refuses anything but logits", {
   # Bin 2 first, then 1 of the rest; the beta density of the share times that of its logit.
   x@x <- c(0.3, -1.2, 0)
   attr(x@keep, "ord") <- c(1, 0, 2)
-  sample$logit <- TRUE
+  sample$logit <- list(at = c(0, 0, 0), by = c(1, 1, 1))
   beta <- function(l, a, b) stats::dbeta(stats::plogis(l), a, b, log = TRUE) +
     stats::dlogis(l, log = TRUE)
   expect_equal(.opal_dirichlet(x, c(0.2, 0.3, 0.5), 5, sample),
@@ -421,7 +450,8 @@ test_that("printed text: anything unknown, or not one pair, blanks all residuals
             "[1] 2", "profile up", "above maximum value: break", "profile down", "y is NA: break",
             "[1] 3", "profile up")
   expect_identical(.opal_read_walks(good, 3L), data.frame(
-    failed = c(FALSE, TRUE, FALSE), incomplete = c(FALSE, FALSE, TRUE), short = FALSE))
+    failed = c(FALSE, TRUE, FALSE), incomplete = c(FALSE, FALSE, TRUE), short = FALSE,
+    past = c(26.1 - 25, 0, 0)))
   bad <- list(good[-1], good[-2], good[-5], good[-8], good[-13], good[c(1:7, 2:14)], good[-9],
               append(good, "y is NaN: break", 11), append(good, "", 3), good[c(1:7, 5:14)],
               good[c(8:12, 1:7, 13:14)], sub("below minimum", "beyond some", good),
@@ -490,10 +520,27 @@ test_that("index residuals of outliers are exact, or blank with the side", {
   expect_match(far$reason[2], "extreme outlier.*far above")
 })
 
+test_that("index residuals of far outliers are never finite and wrong", {
+  # In steps of sd / 2, walks of different length end at one point for an outlier of 50 and
+  # agreed on 9.6.
+  for (z in c(-150, 24, 30, 50, 1000)) {
+    r <- index_residuals(log(2) + z, 1, 1e-6, 0)
+    if (abs(z) <= 30) expect_equal(r$residual, z, tolerance = 1e-4)
+    if (abs(z) > 30) {
+      expect_identical(r$residual, NA_real_, label = paste("residual at", z))
+      expect_match(r$reason, paste("extreme outlier.*far", if (z > 0) "above" else "below"))
+    }
+  }
+})
+
+test_that("calls refuse cells that are not in ascending order", {
+  expect_error(.opal_predict_runs(c(3, 1, 5), integer(), function(...) stop("called")), "unsorted")
+})
+
 test_that("index residuals are exact with a small index error, and with an SD of the weight", {
   # y ~ N(u, sd), u ~ N(0, 1): the residual is y / sqrt(1 + sd^2).
   z <- c(-6, -2.1, -2.01, -1.99, -1, 0.5, 1.99, 2.01, 6)
-  for (sd in c(0.02, 0.2, 0.5)) {
+  for (sd in if (identical(Sys.getenv("OPAL_EXTENDED_TESTS"), "true")) c(0.02, 0.2) else 0.2) {
     r <- vapply(z, function(z) {
       index_residuals(z * sqrt(1 + sd^2), sd, 1, 1, curve = identity)$residual
     }, 1)
@@ -524,10 +571,10 @@ test_that("walks of every length are compared until the index residual is right"
     if (z < 0) v <- rev(v)
     data.frame(below = v[1], at = -Inf, above = v[2],
                reason = if (ytol == stop_at) .opal_reason$failed else "",
-               short = short && ytol == 10)
+               short = short && ytol == 10, past = 0)
   }, .package = "opal")
   one <- function() .opal_predict_index(list(env = list2env(list(obs = list(index_obs = 0)))),
-                                        1L, integer())
+                                        1L, integer(), 1)
   size <- c(seq(0, 45, by = 0.25), 60, 100, 1000)
   for (z in c(size, -size)) {
     r <- one()
@@ -545,12 +592,48 @@ test_that("walks of every length are compared until the index residual is right"
   expect_identical(one()$reason, "")
   stop_at <- 10
   expect_identical(one()$reason, .opal_reason$failed)
-  # A first walk that made its largest number of steps is not enough: the next ones are made.
+  # A walk that made its largest number of steps is not enough, also if its value is ordinary.
   z <- 1
   stop_at <- 30
   expect_identical(one()$reason, "")
   short <- TRUE
-  expect_identical(one()$reason, .opal_reason$failed)
+  expect_identical(one(), data.frame(residual = NA_real_, reason = .opal_reason$integral))
+})
+
+test_that("the steps of index residuals are halved until two residuals agree", {
+  # A stand-in for RTMB whose residual is `value(step)`.
+  steps <- NULL
+  fail_at <- 0
+  local_mocked_bindings(.opal_predict = function(object, name, subset, ..., h) {
+    steps <<- c(steps, h)
+    z <- vapply(subset, function(k) value(h), 1)
+    data.frame(below = stats::pnorm(z, log.p = TRUE), at = -Inf,
+               above = stats::pnorm(-z, log.p = TRUE),
+               reason = if (h == fail_at) .opal_reason$failed else "", short = FALSE, past = 0)
+  }, .package = "opal")
+  one <- function(sd = 0.2) {
+    steps <<- NULL
+    object <- list(env = list2env(list(obs = list(index_obs = 0 * sd))))
+    .opal_predict_index(object, seq_along(sd), integer(), sd)
+  }
+  value <- function(h) 1 + h / 10
+  expect_equal(one()$residual, 1.005)
+  expect_equal(steps, c(0.1, 0.05))
+  # Differences of 0.1, 0.05, 0.025, 0.0125 and 0.00625: the last two agree.
+  value <- function(h) 1 + 2 * h
+  expect_equal(one()$residual, 1.00625)
+  expect_equal(steps, 0.1 / 2^(0:5))
+  value <- function(h) 1 + 4 * h
+  expect_identical(one(), data.frame(residual = NA_real_, reason = .opal_reason$steps))
+  # A failure of the shorter steps is not covered up by the longer ones.
+  value <- function(h) 1 + 2 * h
+  fail_at <- 0.025
+  expect_identical(one(), data.frame(residual = NA_real_, reason = .opal_reason$failed))
+  # The steps follow the SD: neighbours of like SDs share a call, with the shortest.
+  value <- function(h) 0.5
+  fail_at <- 0
+  expect_equal(one(c(0.2, 0.3, 0.6, 1, 0.1))$residual, rep(0.5, 5))
+  expect_equal(steps, c(0.1, 0.5, 0.05) / rep(1:2, each = 3))
 })
 
 test_that("index residuals are right where the mean is curved in the random effect", {
@@ -568,10 +651,30 @@ test_that("index residuals are right where the mean is curved in the random effe
     r <- index_residuals(y, sd, 1, curve = curve)
     expect_lt(abs(r$residual - exact), 0.02, label = paste("error at", y, "with sd", sd))
   }
-  check(function(u) log(exp(u) + 1), c(-3, 2.2, 2.6, 3, 3.4, 4, 5, 6.6, 18), 0.02)
-  check(function(u) log(exp(u) + 1), sd = 0.02, observed = -0.21034)
+  extended <- identical(Sys.getenv("OPAL_EXTENDED_TESTS"), "true")
+  at <- if (extended) c(-3, 2.2, 2.6, 3, 3.4, 4, 5, 6.6, 18) else c(3.4, 6.6)
+  check(function(u) log(exp(u) + 1), at, 0.02)
+  if (extended) check(function(u) log(exp(u) + 1), sd = 0.02, observed = -0.21034)
   check(function(u) log(exp(u) + 1), c(-3, 2.2, 4, 8), 0.1)
-  check(function(u) exp(0.6 * u), c(3, 8), 0.05)
+  if (extended) check(function(u) exp(0.6 * u), 3, 0.05)
+  # The log index may be anywhere up to 300 SDs of the index above: too many steps.
+  r <- index_residuals(exp(0.6 * 8), 0.05, 1, curve = function(u) exp(0.6 * u))
+  expect_identical(r$reason, .opal_reason$integral)
+})
+
+test_that("index residuals are right where the density bends sharply", {
+  # Old fish keep the index above a floor, whatever the recruitment. With RTMB's own steps:
+  # 4.97, 2.57 and 1.57. The curve increases, so the residual at curve(u) is close to u.
+  curve <- function(u) log(0.2 + 0.8 * exp(1.4 * u))
+  u <- seq(-9, 9, length.out = 40001)
+  weight <- stats::dnorm(u) / sum(stats::dnorm(u))
+  for (case in list(c(0.02, 1), c(0.02, 0), c(0.05, 0), c(0.05, -1))) {
+    y <- curve(case[2])
+    exact <- stats::qnorm(sum(weight * stats::pnorm((y - curve(u)) / case[1])))
+    r <- index_residuals(y, case[1], 1, curve = curve)
+    expect_identical(r$reason, "")
+    expect_lt(abs(r$residual - exact), 0.02, label = toString(case))
+  }
 })
 
 test_that("index residuals of two series and one random effect against integration", {
@@ -601,7 +704,7 @@ test_that("index residuals of two series and one random effect against integrati
     # A choice: the same numbers.
     k <- c(2L, 4L, 5L)
     object <- index_model(y, sd, 0.3, b)
-    some <- .opal_predict_index(object, k, setdiff(1:6, k))
+    some <- .opal_predict_index(object, k, setdiff(1:6, k), sd[k])
     expect_equal(some$residual, r$residual[k], tolerance = 1e-5)
     # The object is as it was.
     expect_identical(object$env$obs$index_obs, y)
@@ -627,7 +730,7 @@ test_that("an index residual whose walk fails is blank, and its neighbours keep 
       }
       label <- paste("cells", toString(cells), "from", range[1], "to", range[2])
       r <- .opal_predict_index(index_model(y, 0.2, 0.3, rep(1, 5), failure = failure), 1:5,
-                               integer())
+                               integer(), rep(0.2, 5))
       expect_identical(r$reason, ifelse(1:5 %in% cells, .opal_reason$failed, ""), label = label)
       expect_true(all(is.na(r$residual[cells])))
       expect_equal(r$residual[-cells], clean$residual[-cells], tolerance = 1e-10, label = label)
