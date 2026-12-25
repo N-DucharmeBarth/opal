@@ -551,6 +551,69 @@ s300_re_residuals <- function(samples, sd_u = 0.4, nan = NULL, fleets = NULL) {
   r[c("sample", "bin", "residual", "include", "reason")]
 }
 
+# Index residuals where the mean bends ---------------------------------------------------
+# One random effect u ~ N(0, 1) behind index values of observation SD `sd`, the log
+# prediction of each log(vulnerable(u)). `vulnerable(u)`: one value per observation.
+s300_index_bent <- function(logvalue, sd, vulnerable) {
+  n <- length(logvalue)
+  t <- s300_index_tables(list(list(V = rep(1, n), sd_log = sd)))
+  inputs <- c(s300_index_inputs(t), list(index_obs = logvalue, random = "u"))
+  inputs$index_records$row <- seq_len(n)
+  testthat::local_mocked_bindings(
+    .opal_engine = function(parameters, inputs) list(vulnerable = vulnerable(parameters$u)),
+    .opal_engine_one_biology = function(...) NULL,
+    .opal_engine_youngest_spawning = function(...) NULL, .package = "opal")
+  objective <- function(p, inputs) {
+    index_obs <- inputs$index_obs
+    index_obs <- RTMB::OBS(index_obs)
+    terms <- .opal_index_terms(index_obs, .opal_engine(p, inputs)$vulnerable, p, inputs)
+    sum(terms) - RTMB::dnorm(p$u, 0, 1, log = TRUE)
+  }
+  .opal_index_residuals(inputs, c(t$parameters, list(u = 0)),
+                        data.frame(fleet = rep("index", n), year = seq_len(n)),
+                        objective = objective)$residual
+}
+# The same through the whole engine: a stock in which the fish that recruit in the second
+# year are most of what the index of that year sees (weight at age 32 for the youngest, 1
+# for the older), with sigma_R 1.4 and only their deviation free. `log_mean(z)`: the log
+# prediction of the index at that deviation, from the engine's walk. `residual(y)`: the
+# residual of one log index value `y`.
+s300_index_stock <- function(sd) {
+  bio <- engine_biology(weight = data.frame(age = 1:6, value = c(32, 1, 1, 1, 1, 1)))
+  data <- engine_data(compositions = FALSE)
+  data$indices <- data$indices[data$indices$year == 2002, ]
+  data$indices$sd_log <- sd
+  data$indices$units <- "t"                                   # in weight, not numbers
+  data$catch$value <- 1
+  cfg <- engine_config(bio, data)
+  cfg <- s300_quiet(form(cfg, "selectivity_age", form = "logistic"))
+  cfg <- engine_no_grid(cfg)
+  p <- cfg$parameters
+  p$init[p$quantity == "selectivity_age" & p$index == 1] <- -5   # every age is seen
+  p$init[p$parameter == "sigma_r"] <- 1.4
+  cfg$parameters <- p
+  inputs <- s300_inputs(cfg)
+  # One index value, centred, would be predicted by q alone.
+  inputs$options$catchability_unit <- "uncentred"
+  parameters <- inputs$parameters
+  inputs$map$rdev_y <- factor(replace(rep(NA_integer_, length(parameters$rdev_y)), 1, 1L))
+  inputs$random <- "rdev_y"
+  list(
+    log_mean = function(z) {
+      vapply(z, function(v) {
+        at <- parameters
+        at$rdev_y[1L] <- v
+        walk <- .opal_engine(at, inputs)
+        stopifnot(walk$penalty == 0)
+        drop(.opal_index_expected(walk$vulnerable, at, inputs)$mean)
+      }, 1)
+    },
+    residual = function(y) {
+      inputs$index_obs <- y
+      .opal_index_residuals(inputs, parameters, data$indices)$residual
+    })
+}
+
 # Configurations (these call opal) -----------------------------------------------------
 s300_quiet <- function(x) suppressMessages(suppressWarnings(x))
 
