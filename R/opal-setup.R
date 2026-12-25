@@ -77,7 +77,7 @@ opal_setup <- function(cfg) {
   }
   state <- new.env(parent = emptyenv())
   state$messages <- .opal_setup_messages_empty()
-  state$cfg <- cfg
+  state$cfg <- cfg <- .opal_mark_utf8(cfg)
   phase <- function(name, checks) .opal_setup_phase(state, name, checks)
   # The composition samples in the calendar's steps, made once for the checks that use them.
   samples <- function(cfg) state$samples <- state$samples %||% .opal_setup_composition_steps(cfg)

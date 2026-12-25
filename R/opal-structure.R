@@ -771,6 +771,24 @@
   sound
 }
 
+# The names and other text of a configuration, marked as UTF-8 where they hold
+# letters beyond ASCII. read.csv() leaves such text unmarked, and the engine's
+# sorts (method "radix") refuse it. Text that cannot be read stays as it is, for
+# the check of the names.
+.opal_mark_utf8 <- function(x) {
+  if (is.character(x)) {
+    marked <- enc2utf8(x)
+    change <- which(Encoding(marked) != Encoding(x))
+    change <- change[validUTF8(marked[change])]
+    if (length(change)) x[change] <- marked[change]
+  } else if (is.list(x)) {
+    kept <- attributes(x)
+    x <- lapply(unclass(x), .opal_mark_utf8)
+    attributes(x) <- kept
+  }
+  x
+}
+
 # The members of each partition group; "all" holds every partition.
 .opal_group_members <- function(cfg) {
   g <- cfg$partition_groups

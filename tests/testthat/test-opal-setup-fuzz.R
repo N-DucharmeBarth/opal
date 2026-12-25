@@ -431,6 +431,8 @@ fuzz_max_problems <- c(
   bins_outside = 2L, bins_off_grid = 2L,
   # One for each kind of stale row of each fleet or index.
   stale_steps = 12L)
+# The legacy configuration has fewer rows that one edit can break.
+fuzz_max_problems_opakapaka <- c(no_recruitment_deviation = 1L, stale_steps = 2L)
 
 # Every edit alone, then `fuzz_n_pairs` fixed pairs, on both models.
 fuzz_n_pairs <- 60L
@@ -702,7 +704,8 @@ test_that("targeted edits, alone and in pairs, give classed errors or a finite o
   # One edit is one mistake: no more problems than its class allows.
   for (x in res) {
     if (length(x$case$targeted) > 1L) next
-    max <- fuzz_max_problems[x$case$targeted]
+    max <- c(if (x$case$model == "opakapaka") fuzz_max_problems_opakapaka,
+             fuzz_max_problems)[x$case$targeted]
     if (is.na(max)) max <- 1L
     expect(x$problems <= max,
            sprintf("%s -> %d problems, at most %d", x$case$desc, x$problems, max))

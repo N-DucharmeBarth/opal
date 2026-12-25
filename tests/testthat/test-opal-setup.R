@@ -1662,6 +1662,44 @@ test_that("a missing origin or a name the engine cannot sort is no R error", {
   expect_true(all(setup_problems(cfg)$id == "setup_partition_group"))
 })
 
+test_that("names with accents work without an encoding mark, as read.csv() gives them (#316)", {
+  skip_if_not(l10n_info()$`UTF-8`)
+  name <- rawToChar(as.raw(c(0x67, 0xc3, 0xa9)))
+  expect_identical(Encoding(name), "unknown")
+  renamed <- function(name) {
+    cfg <- opaka()
+    cfg$partitions$partition[cfg$partitions$partition == cfg$partitions$partition[1]] <- name
+    cfg$partition_groups$partition <- name
+    cfg
+  }
+  marked <- name
+  Encoding(marked) <- "UTF-8"
+  s <- setup_quiet(renamed(name))
+  expect_identical(Encoding(s$config$partitions$partition), "UTF-8")
+  expect_identical(s$inputs, setup_quiet(renamed(marked))$inputs)
+  # Nothing else of a configuration changes, and plain text is left alone.
+  cfg <- opaka()
+  expect_identical(opal:::.opal_mark_utf8(cfg), cfg)
+})
+
+test_that("a model for the 0.2.0 engine needs the term rows of an unused index too (#316)", {
+  cfg <- opaka()
+  cfg$likelihood$use[cfg$likelihood$component == "index"] <- FALSE
+  expect_s3_class(setup_quiet(cfg), "opal_setup")
+  cfg$parameters <- cfg$parameters[cfg$parameters$parameter != "index_extra_sd", ]
+  p <- setup_problems(cfg)
+  expect_identical(nrow(p), 1L)
+  expect_match(p$text, "'index_extra_sd' has no rows; the model needs one per index", fixed = TRUE)
+})
+
+test_that("a spawning row without its process is one problem (#316)", {
+  cfg <- opaka()
+  cfg$timing$process[match("spawning", cfg$timing$process)] <- NA
+  p <- setup_problems(cfg)
+  expect_identical(nrow(p), 1L)
+  expect_match(p$text, "process")
+})
+
 test_that("every wrong row of its kind is named", {
   cfg <- opaka()
   cfg$settings <- cfg$settings[!cfg$settings$setting %in%
