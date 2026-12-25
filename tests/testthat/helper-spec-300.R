@@ -451,6 +451,55 @@ s300_engine_terms <- function(samples, other = 1) {
   .opal_composition_terms(e$inputs$comp_obs, e$walk, e$parameters, e$inputs)
 }
 
+# Catchability versions that rows of several indices share. `rows`: data.frame with
+# `index`, `version`, `V`, `creep`, `creep_step`, `omega` (creep and omega are the same on
+# every row of an index); `q`, by version, named.
+s300_shared_q <- function(rows, q, centred = TRUE) {
+  index <- unique(rows$index)
+  versions <- names(q)
+  first <- match(index, rows$index)
+  i <- match(rows$index, index)
+  records <- data.frame(index = rows$index, lambda = 1, sd_log = 0.1,
+                        creep_step = rows$creep_step, creep = i, hyperstability = i,
+                        extra_sd = NA_integer_, catchability = match(rows$version, versions))
+  inputs <- list(index_records = records,
+                 versions = data.frame(quantity = "catchability", form = "estimated",
+                                       name = versions),
+                 version_values = data.frame(version = seq_along(versions),
+                                             parameter = "log_cpue_q",
+                                             position = seq_along(versions), index = 1L),
+                 options = list(catchability_unit = if (centred) "centred" else "uncentred"))
+  parameters <- list(cpue_creep = rows$creep[first], log_cpue_omega = log(rows$omega[first]),
+                     log_cpue_q = log(unname(q)))
+  .opal_index_expected(rows$V, parameters, inputs)$mean
+}
+# The expected numbers in the bins of one sample, as numbers and on a tape on which the key
+# (growth) is a variable: a list with both. `numbers` at age; `key` [length, age]; `rebin`.
+s300_binned <- function(numbers, key, rebin) {
+  wanted <- data.frame(accumulator = 1L, biology = 1L, scheme = 1L)
+  of <- function(k) {
+    .opal_composition_binned(wanted, list(matrix(numbers, ncol = 1)), list(k),
+                             list(list(rebin = rebin)))[[1L]]
+  }
+  tape <- RTMB::MakeTape(function(v) of(RTMB::matrix(v, nrow(key))), as.vector(key))
+  list(fixed = as.numeric(of(key)), taped = as.numeric(tape(as.vector(key))))
+}
+# Composition residuals of a configuration at its start values, without random effects.
+s300_config_residuals <- function(cfg) {
+  e <- s300_inputs(cfg)
+  e$random <- character()
+  s300_quiet(.opal_engine_composition_residuals(e, NULL, e$parameters))
+}
+
+# The priors left when the elements 1 and 2 of 'x' share one estimated value: `priors` as
+# s300_priors() gives them.
+s300_counted_once <- function(priors) {
+  shared <- data.frame(name = "x", position = 1:2, share = "s", parameter = "x",
+                       version = c("first", "second"), target = NA_character_,
+                       group = .opal_default_group, index = 1L)
+  .opal_priors_counted_once(priors, shared)
+}
+
 # Configurations (these call opal) -----------------------------------------------------
 s300_quiet <- function(x) suppressMessages(suppressWarnings(x))
 
