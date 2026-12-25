@@ -196,9 +196,17 @@ choice of fleets or years or because they are of the other kind, split a call.
   printed than one walk up and one down for each observation, all residuals of
   the call are blank. Once per session a tiny model that fails on purpose shows
   whether TMB still prints this; if not, a warning says so (`osa_steps_unreadable`)
-  and there are no such residuals of indices and counts. This is a workaround:
-  a warning or a value from TMB itself replaces it. `parallel` is never used,
-  because the lines would mix.
+  and there are no such residuals of indices and counts. This is a workaround
+  for what was reported to TMB in https://github.com/kaskr/adcomp/issues/428;
+  it is replaced once TMB warns. `parallel` is never used, because the lines
+  would mix.
+* **What is not seen.** An inner optimisation that ends in a wrong but finite
+  minimum prints nothing.
+* **The Laplace approximation.** These residuals are those of the Laplace
+  approximation that the fit uses, not exact ones. Small opal models with 12
+  recruitment deviations, against integration, largest error of an index
+  residual: with a `sigma_R` of 0.6 0.2 for an index of all ages and 0.3 for
+  one of recruits, with 1 0.8 and 1.6 (`opal_osa()`'s help: #312).
 * **Counts.** The walk goes one past the largest sample of the call, where the
   density of a count above the fish left is finite and all but 0 (`exp(-1e6)`),
   so that a sum over all counts ends there and is no failure. It ends earlier
@@ -208,12 +216,22 @@ choice of fleets or years or because they are of the other kind, split a call.
   probable than that together, is summed again with exp(650); beyond it is
   blank as an extreme outlier, with the side.
 * **Dirichlet.** RTMB is given the logit of each bin's share of what the bins
-  before it leave. It integrates the density itself (`splineApprox = FALSE`),
-  which gives no value if an evaluation fails.
-* **Index.** The walks of 0.2.4: one that ends where the objective has changed
-  by 10, and for a residual above 2 longer ones, up to 650, until two agree to
-  1e-3. The log values and their means are shifted by 100, because RTMB also
-  integrates the mean, which fails near 0.
+  before it leave, on a scale on which its SD given the random effects is at
+  least 1: `integrate()` can miss a narrower peak. It integrates the density
+  itself (`splineApprox = FALSE`), which gives no value if an evaluation fails.
+* **Index.** RTMB integrates a spline through the points of a walk, which is
+  finite and wrong, with nothing failing, if the points are too far apart. The
+  steps have one length, a part of the SD of the index given the random
+  effects, because the density has no finer detail than that. A residual of
+  steps of SD / 4 is given if it is within 0.01 of that of SD / 2; else the
+  steps are halved, up to SD / 64, until two agree, or the residual is blank
+  with a reason. The walk ends where the objective has changed by 10, and for a
+  residual above 2 longer ones are made, up to 650, until two agree to 1e-3. With
+  a `sigma_R` of 1 the Laplace density of the index can jump or have no finite
+  value beside the jump, and such values are blank: 8 of 144 for an index of
+  recruits, none of 144 for one of all ages, and none of 288 with 0.6. The log values and
+  their means are shifted by 100, because RTMB also integrates the mean, which
+  fails near 0.
 * All residuals are calculated by default; `opal_osa()` (#312) gives the
   expected time before it starts and shows its progress.
 
@@ -1658,7 +1676,7 @@ Decided, with the row of DESIGN.md section 9 or the invariant (section 6):
 | 2026-12-24 (#299) | Default preset: age class 1 does not count in spawning output, neither in B0 nor in the walk, so an unfished stock stays at B0; the legacy preset keeps 0.2.0's rule | R23 |
 | 2026-12-24 (#300) | Simulation rounds every sample size that is not whole up or down at random, with its fraction as the probability; residuals keep `floor(n + 0.5)` | R7, R56 |
 | 2026-12-24 (#300) | A multinomial or Dirichlet-multinomial sample with n below 1 has no residual, and the user is told; from 1 up it has the nearest whole number of fish. Residuals are tested by the ends of the range of each count | R56 |
-| 2026-12-24 (#300) | Fits with random effects: all residuals are calculated by default, exactly, with the expected time and progress shown; a choice of fleets or years gives the same numbers for those calculated. No fast approximation. The sums are RTMB's; opal has none of its own. They are asked for as in R7, with a check of what TMB prints: a failed evaluation is a blank, never a number | R7 |
+| 2026-12-24 (#300) | Fits with random effects: all residuals are calculated by default, exactly (up to the Laplace approximation), with the expected time and progress shown; a choice of fleets or years gives the same numbers for those calculated. No fast approximation. The sums are RTMB's; opal has none of its own. They are asked for as in R7, with a check of what TMB prints: a failed evaluation is a blank, never a number | R7 |
 | 2026-12-24 (#300) | Dirichlet samples with empty bins: likelihood and constant unchanged; a setup message names the fleets and gives both ways out (pooled tails or wider bins, or a constant chosen knowingly). Residuals of bins with a concentration below 1e-4 are left out | R54, R56 |
 | 2026-12-25 (#300) | An empty Dirichlet bin with a constant of 0 and a weight other than 0 is an error at setup, under both presets: the objective is not finite in either engine | R54 |
 | 2026-12-25 (#300) | The error for different priors on one label (R57) is held back in `opal_setup()` until #301, because the 0.2.0 engine counts each of them | R57 |

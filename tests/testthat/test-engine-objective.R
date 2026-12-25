@@ -227,6 +227,14 @@ test_that("index residuals through the engine: the SD of the weight, the choice,
   random <- residuals(e, years = c(2001:2002, 2004:2005))
   expect_equal(random, exact, tolerance = 1e-4)
   expect_identical(random$reason, c("", "", "not calculated", "lambda = 0", ""))
+  # A blank residual keeps its reason in the table.
+  far <- e
+  far$index_records$lambda <- 1
+  far$index_obs[3] <- e$index_obs[3] + 12
+  far <- residuals(far)
+  expect_identical(far$include, c(TRUE, TRUE, FALSE, TRUE, TRUE))
+  expect_identical(is.na(far$residual), !far$include)
+  expect_match(far$reason[3], "extreme outlier.*far above")
   # With a variance: a value with weight 0 says nothing about the others, and the records may
   # be in any order.
   e$parameters$log_sigma_r <- log(0.6)
