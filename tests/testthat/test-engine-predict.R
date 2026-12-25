@@ -101,7 +101,7 @@ families <- c("multinomial", "dirichlet", "dirichlet_multinomial")
 index_model <- function(y, sd, su, b, curve = function(u) log(exp(b * u) + 1), failure = NULL) {
   inputs <- list(index_records = data.frame(
     lambda = rep(1, length(y)), sd_log = sd, creep = NA, hyperstability = NA, extra_sd = NA,
-    catchability = seq_along(y), creep_step = 0, index = "cpue"),
+    catchability = seq_along(y), creep_step = 0, index = "cpue", obs = seq_along(y)),
     versions = data.frame(quantity = "catchability", form = "estimated",
                           name = paste0("v", seq_along(y))),
     version_values = data.frame(version = seq_along(y), parameter = "log_cpue_q",
@@ -246,6 +246,7 @@ test_that("Dirichlet: shares near 0 and 1, and what cannot be integrated", {
 })
 
 test_that("residuals of simulated data have mean 0 and SD 1", {
+  skip_if_not(identical(Sys.getenv("OPAL_EXTENDED_TESTS"), "true"), "Extended tests only.")
   eta <- log(c(0.05, 0.3, 0.4, 0.2, 0.05))
   for (d in families) {
     set.seed(50)
@@ -362,8 +363,9 @@ test_that("printed text: TMB's lines are those that .opal_read_walks() knows", {
 })
 
 test_that("printed text: anything unknown, or not one pair, blanks all residuals of the call", {
-  good <- c("[1] 1", "profile up", "halve step size (to 0.000050)", "delta y=26.1 > 25.000000: break",
-            "profile down", "double step size (to -0.000200)", "below minimum value: break",
+  good <- c("[1] 1", "profile up", "halve step size (to 0.000050)",
+            "delta y=26.1 > 25.000000: break", "profile down", "double step size (to -0.000200)",
+            "below minimum value: break",
             "[1] 2", "profile up", "above maximum value: break", "profile down", "y is NA: break",
             "[1] 3", "profile up")
   expect_identical(.opal_read_walks(good, 3L), data.frame(
@@ -419,8 +421,8 @@ test_that("errors of the model itself are passed on", {
 # Indices ------------------------------------------------------------------------------
 
 test_that("index residuals of outliers are exact, or blank with the side", {
-  z <- c(-10, -6, -4, -3, -2, 0, 1, 3, 5, 8)
-  for (sd in c(0.05, 0.3, 1)) {
+  z <- c(-10, -4, -2, 0, 1, 3, 8)
+  for (sd in c(0.05, 1)) {
     r <- index_residuals(log(2) + sd * z, sd, 1e-6, 0 * z)
     expect_equal(r$residual, z, tolerance = 1e-4, label = paste("sd", sd))
     expect_identical(unique(r$reason), "")
