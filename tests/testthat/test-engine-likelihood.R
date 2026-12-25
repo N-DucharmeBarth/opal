@@ -1,6 +1,6 @@
 # The composition likelihoods in the new engine (#300; dev/ENGINE-SPEC.md section 6):
-# R/engine-likelihood.R through the walk, with random effects, and against opal 0.2.0. The
-# hand-worked values of one sample are in test-spec-300-likelihoods.R.
+# R/engine-likelihood.R through the walk and against opal 0.2.0. Residuals with random effects
+# are in test-engine-predict.R. The hand-worked values of one sample are in test-spec-300-likelihoods.R.
 
 # A model with multinomial samples of two fleets, 2001 to 2005, and the parts of the
 # objective that they need.
@@ -163,113 +163,6 @@ test_that("residuals without random effects: whole fish, the fitted proportions,
   chosen <- row$fleet == "beta_f" & row$year %in% 2002:2003
   expect_true(any(some$include) && !any(some$include[!chosen]))
   expect_identical(some[chosen, ], full[chosen, ])
-})
-
-# Samples of 3 bins whose expected numbers are exp(a + b u), with u ~ N(0, 1) random.
-likelihood_random <- function(samples, a, b) {
-  bins <- length(a)
-  end <- bins * seq_along(samples)
-  n <- vapply(samples, sum, 1)
-  records <- data.frame(record = seq_along(n), accumulator = 1L, n = n, scheme = 1L,
-                        obs_start = end - bins + 1L, obs_end = end, distribution = "multinomial",
-                        constant = 0, constant_form = "proportions", dispersion = NA_integer_,
-                        biology = 1L, lambda = 1, fleet = "f", type = "length",
-                        year = seq_along(n))
-  records[c("cells", "log_norm")] <-
-    .opal_composition_constants(samples, n, rep(FALSE, length(n)))
-  inputs <- list(composition_records = records, comp_obs = unlist(samples),
-                 schemes = list(list(rebin = diag(bins))))
-  data <- .opal_residual_data(records, inputs$comp_obs)
-  inputs$composition_records <- data$records
-  inputs$comp_obs <- data$comp_obs
-  object <- RTMB::MakeADFun(function(p) {
-    prior <- RTMB::dnorm(p$u, 0, 1, log = TRUE)
-    comp_obs <- inputs$comp_obs
-    comp_obs <- RTMB::OBS(comp_obs)
-    y <- exp(a + b * p$u)
-    dim(y) <- c(bins, 1L)
-    walk <- list(compositions = list(y), biology = list(list(key = diag(bins))))
-    sum(.opal_composition_terms(comp_obs, walk, p, inputs)) - prior + p$fixed^2
-  }, list(u = 0, fixed = 0), random = "u", silent = TRUE)
-  list(data = data, object = object)
-}
-# The exact probabilities of fewer fish in bin k of sample i than observed, and of as many
-# or fewer, given all before it: integrals over u.
-likelihood_exact <- function(samples, a, b, i, k) {
-  before <- function(u) {
-    p <- exp(a + b * u)
-    p <- p / sum(p)
-    v <- stats::dnorm(u)
-    for (j in seq_len(i - 1L)) v <- v * stats::dmultinom(samples[[j]], prob = p)
-    x <- samples[[i]]
-    for (j in seq_len(k - 1L)) {
-      v <- v * stats::dbinom(x[j], sum(x[j:length(x)]), p[j] / sum(p[j:length(x)]))
-    }
-    v * stats::dbinom(0:sum(x[k:length(x)]), sum(x[k:length(x)]), p[k] / sum(p[k:length(x)]))
-  }
-  P <- rowSums(rbind(vapply(seq(-9, 9, by = 0.01), before,
-                            numeric(sum(samples[[i]][k:length(a)]) + 1L))))
-  x <- samples[[i]][k]
-  c(sum(P[seq_len(x)]), sum(P[seq_len(x + 1)])) / sum(P)
-}
-
-test_that("residuals with random effects against integration over them", {
-  a <- log(c(0.3, 0.5, 0.2))
-  b <- c(0.8, 0, -0.6)
-  # Sizes that differ, one fish, and all fish in the first or last bin.
-  samples <- list(c(3, 5, 2), c(0, 0, 4), c(30, 0, 0), c(0, 1, 0), c(1, 6, 8), c(60, 0, 0))
-  m <- likelihood_random(samples, a, b)
-  logs <- NULL
-  set.seed(1)
-  table <- .opal_composition_residuals(m$data, predict = function(cells) {
-    logs <<- .opal_predict_counts(m$object, cells, integer(), 60)
-  })
-  total <- rowSums(exp(logs))
-  range <- cbind(exp(logs[, "below"]), exp(logs[, "below"]) + exp(logs[, "at"])) / total
-  k <- which(table$include)
-  exact <- t(vapply(k, function(j) likelihood_exact(samples, a, b, table$record[j], table$bin[j]),
-                    numeric(2)))
-  # The error of the Laplace approximation, as probability.
-  expect_lt(max(abs(range - exact)), 0.005)
-  u <- stats::pnorm(table$residual[k])
-  expect_true(all(u >= range[, 1] - 1e-9 & u <= range[, 2] + 1e-9))
-  # The bins that are certain have none.
-  expect_identical(table$bin[table$record == 3 & table$include], 1L)
-  expect_identical(table$reason[table$record == 3],
-                   c("", "exhausted counts", "constrained final bin"))
-  # A choice of samples: the same probabilities, given all before them.
-  cells <- 3L * (table$record - 1L) + table$bin
-  some <- k[table$record[k] %in% c(2, 5)]
-  others <- setdiff(k, some)
-  again <- .opal_predict_counts(m$object, cells[some], cells[others], 60)
-  expect_equal(again, logs[match(some, k), ], tolerance = 1e-6)
-})
-
-test_that("the largest sample with all its fish in one bin: the upper end is 1", {
-  a <- log(c(0.7, 0.2, 0.1))
-  b <- c(0.5, 0, 0)
-  samples <- list(c(1, 1, 1), c(4, 0, 0))
-  m <- likelihood_random(samples, a, b)
-  logs <- .opal_predict_counts(m$object, 4L, c(1L, 2L), 4)
-  expect_identical(logs[, "above"], c(above = -Inf))
-  below <- likelihood_exact(samples, a, b, 2, 1)[1]
-  expect_equal(exp(logs[, "below"]) / (exp(logs[, "below"]) + 1), below, tolerance = 0.005,
-               ignore_attr = TRUE)
-})
-
-test_that("an outlier among random effects: from the smaller tail, or blank with a reason", {
-  a <- log(c(0.5, 0.5))
-  # Almost no random effect, so the binomial is exact.
-  m <- likelihood_random(list(c(200, 0), c(3000, 0)), a, c(1e-6, 0))
-  table <- .opal_composition_residuals(m$data, predict = function(cells) {
-    .opal_predict_counts(m$object, cells, integer(), 3000)
-  })
-  z <- table$residual[1]
-  high <- stats::qnorm(200 * log(0.5), lower.tail = FALSE, log.p = TRUE)
-  expect_true(z > high - 1e-3 && z < high + 1)
-  expect_identical(table$reason[3], "extreme outlier: beyond the calculation")
-  expect_true(is.na(table$residual[3]))
-  expect_false(table$include[3])
 })
 
 test_that("residuals with random recruitment through the engine", {

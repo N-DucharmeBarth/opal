@@ -13,11 +13,16 @@
 
 # Minus the log densities of normal data times `lambda`. As a function of the data, lambda
 # times the log density of a normal is that of one with SD / sqrt(lambda), so data are
-# simulated with that SD (R7). A lambda of 0 is simulated as 1; the caller warns.
+# simulated, and residuals taken, with that SD (R7). A lambda of 0 is simulated as 1; the caller
+# warns.
 .opal_normal_terms <- function(x, mean, sd, lambda) {
   if (inherits(x, "simref")) {
     RTMB::dnorm(x, mean, sd / sqrt(.opal_drawn_lambda(lambda)), log = TRUE)
     return(rep(0, length(lambda)))
+  }
+  if (inherits(x, "osa")) {
+    sd <- sd / sqrt(.opal_drawn_lambda(lambda))
+    return(-(lambda != 0) * RTMB::dnorm(x, mean, sd, log = TRUE))
   }
   .opal_weight_likelihood(-RTMB::dnorm(x, mean, sd, log = TRUE), lambda)
 }
@@ -62,25 +67,34 @@
             .opal_enumerate(r$index[r$lambda == 0], 10L), ".", call. = FALSE)
   }
   expected <- .opal_index_expected(vulnerable, parameters, inputs)
-  .opal_normal_terms(index_obs, expected$mean, expected$sd, r$lambda)
+  # Residuals: .opal_predict_index() gives RTMB the shifted observations.
+  shift <- if (inherits(index_obs, "osa")) .opal_index_shift else 0
+  .opal_normal_terms(index_obs, expected$mean + shift, expected$sd, r$lambda)
 }
 
-# The residuals of the indices of a model without random effects, exact, with the SD that the
-# weight implies. `indices` is the configuration's table, whose rows `index_records$row`
-# names.
-.opal_index_residuals <- function(inputs, parameters, indices, fleets = NULL, years = NULL) {
-  if (length(inputs$random)) {
-    stop("The new engine has no index residuals for models with random effects yet.",
-         call. = FALSE)
-  }
+# The residuals of the indices of a model at `parameters`, fixed and random, with the SD that
+# the weight implies: exact without random effects, else RTMB's predictions
+# (.opal_predict_index()). `indices` is the configuration's table, whose rows
+# `index_records$row` names; `objective` is that of .opal_engine_object().
+.opal_index_residuals <- function(inputs, parameters, indices, fleets = NULL, years = NULL,
+                                  objective = .opal_engine_objective) {
   r <- inputs$index_records
   expected <- .opal_index_expected(.opal_engine(parameters, inputs)$vulnerable, parameters,
                                    inputs)
   d <- indices[r$row, , drop = FALSE]
   chosen <- (is.null(fleets) | d$fleet %in% fleets) & (is.null(years) | d$year %in% years)
-  z <- (inputs$index_obs - expected$mean) / expected$sd * sqrt(r$lambda)
-  reason <- ifelse(r$lambda == 0, "lambda = 0", ifelse(!chosen, "not calculated",
-    ifelse(is.finite(z), "", "non-finite residual")))
+  reason <- ifelse(r$lambda == 0, "lambda = 0", ifelse(chosen, "", "not calculated"))
+  k <- which(reason == "")
+  z <- rep(NA_real_, nrow(r))
+  if (length(inputs$random) && length(k)) {
+    object <- .opal_engine_object(inputs, objective, parameters, silent = TRUE)
+    q <- .opal_predict_index(object, k, which(reason == "not calculated"))
+    z[k] <- q$residual
+    reason[k] <- q$reason
+  } else {
+    z[k] <- ((inputs$index_obs - expected$mean) / expected$sd * sqrt(r$lambda))[k]
+    reason[k[!is.finite(z[k])]] <- .opal_reason$nonfinite
+  }
   z[reason != ""] <- NA
   data.frame(index = r$index, fleet = d$fleet, year = d$year, observed = exp(inputs$index_obs),
              predicted = exp(expected$mean), residual = z, include = reason == "",
