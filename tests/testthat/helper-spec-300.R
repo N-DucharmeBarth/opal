@@ -17,7 +17,7 @@ s300_index_tables <- function(index, centred = FALSE) {
   get <- function(name) as.numeric(unlist(lapply(index, `[[`, name)))
   step <- unlist(lapply(index, function(i) i$creep_step %||% (seq_along(i$V) - 1)))
   sd_log <- unlist(lapply(index, function(i) rep_len(i$sd_log, length(i$V))))
-  list(records = data.frame(index = paste0("index", j), lambda = get("lambda")[j],
+  list(records = data.frame(index = paste0("index", j), obs = seq_along(j), lambda = get("lambda")[j],
                             sd_log = sd_log, creep_step = step, creep = j,
                             hyperstability = j, extra_sd = j, catchability = j),
        versions = data.frame(quantity = "catchability", form = "estimated",
@@ -351,7 +351,9 @@ s300_dirichlet_setup <- function(samples) {
                   max_size = s$max_size, tails = s$tails), list(sample = i))
   })
   .opal_engine_message_empty(records, data.frame(
-    type = "length", fleet = vapply(samples, `[[`, "", "fleet")))
+    type = "length", fleet = vapply(samples, `[[`, "", "fleet")), data.frame(
+      lambda = rep(1, length(samples)),
+      add_to_comp = vapply(samples, function(s) s$add_to_comp %||% 1e-8, 1)))
 }
 
 # One-step-ahead residuals of index values whose log prediction is `mu` + u, with one
@@ -500,42 +502,47 @@ s300_counted_once <- function(priors) {
 # NULL, or list(sample, bin, value): the model's objective is NaN when that cell is in it
 # and has that value, as happens to an evaluation that fails. The caller sets the seed.
 # Value: one row per sample and bin, with `sample`, `bin`, `residual`, `include`, `reason`.
-#
-# TO BE CONNECTED to the code for residuals of models with random effects: the contract is
-# the arguments and the value above. It now calls .opal_engine_composition_residuals() with
-# a model of its own, which the code of 1a270aa3 runs for the multinomial only.
 s300_re_residuals <- function(samples, sd_u = 0.4, nan = NULL) {
   e <- s300_engine(lapply(samples, function(s) {
-    list(y = exp(s$base), obs = s$x, n = s$n %||% sum(s$x), theta = s$theta %||% NA,
+    n <- if (s$distribution == "dirichlet") s$n else sum(s$x)
+    list(y = exp(s$base), obs = s$x, n = n, theta = s$theta %||% NA,
          distribution = s$distribution, add_to_comp = 0)
   }))
   inputs <- e$inputs
   inputs$random <- "u"
   biology <- e$walk$biology
-  objective <- function(parameters, inputs) {
-    u <- parameters$u
-    walk <- list(compositions = lapply(samples, function(s) {
-      y <- exp(s$base + s$load * u)
+  engine <- function(parameters, inputs) {
+    list(compositions = lapply(samples, function(s) {
+      y <- exp(s$base + s$load * parameters$u)
       dim(y) <- c(length(y), 1L)
       y
     }), biology = biology)
+  }
+  objective <- function(parameters, inputs) {
+    walk <- engine(parameters, inputs)
     comp_obs <- inputs$comp_obs
     comp_obs <- RTMB::OBS(comp_obs)
-    nll <- -RTMB::dnorm(u, 0, sd_u, log = TRUE) +
+    nll <- -RTMB::dnorm(parameters$u, 0, sd_u, log = TRUE) +
       sum(.opal_composition_terms(comp_obs, walk, parameters, inputs))
     if (!is.null(nan) && inherits(comp_obs, "osa")) {
       r <- inputs$composition_records
       cell <- r$obs_start[r$record == nan$sample] + nan$bin - 1L
       # 1 at that value and all but 0 elsewhere; `keep` is 0 while the cell is left out.
-      at <- 1 / (1 + 1e12 * (comp_obs@x[cell] - nan$value)^2)
+      value <- nan$value
+      if (samples[[nan$sample]]$distribution == "dirichlet") {
+        # The code varies the logit of the bin's share of what the bins before it leave.
+        value <- log(value) - log(sum(samples[[nan$sample]]$x[-seq_len(nan$bin)]))
+      }
+      at <- 1 / (1 + 1e12 * (comp_obs@x[cell] - value)^2)
       v <- 1 - 2 * comp_obs@keep[cell, 1L] * at
       nll <- nll + (sqrt(v) - sqrt(abs(v)))          # 0, or NaN
     }
     nll
   }
   parameters <- c(list(u = 0), e$parameters)
-  # The model has no biology, which the builder of 1a270aa3 checks.
-  testthat::local_mocked_bindings(.opal_engine_one_biology = function(...) NULL,
+  # The model has no biology, which the builder checks.
+  testthat::local_mocked_bindings(.opal_engine = engine,
+                                  .opal_engine_one_biology = function(...) NULL,
                                   .opal_engine_youngest_spawning = function(...) NULL,
                                   .package = "opal")
   r <- s300_quiet(.opal_engine_composition_residuals(inputs, objective, parameters))
@@ -602,7 +609,10 @@ s300_setup <- function(cfg) {
   if (s300_broken("r57_no_check") || s300_broken("r57_default_per_element")) {
     return(s300_inputs(cfg))
   }
-  s300_quiet(opal_setup(cfg))
+  out <- s300_quiet(opal_setup(cfg))
+  # opal_setup() makes these tables, but holds back the error of R57 until #301.
+  s300_quiet(.opal_engine_inputs(cfg))
+  out
 }
 # The records of the observations and the weights of the scalar components that setup
 # makes (opal's code, #298).
