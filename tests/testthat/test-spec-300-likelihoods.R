@@ -1634,3 +1634,185 @@ test_that("Dirichlet bins take no random number from the counts that follow them
     expect_equal(after$residual[after$sample == 2], alone$residual)
   }
 })
+
+# After the independent review ---------------------------------------------------------
+
+test_that("R37: two indices on one catchability version are each centred by their rows", {
+  # Index a: V = (1, 3), mean 2. Index b: V = (10, 30), mean 20. q = 1, rows interleaved.
+  rows <- data.frame(index = c("a", "b", "a", "b"), version = "v", V = c(1, 10, 3, 30),
+                     creep = 0, creep_step = c(0, 0, 1, 1), omega = 1)
+  s300_equal(exp(s300_shared_q(rows, c(v = 1))), c(0.5, 0.5, 1.5, 1.5))
+  # Index a, 2 rows, creep 0.1: (1 + 0.1 step) V = (2, 4.4) from V = (2, 4), mean 3.2.
+  # Index b, 3 rows, omega 2: V^2 = (100, 400, 900), mean 1400 / 3. q = 4.
+  rows <- data.frame(index = c("a", "b", "a", "b", "b"), version = "v",
+                     V = c(2, 10, 4, 20, 30), creep = c(0.1, 0, 0.1, 0, 0),
+                     creep_step = c(0, 0, 1, 1, 2), omega = c(1, 2, 1, 2, 2))
+  want <- numeric(5)
+  want[c(1, 3)] <- 4 * c(2, 4.4) / 3.2
+  want[c(2, 4, 5)] <- 4 * c(100, 400, 900) / (1400 / 3)
+  s300_equal(exp(s300_shared_q(rows, c(v = 4))), want)
+  # Uncentred, nothing is taken off: q (1 + c step) V^omega.
+  s300_equal(exp(s300_shared_q(rows, c(v = 4), centred = FALSE)),
+             4 * c(2, 100, 4.4, 400, 900))
+})
+
+test_that("R37: one index with two versions is centred by the rows of each", {
+  rows <- data.frame(index = "a", version = c("early", "early", "late", "late"),
+                     V = c(1, 3, 10, 30), creep = 0, creep_step = 0:3, omega = 1)
+  s300_equal(exp(s300_shared_q(rows, c(early = 2, late = 5))), c(1, 3, 2.5, 7.5))
+  # And two indices that share the late one only: b has V = (100, 300).
+  rows <- rbind(rows, data.frame(index = "b", version = "late", V = c(100, 300), creep = 0,
+                                 creep_step = 0:1, omega = 1))
+  s300_equal(exp(s300_shared_q(rows, c(early = 2, late = 5))),
+             c(1, 3, 2.5, 7.5, 2.5, 7.5))
+})
+
+# Residuals of data simulated from the model are standard normal: each residual is exactly
+# N(0, 1), independent of the others, when its point is uniform in its range. 20000 samples
+# of 2 fish, drawn here, not by opal's code. Ten checks, each two-sided at 5.5 normal SDs
+# (3.8e-8), together below 4e-7 for a right code: the mean of N residuals is N(0, 1 / N);
+# (N - 1) var is chi-square with N - 1 degrees of freedom; the correlation of the two bins'
+# residuals times sqrt(N) is about N(0, 1). A point always in the middle gives an SD of
+# 0.74 in bin 1, one near an end of the range a mean near 1.
+test_that("residuals of simulated data are standard normal in mean, SD and independence", {
+  R <- 20000
+  p <- c(0.2, 0.5, 0.3)
+  tail <- pnorm(-5.5)
+  for (d in c("multinomial", "dirichlet_multinomial")) {
+    set.seed(313)
+    x <- if (d == "multinomial") t(rmultinom(R, 2, p)) else {
+      g <- matrix(rgamma(3 * R, rep(4 * p, R)), 3)
+      t(apply(g, 2, function(v) rmultinom(1, 2, v)))
+    }
+    theta <- if (d == "multinomial") NA else 4
+    samples <- lapply(seq_len(R), function(i) {
+      list(type = "length", x = x[i, ], p = p, theta = theta, distribution = d,
+           n_cap = NA, var_adjust = 1)
+    })
+    set.seed(314)
+    r <- s300_residual_table(samples)
+    z <- lapply(1:2, function(k) r$residual[r$bin == k])
+    for (k in 1:2) {
+      v <- z[[k]][!is.na(z[[k]])]
+      N <- length(v)
+      # Bin 2 is blank when both fish were in bin 1.
+      expect_identical(N, if (k == 1) as.integer(R) else sum(x[, 1] < 2))
+      label <- paste(d, "bin", k)
+      expect_lt(abs(mean(v)) * sqrt(N), 5.5, label = paste("mean,", label))
+      expect_gt(var(v), qchisq(tail, N - 1) / (N - 1), label = paste("variance,", label))
+      expect_lt(var(v), qchisq(tail, N - 1, lower.tail = FALSE) / (N - 1),
+                label = paste("variance,", label))
+    }
+    both <- !is.na(z[[2]])
+    expect_lt(abs(cor(z[[1]][both], z[[2]][both])) * sqrt(sum(both)), 5.5,
+              label = paste("correlation,", d))
+  }
+})
+
+test_that("section 6: a square rebinning matrix is not taken for the identity", {
+  # key %*% (10, 20) = (10, 13, 7); rebinned: 10 + 13 = 23, 0.4 x 7 = 2.8, 0.6 x 7 = 4.2.
+  key <- cbind(c(0.6, 0.3, 0.1), c(0.2, 0.5, 0.3))
+  rebin <- rbind(c(1, 1, 0), c(0, 0, 0.4), c(0, 0, 0.6))
+  r <- s300_binned(c(10, 20), key, rebin)
+  s300_equal(r$fixed, c(23, 2.8, 4.2))
+  s300_equal(r$taped, c(23, 2.8, 4.2))
+  s300_equal(s300_binned(c(10, 20), key, diag(3))$taped, c(10, 13, 7))
+})
+
+test_that("priors: each element of a parameter has its own form", {
+  want <- -dnorm(2, 0, 1, log = TRUE) - dlnorm(3, 0, 1, log = TRUE)     # 5.539964
+  s300_equal(want, 5.539964, 1e-6)
+  s300_equal(s300_prior(c(2, 3), c("normal", "lognormal"), 0, 1), want)
+  s300_equal(s300_prior(c(3, 2), c("lognormal", "normal"), 0, 1), want)
+  s300_equal(s300_prior(c(2, 3, 4), c("normal", "lognormal", "student"), 0, 1),
+             want - dt(4, 3, log = TRUE))
+})
+
+test_that("R57: one share label on two different parameters ties each to itself only", {
+  cfg <- engine_config(data = engine_data(fleets = c("alpha_f", "beta_f")))
+  k <- cfg$parameters$parameter == "selectivity" & cfg$parameters$index == 1
+  theta <- cfg$parameters$parameter == "length_comp_theta"
+  before <- c(s300_prior_count(cfg, "log_lf_tau"), s300_prior_count(cfg, "par_sel"))
+  expect_equal(before[1], 2)
+  apart <- s300_prior_of(cfg)
+  # The two priors have other forms and values; the label is the same.
+  cfg$parameters$share[k | theta] <- "x"
+  expect_equal(c(s300_prior_count(cfg, "log_lf_tau"), s300_prior_count(cfg, "par_sel")),
+               before - 1)
+  # One term less of each. Theta's two are lognormal(1, 2) at 1: -log dnorm(0, 0, 2) on the
+  # log. The two selectivity terms are equal, so either one is what the other fleet's is.
+  s300_equal(cfg$parameters$prior_par1[theta], c(1, 1))
+  without <- cfg
+  without$parameters$share[k | theta] <- NA
+  without$parameters$prior[which(k)[1]] <- "none"
+  sel <- apart - s300_prior_of(without)
+  expect_gt(sel, 0)
+  s300_equal(apart - s300_prior_of(cfg), sel - dnorm(0, 0, 2, log = TRUE), 1e-8)
+})
+
+test_that("R57: one label with priors that differ in form, location, SD or weight stops", {
+  # Setup's forms are fixed by the kind of a parameter, so this is on its table of priors.
+  same <- s300_priors(c(0, 0), "normal", 3, 1)
+  expect_identical(nrow(s300_counted_once(same)), 1L)
+  other <- list(distribution = "student", par1 = 4, par2 = 2, lambda = 0.5)
+  for (column in names(other)) {
+    priors <- same
+    priors[[column]][2] <- other[[column]]
+    e <- tryCatch({
+      s300_counted_once(priors)
+      ""
+    }, error = conditionMessage)
+    expect_match(e, "first", label = paste(column, "differs: message"))
+    expect_match(e, "second", label = paste(column, "differs: message"))
+  }
+})
+
+test_that("R56: a Dirichlet-multinomial with a tiny theta puts all fish in one bin", {
+  # theta = 1e-6: the shares are all but a point in one bin, bin i with probability p_i.
+  # The gammas behind them are far below the smallest number, so they are drawn as logs.
+  p <- c(0.6, 0.3, 0.1)
+  o <- h_outcomes(3, 3)
+  set.seed(315)
+  d <- s300_draw(20000, p, 3, 1e-6, 0, "dirichlet_multinomial")
+  s300_freq(d, o, apply(o, 1, function(x) exp(h_dm(x, p, 1e-6))), "tiny theta")
+})
+
+# A Dirichlet with an empty bin and no constant ----------------------------------------
+
+s300_dirichlet_config <- function(a, empty = TRUE, lambda = 1, distribution = "dirichlet") {
+  cfg <- engine_config()
+  k <- cfg$likelihood$component == "length_composition"
+  cfg$likelihood$distribution[k] <- distribution
+  cfg$likelihood$add_to_comp[k] <- a
+  cfg$likelihood$lambda[k] <- lambda
+  if (empty) cfg$data$compositions$count[1] <- 0
+  cfg
+}
+s300_error_of <- function(cfg) {
+  tryCatch({
+    s300_setup(cfg)
+    ""
+  }, error = conditionMessage)
+}
+
+test_that("an empty Dirichlet bin with add_to_comp 0 stops setup, which names the way out", {
+  e <- s300_error_of(s300_dirichlet_config(0))
+  expect_match(e, "add_to_comp")
+  expect_match(e, "min_size|max_size|accumulate|[Pp]ool")
+  # The density is infinite only there: with a constant, without an empty bin, with a
+  # weight of 0, and for the counts' distributions setup goes on.
+  expect_identical(s300_error_of(s300_dirichlet_config(1e-8)), "")
+  expect_identical(s300_error_of(s300_dirichlet_config(0, empty = FALSE)), "")
+  expect_identical(s300_error_of(s300_dirichlet_config(0, lambda = 0)), "")
+  for (d in c("multinomial", "dirichlet_multinomial")) {
+    expect_identical(s300_error_of(s300_dirichlet_config(0, distribution = d)), "", label = d)
+  }
+})
+
+test_that("residuals of a model without compositions are an empty table", {
+  cfg <- engine_config(data = engine_data(compositions = FALSE))
+  r <- s300_config_residuals(cfg)
+  expect_s3_class(r, "data.frame")
+  expect_identical(nrow(r), 0L)
+  expect_true(all(c("record", "bin", "residual", "include", "reason") %in% names(r)))
+})
