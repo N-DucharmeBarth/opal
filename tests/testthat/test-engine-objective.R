@@ -260,6 +260,22 @@ test_that("index residuals through the engine: the SD of the weight, the choice,
   expect_gt(max(abs(residuals(e)$residual[-1] - zero$residual[-1])), 0.01)
 })
 
+test_that("index residuals with random effects are given the SD that the weight implies", {
+  cfg <- objective_config()
+  e <- engine_quiet(.opal_engine_inputs(cfg))
+  e$random <- "rdev_y"
+  e$index_records$sd_log <- c(0.1, 0.2, 0.3, 0.4, 0.5)
+  e$index_records$lambda <- c(1, 0.25, 4, 0, 1)
+  e$index_records <- e$index_records[c(4, 1, 5, 3, 2), ]
+  got <- NULL
+  testthat::local_mocked_bindings(.opal_predict_index = function(object, cells, others, sd) {
+    got <<- list(cells = cells, others = others, sd = sd)
+    data.frame(residual = 0 * cells, reason = "")
+  }, .package = "opal")
+  .opal_index_residuals(e, e$parameters, cfg$data$indices, years = c(2001:2004))
+  expect_equal(got, list(cells = 1:3, others = 5L, sd = c(0.1, 0.4, 0.15)))
+})
+
 test_that("an index with weight 0 is simulated without it, with a warning by name", {
   e <- objective_inputs()
   e$index_records$lambda <- 0

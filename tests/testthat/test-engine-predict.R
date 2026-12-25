@@ -188,6 +188,39 @@ test_that("Dirichlet: narrow densities, outliers included, are not missed", {
   }
 })
 
+test_that("Dirichlet: a far outlier is blank unless two scales of the logit agree", {
+  # One sample of two bins, u with SD 1.5 on the logit of the first: exact is -8.66. The
+  # integral on one scale missed the bulk, and gave -2.38.
+  theta <- 449600
+  one <- function(share, theta, sd) {
+    predict_ends(predict_model(rbind(c(share, 1 - share)), "dirichlet", theta, 2 * sd,
+                               log(c(0.082, 0.918))))
+  }
+  exact <- function(share, theta, sd) {
+    u <- seq(-40, 40, length.out = 200001) * sd
+    p <- stats::plogis(stats::qlogis(0.082) - u)
+    log_tail <- stats::pbeta(share, theta * p, theta * (1 - p), lower.tail = share < 0.082,
+                             log.p = TRUE) + stats::dnorm(u, 0, sd, log = TRUE)
+    tail <- max(log_tail) + log(sum(exp(log_tail - max(log_tail)))) + log(u[2] - u[1])
+    stats::qnorm(tail, lower.tail = share < 0.082, log.p = TRUE)
+  }
+  share <- exp(-44.6)
+  expect_equal(exact(share, theta, 1.5), -8.66, tolerance = 0.002)
+  far <- one(share, theta, 1.5)
+  expect_identical(far$reason, .opal_reason$size)
+  expect_identical(is.finite(far$z), FALSE)
+  # A right outlier keeps its value.
+  for (z in c(-7, 5)) {
+    share <- stats::plogis(stats::qlogis(0.082) + z * sqrt(0.5^2 + 1 / (200 * 0.082 * 0.918)))
+    q <- one(share, 200, 0.5)
+    right <- exact(share, 200, 0.5)
+    expect_gt(abs(right), 4)
+    expect_lt(abs(right), 6)
+    expect_identical(q$reason, "")
+    expect_equal(q$z, right, tolerance = 0.003)
+  }
+})
+
 test_that("how far a sum over counts goes", {
   walk <- function(x, theta, p, bins, distribution = "dirichlet_multinomial") {
     records <- data.frame(distribution = distribution, obs_start = 1L, obs_end = length(x))
@@ -376,7 +409,7 @@ test_that("Dirichlet: the density for residuals refuses anything but logits", {
   # Bin 2 first, then 1 of the rest; the beta density of the share times that of its logit.
   x@x <- c(0.3, -1.2, 0)
   attr(x@keep, "ord") <- c(1, 0, 2)
-  sample$logit <- list(at = c(0, 0, 0), by = c(1, 1, 1))
+  sample$logit <- list(at = c(0, 0, 0), by = c(1, 1, 1), times = list(value = 1))
   beta <- function(l, a, b) stats::dbeta(stats::plogis(l), a, b, log = TRUE) +
     stats::dlogis(l, log = TRUE)
   expect_equal(.opal_dirichlet(x, c(0.2, 0.3, 0.5), 5, sample),

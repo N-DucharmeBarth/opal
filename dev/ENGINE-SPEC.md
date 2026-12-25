@@ -230,10 +230,12 @@ choice of fleets or years or because they are of the other kind, split a call.
   with a reason. The walk ends where the objective has changed by 10, and for a
   residual above 2 longer ones are made, up to 650, until two agree to 1e-3. With
   a `sigma_R` of 1 the Laplace density of the index can jump or have no finite
-  value beside the jump, and such values are blank: 8 of 144 for an index of
-  recruits, none of 144 for one of all ages, and none of 288 with 0.6. The log values and
-  their means are shifted by 100, because RTMB also integrates the mean, which
-  fails near 0.
+  value beside the jump, and such values are blank, ordinary ones too. How many
+  depends on the length of the series. In small opal models of 12 years: 8 of
+  144 for an index of recruits and none of 144 for one of all ages, and with
+  0.6 none of 288. In a toy index of recruits without carry-over, of 3 or 6
+  years: 20 of 28, and with 0.6 5 of 28. The log values and their means are
+  shifted by 100, because RTMB also integrates the mean, which fails near 0.
 * All residuals are calculated by default; `opal_osa()` (#312) gives the
   expected time before it starts and shows its progress.
 
