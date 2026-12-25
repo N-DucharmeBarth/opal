@@ -503,7 +503,9 @@
     if (any(bad)) groups_known <<- FALSE
     bad
   }
-  .opal_check_keys(cfg$partitions, "partitions", "partition", problem)
+  if (any(.opal_check_keys(cfg$partitions, "partitions", "partition", problem))) {
+    partitions_ok <- FALSE
+  }
   # Names that tables refer to are given (not NA or "").
   for (column in list(c("partition_groups", "group"), c("spawning", "pool"),
                       c("recruitment", "pool"), c("versions", "version"))) {
@@ -526,7 +528,7 @@
   check_options("spawning", "output", sp$output, .opal_structure_options$spawning_output)
   if (!any(unknown)) {
     .opal_check_shares(sp$share, sp$group, "spawning", "group", problem,
-                       skip = sp$group[duplicate])
+                       skip = c(sp$group[duplicate], sp$group[unnamed(sp$group)]))
   }
 
   # Recruitment (L).
@@ -566,12 +568,19 @@
                        skip = rec$pool[duplicate])
   }
 
-  # Spawning timing: one fraction per pool (and step), f = 1 allowed.
-  tm <- cfg$timing[cfg$timing$process == "spawning", , drop = FALSE]
+  # Spawning timing: one fraction per pool (and step), f = 1 allowed. (Rows
+  # are picked by %in%, here and in .opal_check_event_times(): `==` makes a row
+  # of NA from a row without a process.)
+  no_process <- anyNA(cfg$timing$process)
+  if (no_process) {
+    option("timing", "process", NA, c("catch", "index", "composition", "spawning", "movement"))
+  }
+  tm <- cfg$timing[cfg$timing$process %in% "spawning", , drop = FALSE]
   .opal_check_keys(tm, "timing", c("process", "target", "step"), problem)
   bad <- if (pools_named) !(tm$target %in% sp$pool) else logical(nrow(tm))
   for (i in which(bad)) reference("timing", .opal_row_key(tm, i), "pool", tm$target[i])
-  timing_sound <- !any(bad)
+  # A row without a process may be the one a pool lacks.
+  timing_sound <- !any(bad) && !no_process
   .opal_check_fraction(tm$fraction, "spawning", tm$target, one = TRUE, problem = problem)
   bad <- !is.na(tm$step) & (tm$step < 1L | tm$step > n_step)
   for (i in which(bad)) reference("timing", .opal_row_key(tm, i), "step", tm$step[i])
@@ -600,7 +609,7 @@
   quantities <- .opal_form_quantities()
   check_options("versions", "quantity", v$quantity, quantities)
   for (q in intersect(unique(v$quantity), quantities)) {
-    i <- v$quantity == q
+    i <- v$quantity %in% q
     check_options("versions", "form", v$form[i], .opal_form_names(q))
   }
   check_options("versions", "basis", v$basis, .opal_structure_options$basis, na_ok = TRUE)
@@ -625,8 +634,9 @@
   broken <- c(broken, vm$quantity[bad])
   # Step 0 is the initial equilibrium cycle (reservation R12, stage 9).
   bad <- !is.na(vm$step) & (vm$step < 0L | vm$step > n_step)
+  # (A lookup stops at such a step with this text, which is then listed once,
+  # so it needs no mention in `broken`.)
   for (i in which(bad)) reference("version_map", .opal_row_key(vm, i), "step", vm$step[i])
-  broken <- c(broken, vm$quantity[bad])
   # A month (reservation R4: versions within a step, stage 5) is a calendar
   # month; opal_setup() (#243) rejects non-NA months on this engine.
   bad <- !is.na(vm$month) & (vm$month < 1L | vm$month > 12L)
@@ -745,6 +755,19 @@
       "Partition group '%s' holds every partition and cannot be redefined.",
       .opal_default_group))
   }
+  # The engine sorts these names by method "radix", which takes only text that
+  # is valid in the session's encoding.
+  for (column in list(list(partitions$partition, "partitions", "partition"),
+                      list(groups$group, "partition_groups", "group"),
+                      list(groups$partition, "partition_groups", "partition"))) {
+    x <- column[[1]]
+    bad <- !is.na(x) & Encoding(x) == "unknown" & is.na(iconv(x, "", "UTF-8"))
+    for (value in unique(x[bad])) {
+      report("setup_partition_group", sprintf(
+        "`%s`$%s '%s' is not valid text in this session's encoding; use another name.",
+        column[[2]], column[[3]], iconv(value, "", "UTF-8", sub = "byte")))
+    }
+  }
   sound
 }
 
@@ -764,10 +787,12 @@
   # Nothing more is made for the usual table (opal_setup()'s allocations).
   if (!anyDuplicated(id)) return(logical(length(id)))
   duplicate <- id %in% id[duplicated(id)]
-  first <- which(duplicated(id))
-  name <- vapply(first, function(i) .opal_row_key(x, i), character(1))
-  size <- as.vector(table(id)[id[first]])
-  size[duplicated(id[first])] <- 0L
+  # The second row of each duplicated key names it, and its rows are counted
+  # by position: a key may be "" or "NaN", which are not names of a table().
+  second <- which(duplicated(id))
+  second <- second[!duplicated(id[second])]
+  name <- vapply(second, function(i) .opal_row_key(x, i), character(1))
+  size <- tabulate(match(id, id), length(id))[match(id[second], id)]
   names <- unique(name)
   by <- .opal_enumerate(key, max = 10L)
   for (n in utils::head(names, 5L)) {
@@ -805,7 +830,7 @@
 # runs the timing is the stage checks' question, asked of valid rows only.
 .opal_check_event_times <- function(timing, problem = .opal_abort) {
   for (process in c("catch", "index", "composition")) {
-    tp <- timing[timing$process == process, , drop = FALSE]
+    tp <- timing[timing$process %in% process, , drop = FALSE]
     if (!nrow(tp)) next
     wrong <- .opal_check_fraction(tp$fraction, process, tp$target, problem = problem)
     end <- tp$fraction_end
