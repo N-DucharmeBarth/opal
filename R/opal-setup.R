@@ -30,17 +30,17 @@
 #'
 #' **Problems are collected.** The checks run in phases (format, structure,
 #' references, row counts, parameter values, likelihood and bins, phases,
-#' engine, inputs). Every problem of a phase is reported together (except
-#' in the format and structure phases, whose checks stop at their first
-#' problem in this version, and for composition bins and duplicated keys,
-#' where the first failing sample or key of a table is reported; an
+#' engine, inputs). Every problem of a phase is reported together (an
 #' ordinary R error in a check after problems were found in its phase is
 #' reported with them, as `setup_errors`),
 #' in one error of class `opal_setup_errors` that also carries the class of
 #' each problem (`opal_setup_reference`, `opal_stage_sex`, ...), the
 #' problems (`problems`, a data frame of `id` and `text`) and the messages
-#' issued so far (`messages`). Later phases do not run, so a problem is not
-#' reported twice through its consequences.
+#' issued so far (`messages`). A check that needs what an earlier one found
+#' broken is not made, and later phases do not run, so a problem is not
+#' reported twice through its consequences. Composition bins that fail are
+#' reported once for each fleet and kind of fault, with the number of
+#' samples.
 #'
 #' **Messages** (unit conversions, rebinned compositions, defaults in use,
 #' a length grid shorter than the largest fish, ...) are issued as they
@@ -211,7 +211,7 @@ print.opal_setup <- function(x, ...) {
 
 # Runs the checks of one phase. Each check is function(cfg, issue): it calls
 # issue(id, text) for every problem it finds and carries on, or stops with a
-# classed opal condition (helpers that stop at their first problem), which
+# classed opal condition, which
 # is recorded as one problem of the phase. Messages and warnings of class
 # opal_condition are recorded and passed on. At the end of a phase with
 # problems, setup stops with one opal_setup_errors condition.
