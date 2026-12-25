@@ -8,6 +8,13 @@ s300_equal <- function(x, y, tolerance = 1e-10, label = NULL) {
                label = label)
 }
 
+# Index residuals against the exact ones: absolute, on the normal scale. The data are
+# normal, so the Laplace approximation is exact and what differs is numerical.
+s300_near <- function(x, y, label = NULL) {
+  expect_true(length(x) == length(y) && all(abs(x - y) < 1e-4), label = paste(c(label,
+    "largest difference", format(max(abs(x - y)), digits = 3)), collapse = " "))
+}
+
 # Densities by hand.
 h_mult <- function(x, p) {          # lgamma(n + 1) - sum lgamma(x + 1) + sum x log p
   k <- x > 0
@@ -921,7 +928,7 @@ test_that("index residuals against the exact normal answer, small and large erro
     # A year effect of 0.7 and errors of the observation's size, one of them large.
     y <- 1 + 0.7 + s * e
     r <- s300_index_residuals(y, s, mu = 1)
-    s300_equal(r, s300_index_exact(y, s, 1), 1e-3, label = paste("sd", s))
+    s300_near(r, s300_index_exact(y, s, 1), paste("sd", s))
   }
 })
 
@@ -1166,7 +1173,7 @@ test_that("weights, index residuals: those of SD / sqrt(lambda)", {
   y <- 1 + 0.7 + 0.2 * c(0.5, -1, 2.5, 0, -0.3)
   for (case in list(c(0.25, 0.4), c(4, 0.1))) {
     r <- s300_index_residuals(y, 0.2, mu = 1, lambda = case[1])
-    s300_equal(r, s300_index_exact(y, case[2], 1), 1e-3, label = paste("lambda", case[1]))
+    s300_near(r, s300_index_exact(y, case[2], 1), paste("lambda", case[1]))
   }
 })
 
@@ -1279,12 +1286,12 @@ test_that("index residuals of a chosen fleet or year are those of the full calcu
   full <- s300_index_exact(y, 0.3, 1)
   r <- s300_index_osa(y, 0.3, 1, fleet, year)
   expect_true(all(r$include))
-  s300_equal(r$residual, full, 1e-3)
+  s300_near(r$residual, full)
   for (case in list(list(fleets = "b"), list(years = 2002))) {
     r <- do.call(s300_index_osa, c(list(y, 0.3, 1, fleet, year), case))
     chosen <- if (is.null(case$years)) fleet == "b" else year == 2002
     expect_identical(r$include, chosen)
-    s300_equal(r$residual[chosen], full[chosen], 1e-3, label = names(case))
+    s300_near(r$residual[chosen], full[chosen], names(case))
     expect_true(all(is.na(r$residual[!chosen])))
     expect_true(all(nzchar(r$reason[!chosen])))
   }
@@ -1822,7 +1829,7 @@ test_that("residuals of a model without compositions are an empty table", {
 # exp(base + load u). The expected values integrate over u on a fine grid: given all cells
 # before it, a count has the probabilities sum(w pmf(count; u)) / sum(w), where w is the
 # density of u times that of those cells. The code integrates by the Laplace approximation,
-# so the ends of a range are compared on the normal scale within 0.1.
+# so the ends of a range are compared on the normal scale within 0.01.
 
 s300_u <- seq(-3.2, 3.2, length.out = 2001)                  # 8 SDs of 0.4
 
@@ -1882,9 +1889,28 @@ s300_exact_re <- function(samples) {
   }
   do.call(rbind, out)
 }
-# The table of the code against the exact ranges.
+# Where in its range a count's residual lies is random: uniform in probability (the
+# randomised quantile residual), and, for a seed, not dependent on the model. So the same
+# counts without a random effect (load 0), where the ranges are binomial or beta-binomial,
+# give each cell's point u, and with it the value expected of the model with one. Ranges
+# alone would pass most wrong values: they are wide. Tails are taken from the side that
+# holds the smaller probability.
+s300_point <- function(z, low, high) {
+  side <- ifelse(low > 0, -1, 1)
+  (pnorm(side * z) - pnorm(side * low)) / (pnorm(side * high) - pnorm(side * low))
+}
+s300_at_point <- function(u, low, high) {
+  side <- ifelse(low > 0, -1, 1)
+  side * qnorm(pnorm(side * low) + u * (pnorm(side * high) - pnorm(side * low)))
+}
+# The table of the code against the values from integration, within 0.01.
 s300_check_re <- function(samples, seeds = 1:3, label = "") {
   want <- s300_exact_re(samples)
+  still <- lapply(samples, function(s) {
+    s$load <- 0 * s$load
+    s
+  })
+  flat <- s300_exact_re(still)
   for (seed in seeds) {
     set.seed(seed)
     r <- s300_re_residuals(samples)
@@ -1894,11 +1920,20 @@ s300_check_re <- function(samples, seeds = 1:3, label = "") {
     expect_false(any(got$include[gone]), label = paste(label, "exhausted included"))
     expect_true(all(is.na(got$residual[gone])) && all(nzchar(got$reason[gone])),
                 label = paste(label, "exhausted blank with a reason"))
+    value <- want$low                              # a proportion: a point, no range
+    count <- !gone & want$high > want$low
+    if (any(count)) {
+      set.seed(seed)
+      u <- s300_point(s300_re_residuals(still)$residual[at], flat$low, flat$high)
+      expect_true(all(u[count] > -1e-3 & u[count] < 1 + 1e-3),
+                  label = paste(label, "seed", seed, "points of the ranges without u"))
+      value[count] <- s300_at_point(u[count], want$low[count], want$high[count])
+    }
     z <- got$residual[!gone]
-    ok <- is.finite(z) & z >= want$low[!gone] - 0.1 & z <= want$high[!gone] + 0.1
+    ok <- is.finite(z) & abs(z - value[!gone]) <= 0.01
     expect_true(all(ok) && all(got$include[!gone]), label = paste(
-      label, "seed", seed, ":", paste(sprintf("%d/%d %.3f in [%.3f, %.3f]", want$sample[!gone],
-        want$bin[!gone], z, want$low[!gone], want$high[!gone])[!ok], collapse = "; ")))
+      label, "seed", seed, ":", paste(sprintf("%d/%d %.3f for %.3f", want$sample[!gone],
+        want$bin[!gone], z, value[!gone])[!ok], collapse = "; ")))
     # The last bin of each sample is determined by the others.
     expect_false(any(r$include[r$bin == 3]))
   }
@@ -1906,7 +1941,10 @@ s300_check_re <- function(samples, seeds = 1:3, label = "") {
 
 # Three samples of 10 fish, or of proportions, for a distribution.
 s300_three <- function(distribution, theta = NA, x = list(c(3, 5, 2), c(3, 4, 3), c(4, 4, 2))) {
-  lapply(x, s300_of_u, distribution = distribution, theta = theta, n = 10)
+  # The size of a Dirichlet sample is 10; that of counts is their sum.
+  lapply(x, function(v) {
+    s300_of_u(v, distribution, theta, n = if (distribution == "dirichlet") 10 else sum(v))
+  })
 }
 s300_dir_x <- list(c(0.25, 0.5, 0.25), c(0.3, 0.45, 0.25), c(0.35, 0.4, 0.25))
 
@@ -1947,6 +1985,32 @@ test_that("random effects, multinomial: ordinary values, an outlier, exhausted s
                 label = "exhausted")
 })
 
+test_that("random effects, multinomial: a count far beyond what u can explain", {
+  # u hardly moves p, so 100 of 100 fish in a bin expected to hold 20 stay an outlier: the
+  # other counts are more than exp(25) times as probable as the observed one.
+  load <- c(0.1, 0, -0.05)
+  s300_check_re(list(s300_of_u(c(3, 5, 2), load = load), s300_of_u(c(100, 0, 0), load = load),
+                     s300_of_u(c(4, 4, 2), load = load)), seeds = 1:2, label = "far")
+})
+
+test_that("random effects: the residuals of a chosen fleet are those of the full call", {
+  # The other fleets' samples are still given: they say what u is.
+  for (d in c("multinomial", "dirichlet_multinomial", "dirichlet")) {
+    theta <- switch(d, multinomial = NA, dirichlet_multinomial = 20, dirichlet = 3)
+    samples <- if (d == "dirichlet") s300_three(d, theta, s300_dir_x) else s300_three(d, theta)
+    for (i in 1:3) samples[[i]]$fleet <- c("a", "b", "a")[i]
+    set.seed(2)
+    all <- s300_re_residuals(samples)
+    set.seed(2)
+    one <- s300_re_residuals(samples, fleets = "a")
+    of_a <- one$sample %in% c(1, 3)
+    expect_identical(one$include[of_a], all$include[of_a], label = d)
+    expect_equal(one$residual[of_a], all$residual[of_a], tolerance = 1e-4, label = d)
+    expect_false(any(one$include[!of_a]), label = d)
+    expect_true(all(is.na(one$residual[!of_a])), label = d)
+  }
+})
+
 test_that("random effects, Dirichlet-multinomial: ordinary, outlier, mass at 0 and at n", {
   dm <- "dirichlet_multinomial"
   s300_check_re(s300_three(dm, 20), label = "ordinary")
@@ -1966,7 +2030,7 @@ test_that("random effects, Dirichlet: ordinary values and an outlier", {
 
 test_that("random effects, index: exact for normal data, an outlier too", {
   y <- 1 + 0.7 + 0.2 * c(0.5, -1, 6, 0, -0.3)
-  s300_equal(s300_index_residuals(y, 0.2, mu = 1), s300_index_exact(y, 0.2, 1), 1e-3)
+  s300_near(s300_index_residuals(y, 0.2, mu = 1), s300_index_exact(y, 0.2, 1))
 })
 
 # A failed evaluation is a blank with a reason, never a number. The objective is NaN when
