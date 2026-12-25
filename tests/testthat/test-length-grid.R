@@ -286,6 +286,52 @@ test_that("a list without len_mid whose n_len is not usable is left as it is", {
   expect_true(is.finite(x$build$objective))
 })
 
+test_that("a list whose len_mid cannot be worked out is refused when the model reads it (#409)", {
+  example <- opal_example_inputs()
+  inputs <- opaka_quickstart_inputs()
+  # A variable of that name, which R would find: opal's functions look in the workspace last.
+  before <- get0("len_mid", envir = globalenv(), inherits = FALSE)
+  withr::defer(if (is.null(before)) rm("len_mid", envir = globalenv()) else
+    assign("len_mid", before, envir = globalenv()))
+  assign("len_mid", inputs$data$len_mid + 3, envir = globalenv())
+  damaged <- function(data) {
+    data <- without_grid(data, "len_mid")
+    data$n_len <- as.character(data$n_len)
+    data
+  }
+  refused <- function(expr) expect_error(expr, "no `len_mid`", class = "opal_data_length_grid")
+  # Weight and selectivity at length.
+  bad <- damaged(inputs$data)
+  refused(opal_obj(bad, inputs$parameters, inputs$map))
+  good <- opal_obj(inputs$data, inputs$parameters, inputs$map)
+  refused(opal_update(good, data = bad))
+  # A stored object, or one changed by hand.
+  stored <- good
+  stored$data <- bad
+  refused(opal_build(opal:::.opal_obj_seal(stored)))
+
+  # One use is enough: weight at length, or one fleet with selectivity at length.
+  data <- damaged(example$data)
+  data$lf_switch <- 0L
+  expect_false("weight" %in% names(data))
+  refused(opal_obj(data, example$parameters, example$map))
+  data$weight <- c(1, 2, 3, 4, 5)
+  expect_s3_class(opal_obj(data, example$parameters, example$map), "opal_obj")
+  data["sel_fa_external"] <- NULL
+  refused(opal_obj(data, example$parameters, example$map))
+  data$sel_basis_f <- c(2L, 1L)
+  refused(opal_obj(data, example$parameters, example$map))
+  # Everything at age: the model reads no length.
+  data$sel_basis_f <- c(2L, 2L)
+  x <- opal_build(opal_obj(data, example$parameters, example$map))
+  expect_null(x$data$len_mid)
+  whole <- example$data
+  whole[c("lf_switch", "weight", "sel_basis_f")] <- data[c("lf_switch", "weight", "sel_basis_f")]
+  whole["sel_fa_external"] <- NULL
+  expect_identical(x$build$objective,
+                   opal_build(opal_obj(whole, example$parameters, example$map))$build$objective)
+})
+
 test_that("filling len_mid clears a stored fit made without it", {
   inputs <- opal_example_inputs()
   data <- inputs$data
