@@ -186,10 +186,10 @@ fit$validation$fit
 #> 
 #> 
 #> $checked_at
-#> [1] "2026-12-25 08:04:18 UTC"
+#> [1] "2026-12-25 17:09:59 UTC"
 #> 
 #> $payload_id
-#> [1] "d8a002c1ce5c8f8fbb2a003c852a1ec5"
+#> [1] "477aaeecbacc5d396917ca91a2fca60e"
 fit$fit$diagnostics$optimisation$newton[
   c("steps", "stopped", "max_gradient_before", "max_gradient_after")
 ]
@@ -295,8 +295,12 @@ plot_biomass_spawning(fit, relative = FALSE, labels = "Fixed effects")
 
 Sampling can start before or after fitting. The default sampler uses the
 stored point, skips internal optimisation, and honours parameter bounds.
-The following example is intentionally not run while building the
-vignette. Sampling effort and convergence thresholds need
+When the object has bounds, which is the default, the chains can start
+far from the stored point
+([\#406](https://github.com/N-DucharmeBarth-NOAA/opal/issues/406)); the
+[changelog](https://n-ducharmebarth-noaa.github.io/opal/dev/news/index.md)
+gives a way round. The following example is intentionally not run while
+building the vignette. Sampling effort and convergence thresholds need
 assessment-specific review.
 
 ``` r
@@ -374,5 +378,5 @@ the verbs and
 [`opal_setup()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_setup.md));
 the [Indian Ocean yellowfin
 article](https://n-ducharmebarth-noaa.github.io/opal/dev/articles/io-yft-new-interface.md)
-walks through it from the defaults and then reproduces a model that
-exists in the 0.2.0 form.
+walks through it from the defaults and then refines it towards a model
+fitted with 0.2.0.
