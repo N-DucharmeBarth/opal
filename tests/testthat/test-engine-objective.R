@@ -169,10 +169,10 @@ test_that("a weight of 0 on deviations: drawn without it, with a warning", {
 test_that("two indices with their own catchability, creep, hyperstability and extra SD", {
   tables <- list(
     index_records = data.frame(
-      index = c("x", "y", "x", "y", "x"), sd_log = c(0.1, 0.2, 0.3, 0.4, 0.5), lambda = 1,
-      creep_step = c(0, 0, 1, 1, 2), creep = c(1L, NA, 1L, NA, 1L),
-      hyperstability = c(NA, 1L, NA, 1L, NA), extra_sd = c(NA, 2L, NA, 2L, NA),
-      catchability = c(1L, 2L, 1L, 2L, 1L)),
+      index = c("x", "x", "y", "x", "y"), sd_log = c(0.1, 0.2, 0.3, 0.4, 0.5), lambda = 1,
+      creep_step = c(0, 1, 0, 2, 1), creep = c(1L, 1L, NA, 1L, NA),
+      hyperstability = c(NA, NA, 1L, NA, 1L), extra_sd = c(NA, NA, 2L, NA, 2L),
+      catchability = c(1L, 1L, 2L, 1L, 2L)),
     versions = data.frame(quantity = "catchability", form = "estimated", name = c("q1", "q2")),
     version_values = data.frame(version = 1:2, parameter = "log_cpue_q", position = 2:1,
                                 index = 1L),
@@ -182,14 +182,14 @@ test_that("two indices with their own catchability, creep, hyperstability and ex
   V <- c(1, 2, 3, 4, 5)
   got <- .opal_index_expected(V, p, tables)
   # x: q 10, creep 0.5 per step, no other; y: q 3, V squared.
-  expect_equal(exp(got$mean), c(10, 3 * 4, 10 * 1.5 * 3, 3 * 16, 10 * 2 * 5), tolerance = 1e-14)
-  expect_equal(got$sd, c(0.1, sqrt(0.04 + 0.09), 0.3, 0.5, 0.5), tolerance = 1e-14)
+  expect_equal(exp(got$mean), c(10, 10 * 1.5 * 2, 3 * 9, 10 * 2 * 4, 3 * 25), tolerance = 1e-14)
+  expect_equal(got$sd, c(0.1, 0.2, sqrt(0.09 + 0.09), 0.4, sqrt(0.25 + 0.09)), tolerance = 1e-14)
   # Centred: divided by the mean of the rows of the same version.
   tables$options$catchability_unit <- "centred"
-  x <- c(1, 4.5, 10)
-  y <- c(4, 16)
+  x <- c(1, 3, 8)
+  y <- c(9, 25)
   expect_equal(exp(.opal_index_expected(V, p, tables)$mean),
-               c(10 * x / mean(x), 3 * y / mean(y))[c(1, 4, 2, 5, 3)], tolerance = 1e-14)
+               c(10 * x / mean(x), 3 * y / mean(y))[c(1, 2, 4, 3, 5)], tolerance = 1e-14)
 })
 
 test_that("index residuals through the engine: the SD of the weight, the choice, weight 0", {
@@ -215,6 +215,11 @@ test_that("index residuals through the engine: the SD of the weight, the choice,
   expect_true(all(residuals(e, fleets = "b")$reason == "not calculated"))
   e$index_records$lambda[4] <- 0
   expect_identical(residuals(e)$reason, c("", "", "", "lambda = 0", ""))
+  # An extra SD of 0.3 beside the 0.2 of the data, at a weight of 1.
+  extra <- double
+  extra$index_records$sd_log <- 0.2
+  extra$parameters$log_cpue_tau <- log(0.3)
+  expect_equal(residuals(extra)$residual, quarter$residual * 0.4 / sqrt(0.13), tolerance = 1e-12)
   e$random <- "rdev_y"
   expect_error(residuals(e), "no index residuals for models with random effects yet")
 })
@@ -337,8 +342,62 @@ test_that("a Dirichlet-multinomial with tiny concentrations puts the fish in bin
   expect_true(all(abs(apply(x, 1, stats::var) / v - 1) < 0.15))
 })
 
+test_that("the bins in turn give the density of the sample", {
+  x <- c(3, 0, 4, 2)
+  p <- c(0.2, 0.1, 0.4, 0.3)
+  in_turn <- function(bin, theta) {
+    sum(vapply(1:3, function(i) bin(x[i], sum(x[i:4]), p[i], sum(p[(i + 1):4]), theta), 1))
+  }
+  expect_equal(in_turn(.opal_multinomial_bin, NULL), stats::dmultinom(x, prob = p, log = TRUE),
+               tolerance = 1e-13)
+  a <- 5 * p
+  dm <- lfactorial(9) - sum(lfactorial(x)) + lgamma(5) - lgamma(14) + sum(lgamma(x + a) - lgamma(a))
+  expect_equal(in_turn(.opal_dirichlet_multinomial_bin, 5), dm, tolerance = 1e-13)
+})
+
+test_that("a simulated Dirichlet has the concentration n x theta, and a small one is said", {
+  e <- objective_inputs()
+  r <- e$composition_records
+  i <- which(r$distribution == "dirichlet")[1]
+  p <- e$parameters
+  p$log_wf_tau <- log(2)
+  q <- .opal_composition_expected(r, .opal_engine(p, e), e)[[i]]$p
+  small <- min(vapply(which(r$distribution == "dirichlet"), function(j) {
+    min(r$n[j] * .opal_composition_expected(r, .opal_engine(p, e), e)[[j]]$p)
+  }, 1))
+  p$log_wf_tau <- log(0.02 / small)
+  expect_no_message(objective_object(e, p)$simulate())
+  p$log_wf_tau <- log(0.005 / small)
+  expect_message(objective_object(e, p)$simulate(), "of 'b' have bins with a concentration",
+                 class = "opal_simulate_dirichlet_concentration")
+  p$log_wf_tau <- log(2)
+  obj <- objective_object(e, p)
+  set.seed(1)
+  x <- suppressMessages(vapply(1:600, function(k) obj$simulate()$comp_obs[objective_cells(e, i)],
+                               numeric(length(q))))
+  k <- which.max(q)
+  v <- q[k] * (1 - q[k]) / (2 * r$n[i] + 1)
+  expect_lt(abs(mean(x[k, ]) - q[k]), 5 * sqrt(v / 600))
+  # The SD of a variance estimate from 600 draws is about 6%.
+  expect_lt(abs(stats::var(x[k, ]) / v - 1), 0.3)
+})
+
+test_that("a lognormal prior is a density of the value, without a Jacobian", {
+  priors <- data.frame(parameter = "x", position = 1:2, distribution = "lognormal",
+                       par1 = c(0, 1), par2 = c(0.5, 2), lambda = c(1, 0.5), use = TRUE)
+  x <- c(2, 3)
+  by_hand <- log(x * priors$par2 * sqrt(2 * pi)) + (log(x) - priors$par1)^2 / (2 * priors$par2^2)
+  expect_equal(.opal_prior_term(list(x = x), priors, 3), 3 * sum(c(1, 0.5) * by_hand),
+               tolerance = 1e-14)
+})
+
 test_that("exact residuals of the two Dirichlet distributions, through the engine", {
-  e <- objective_inputs(length = c(a = "dirichlet", b = "dirichlet_multinomial"))
+  # A constant that is large enough to change p.
+  e <- objective_inputs(length = c(a = "dirichlet", b = "dirichlet_multinomial"),
+                        edit = function(cfg) {
+    cfg$likelihood$add_to_comp[grepl("composition", cfg$likelihood$component)] <- 0.02
+    cfg
+  })
   p <- e$parameters
   p$log_lf_tau <- log(c(0.5, 7))
   p$log_wf_tau <- log(3)
@@ -387,4 +446,53 @@ test_that("weights of the Dirichlet distributions: the fit has them, the rest wa
   expect_warning(objective_object(e)$simulate(), paste("simulated", text))
   expect_warning(.opal_engine_composition_residuals(e, .opal_engine_objective, e$parameters),
                  paste("calculated", text))
+})
+
+# The seven terms by the names of opal 0.2.0's report.
+objective_terms_old <- c(
+  recruitment = "lp_rec_w", initial_recruitment = "lp_init_rec_w", prior = "lp_prior_w",
+  penalty = "lp_penalty_w", index = "lp_cpue_w", length_composition = "lp_lf_w",
+  weight_composition = "lp_wf_w")
+
+# The terms and the gradient of a bundled model against 0.2.0, legacy preset, at its start
+# values and with every parameter changed. The largest differences found were 2e-14 of a term
+# (an index of opal_baseline) and 6e-10 of a gradient whose largest element is 1e5.
+expect_equal_objective <- function(model) {
+  both <- walk_both(walk_config(model))
+  changed <- walk_perturbed(both)
+  # A negative creep would make a prediction negative.
+  changed$cpue_creep <- both$parameters$cpue_creep + 0.02 * seq_along(both$parameters$cpue_creep)
+  for (p in list(both$parameters, changed)) {
+    old <- old_engine(p, both$data)
+    q <- walk_parameters(both, p)
+    new <- unlist(.opal_engine_terms(q, both$e))
+    expect_equal(new, vapply(objective_terms_old, function(n) sum(old[[n]]), 1),
+                 tolerance = 1e-12, label = model)
+    expect_equal(.opal_engine_objective(q, both$e), old$objective, tolerance = 1e-13,
+                 label = model)
+    # All elements, also those that the map fixes. The new engine has one element where
+    # several of 0.2.0's share a value; its gradient is the sum of theirs.
+    gradient <- function(f, x) {
+      obj <- RTMB::MakeADFun(f, x, silent = TRUE)
+      utils::relist(as.numeric(obj$gr(obj$par)), x)
+    }
+    g <- gradient(function(p) .opal_engine_objective(p, both$e), q)
+    before <- gradient(function(p) opal_model(p, both$data), p)
+    for (name in names(both$positions)) {
+      at <- factor(both$positions[[name]])
+      sums <- as.numeric(tapply(as.numeric(before[[name]]), at, sum))
+      expect_lt(max(0, abs(g[[name]][as.integer(levels(at))] - sums)) / max(abs(unlist(before))),
+                1e-13)
+    }
+    expect_gt(sum(unlist(g) != 0), 100)
+  }
+}
+
+test_that("the objective of Opakapaka equals 0.2.0's: terms, sum and gradient", {
+  expect_equal_objective("opakapaka")
+})
+
+test_that("the objectives of the other bundled models equal 0.2.0's", {
+  skip_unless_extended()
+  for (model in c("io_yft", "opal_baseline", "wcpo_bet")) expect_equal_objective(model)
 })
