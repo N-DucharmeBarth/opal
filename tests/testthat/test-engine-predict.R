@@ -171,6 +171,13 @@ test_that("Dirichlet: a choice of samples is given all cells before them", {
   # Without the cells left out the last would be 3.00.
   expect_equal(exact[3], 2.17, tolerance = 0.005)
   expect_equal(.opal_tail_residual(as.matrix(some[1:3]), rep(0.5, 3)), exact, tolerance = 0.005)
+  # The third is 0.78, the others are above 1 and calculated twice: also then given the third.
+  all <- predict_ends(m)
+  exact <- stats::qnorm(predict_exact(x, "dirichlet", 40, 2, eta)[, 2])
+  expect_identical(abs(exact) > 1, c(TRUE, TRUE, FALSE, TRUE, TRUE, TRUE))
+  expect_identical(unique(all$reason), "")
+  expect_equal(all$z, exact, tolerance = 0.005)
+  expect_identical(m$object$env$logit_times$value, 1)
 })
 
 test_that("Dirichlet: narrow densities, outliers included, are not missed", {
@@ -207,7 +214,7 @@ test_that("Dirichlet: a far outlier is blank unless two scales of the logit agre
   share <- exp(-44.6)
   expect_equal(exact(share, theta, 1.5), -8.66, tolerance = 0.002)
   far <- one(share, theta, 1.5)
-  expect_identical(far$reason, .opal_reason$size)
+  expect_identical(far$reason, .opal_reason$integral)
   expect_identical(is.finite(far$z), FALSE)
   # A right outlier keeps its value.
   for (z in c(-7, 5)) {
