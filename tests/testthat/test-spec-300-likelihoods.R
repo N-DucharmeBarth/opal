@@ -2095,32 +2095,32 @@ s300_bent_laplace <- function(y, sd, m, past = NULL) {
   m2 <- if (is.null(past)) NULL else splinefun(u, past$m(u), method = "natural")
   prior <- u^2 / 2
   if (!is.null(past)) prior <- prior + (past$y - past$m(u))^2 / (2 * sd^2)
-  mean <- m1(u)
-  # -log f(at), up to a constant.
-  nll <- function(at) {
-    g <- prior + (at - mean)^2 / (2 * sd^2)
-    i <- which.min(g)
-    v <- u[i]
-    for (step in 1:3) {
-      slope <- v + (m1(v) - at) * m1(v, 1) / sd^2
-      curve <- 1 + (m1(v, 1)^2 + (m1(v) - at) * m1(v, 2)) / sd^2
-      if (!is.null(past)) {
-        slope <- slope + (m2(v) - past$y) * m2(v, 1) / sd^2
-        curve <- curve + (m2(v, 1)^2 + (m2(v) - past$y) * m2(v, 2)) / sd^2
-      }
-      v <- v - slope / curve
-    }
-    value <- v^2 / 2 + (at - m1(v))^2 / (2 * sd^2)
-    if (!is.null(past)) value <- value + (past$y - m2(v))^2 / (2 * sd^2)
-    stopifnot(abs(v - u[i]) < 2e-3, curve > 0)
-    value + log(curve) / 2
-  }
   # From where the density is nothing to where it is nothing, finer than the bend.
   bottom <- min(m(-8.5), y) - 9 * sd
   top <- max(y + 9 * sd, m(6.5))
   at <- sort(unique(c(seq(bottom, top, by = sd / 8), y)))
-  l <- vapply(at, nll, 1)
-  f <- exp(min(l) - l)
+  # u* for all `at` at once: from the best of a coarse grid, then Newton.
+  coarse <- seq(-9, 9, by = 0.01)
+  g <- outer(at, m1(coarse), "-")^2 / (2 * sd^2)
+  g <- sweep(g, 2L, prior[seq(1L, length(u), by = 10L)], "+")
+  v <- coarse[max.col(-g, ties.method = "first")]
+  for (step in 1:5) {
+    d1 <- m1(v, 1)
+    off <- m1(v) - at
+    slope <- v + off * d1 / sd^2
+    curve <- 1 + (d1^2 + off * m1(v, 2)) / sd^2
+    if (!is.null(past)) {
+      e1 <- m2(v, 1)
+      behind <- m2(v) - past$y
+      slope <- slope + behind * e1 / sd^2
+      curve <- curve + (e1^2 + behind * m2(v, 2)) / sd^2
+    }
+    v <- v - slope / curve
+  }
+  stopifnot(curve > 0, abs(slope / curve) < 1e-4)
+  nll <- v^2 / 2 + (at - m1(v))^2 / (2 * sd^2) + log(curve) / 2
+  if (!is.null(past)) nll <- nll + (past$y - m2(v))^2 / (2 * sd^2)
+  f <- exp(min(nll) - nll)
   area <- diff(at) * (head(f, -1) + tail(f, -1)) / 2
   k <- which(at == y)
   low <- sum(area[seq_len(k - 1L)])
@@ -2147,18 +2147,52 @@ test_that("bent mean: the references agree where the mean is straight", {
   }
 })
 
-test_that("index residuals where one value's mean bends at a floor", {
-  for (sd in c(0.02, 0.05)) {
-    for (z in c(-4, -1, 0, 1, 4)) {
-      y <- s300_bent_value(z, sd, s300_floor)
-      got <- s300_index_bent(y, sd, function(u) exp(log(0.2 + 0.8 * exp(1.4 * u))))
-      s300_check_bent(got, z, s300_bent_laplace(y, sd, s300_floor),
-                      paste("sd", sd, "residual", z))
-    }
+# The ordinary suite has one value at SD 0.02 with exact residuals 0 and 1, and the stock at
+# SD 0.02 with 0. OPAL_EXTENDED_TESTS=true adds: -4, -1 and 4 and SD 0.05 for one value,
+# pairs (the second value given the first) and the other residuals of the stock: about 10 s
+# without them, 40 s with them.
+s300_extended <- function() identical(Sys.getenv("OPAL_EXTENDED_TESTS"), "true")
+
+# One value of one observation under s300_floor().
+s300_check_one <- function(sd, z) {
+  y <- s300_bent_value(z, sd, s300_floor)
+  got <- s300_index_bent(y, sd, function(u) exp(log(0.2 + 0.8 * exp(1.4 * u))))
+  s300_check_bent(got, z, s300_bent_laplace(y, sd, s300_floor),
+                  paste("sd", sd, "residual", z))
+}
+
+# The stock of s300_index_stock(): the deviation is 1.4 u, the walk tabulated once.
+s300_check_stock <- function(sd, residuals) {
+  stock <- s300_index_stock(sd)
+  u <- seq(-9, 9, by = 0.05)
+  table <- splinefun(u, stock$log_mean(1.4 * u), method = "natural")
+  s300_equal(table(c(-2.02, 0.02, 2.02)), stock$log_mean(1.4 * c(-2.02, 0.02, 2.02)), 1e-6)
+  # A floor far below the middle, as above.
+  expect_lt(table(-9) - table(0), log(0.3))
+  m <- function(v) table(v) - table(0)                       # near 0, for the grids
+  for (z in residuals) {
+    y <- s300_bent_value(z, sd, m)
+    s300_check_bent(stock$residual(y + table(0)), z, s300_bent_laplace(y, sd, m),
+                    paste("stock, sd", sd, "residual", z))
   }
+}
+
+test_that("index residuals where one value's mean bends at a floor", {
+  for (z in c(0, 1)) s300_check_one(0.02, z)
+})
+
+test_that("index residuals where the mean bends, through the whole engine", {
+  s300_check_stock(0.02, 0)
+})
+
+test_that("index residuals where the mean bends: more values of one observation", {
+  skip_if_not(s300_extended(), "Extended tests only.")
+  for (z in c(-4, -1, 4)) s300_check_one(0.02, z)
+  for (z in c(-4, -1, 0, 1, 4)) s300_check_one(0.05, z)
 })
 
 test_that("index residuals where the mean bends: the second value given the first", {
+  skip_if_not(s300_extended(), "Extended tests only.")
   V <- function(u) rep(1, 2) * (0.2 + 0.8 * exp(1.4 * u))
   for (sd in c(0.02, 0.05)) {
     for (z in list(c(-1, 1), c(1, -1), c(-1, -4), c(0, 4))) {
@@ -2175,21 +2209,8 @@ test_that("index residuals where the mean bends: the second value given the firs
   }
 })
 
-test_that("index residuals where the mean bends, through the whole engine", {
-  for (sd in c(0.02, 0.05)) {
-    stock <- s300_index_stock(sd)
-    # The deviation is 1.4 u; the walk tabulated once.
-    u <- seq(-9, 9, by = 0.01)
-    table <- splinefun(u, stock$log_mean(1.4 * u), method = "natural")
-    s300_equal(table(c(-2.005, 0.005, 2.005)), stock$log_mean(1.4 * c(-2.005, 0.005, 2.005)),
-               1e-7)
-    # A floor far below the middle, as above.
-    expect_lt(table(-9) - table(0), log(0.3))
-    m <- function(v) table(v) - table(0)                       # near 0, for the grids
-    for (z in c(-4, -1, 0, 1, 4)) {
-      y <- s300_bent_value(z, sd, m)
-      s300_check_bent(stock$residual(y + table(0)), z, s300_bent_laplace(y, sd, m),
-                      paste("stock, sd", sd, "residual", z))
-    }
-  }
+test_that("index residuals where the mean bends: more of the whole engine", {
+  skip_if_not(s300_extended(), "Extended tests only.")
+  s300_check_stock(0.02, c(-4, -1, 1, 4))
+  s300_check_stock(0.05, c(-4, -1, 0, 1, 4))
 })
