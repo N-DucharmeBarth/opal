@@ -220,8 +220,13 @@ test_that("index residuals through the engine: the SD of the weight, the choice,
   extra$index_records$sd_log <- 0.2
   extra$parameters$log_cpue_tau <- log(0.3)
   expect_equal(residuals(extra)$residual, quarter$residual * 0.4 / sqrt(0.13), tolerance = 1e-12)
+  # With random recruitment of almost no variance: the same, at weights of 0.25 and 0.
+  e$parameters$log_sigma_r <- log(1e-5)
+  exact <- residuals(e, years = c(2001:2002, 2004:2005))
   e$random <- "rdev_y"
-  expect_error(residuals(e), "no index residuals for models with random effects yet")
+  random <- residuals(e, years = c(2001:2002, 2004:2005))
+  expect_equal(random, exact, tolerance = 1e-4)
+  expect_identical(random$reason, c("", "", "not calculated", "lambda = 0", ""))
 })
 
 test_that("an index with weight 0 is simulated without it, with a warning by name", {
@@ -428,9 +433,23 @@ test_that("exact residuals of the two Dirichlet distributions, through the engin
       }
     }
   }
+  # With random recruitment of almost no variance: the same residuals, the three distributions
+  # in one model.
+  e$composition_records$distribution[e$composition_records$type == "weight"] <- "multinomial"
+  again <- function(e, ...) {
+    set.seed(2)
+    .opal_engine_composition_residuals(e, .opal_engine_objective, p, ...)
+  }
+  p$log_sigma_r <- log(1e-5)
+  exact <- again(e)
   e$random <- "rdev_y"
-  expect_error(.opal_engine_composition_residuals(e, .opal_engine_objective, p),
-               "random effects for the multinomial only")
+  random <- again(e)
+  expect_identical(random$reason, exact$reason)
+  expect_equal(random$residual, exact$residual, tolerance = 1e-4)
+  some <- again(e, fleets = "b")
+  chosen <- r$fleet[some$record] == "b"
+  expect_equal(some[chosen, ], random[chosen, ], tolerance = 1e-5)
+  expect_true(any(some$include) && !any(some$include[!chosen]))
 })
 
 test_that("weights of the Dirichlet distributions: the fit has them, the rest warns", {
