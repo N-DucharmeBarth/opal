@@ -743,7 +743,11 @@ test_that("R54: the Dirichlet is drawn from the density as fitted, values above 
     # Mean p, variance p (1 - p) / 21; 5 SDs of the mean of R draws.
     expect_true(all(abs(colMeans(d) - p) < 5 * sqrt(p * (1 - p) / 21 / R)),
                 label = paste("mean", legacy))
-    expect_equal(apply(d, 2, var), p * (1 - p) / 21, tolerance = 0.08)
+    # Relative, variance by variance: they are about 0.01, and testthat would compare
+    # numbers below `tolerance` by their absolute difference. A Dirichlet drawn without n
+    # (concentration 2 p) has 7 times the variance.
+    expect_true(all(abs(apply(d, 2, var) / (p * (1 - p) / 21) - 1) < 0.08),
+                label = paste("variance", legacy))
     expect_true(all(abs(rowSums(d) - 1) < 1e-10))
   }
   set.seed(305)
@@ -1468,4 +1472,165 @@ test_that("unsorted rows, an October start: each record has its own sample and f
   }
   # Each index row keeps its value with its sd_log.
   s300_equal(exp(r$index_obs[r$index$obs]), 10 * r$index$sd_log, 1e-8)
+})
+
+# Parts that the tests above did not reach ---------------------------------------------
+
+test_that("section 6: a Dirichlet-multinomial bin given those before it is beta-binomial", {
+  # p of this bin 0.3, of the later ones 0.45, theta 4: a = 1.2, b = 1.8; 5 fish left.
+  # (Neither a nor b is 1 or 2, where lgamma() is 0 and a missing term would not show.)
+  for (c in 0:5) {
+    s300_equal(s300_dm_bin(c, 5, 0.3, 0.45, 4),
+               log(choose(5, c)) + lbeta(c + 1.2, 5 - c + 1.8) - lbeta(1.2, 1.8),
+               label = paste("count", c))
+  }
+  s300_equal(sum(exp(s300_dm_bin(0:5, 5, 0.3, 0.45, 4))), 1)
+})
+
+test_that("a Dirichlet concentration below 0.01 is said on simulation, 0.01 is not", {
+  # n = 10, theta = 2, no constant: the smallest concentration is 20 p, p = low / 1.
+  for (conc in c(0.0099, 0.0101, 0.05)) {
+    y <- c(conc / 20, 0.5, 0.5 - conc / 20)
+    r <- s300_heard(s300_seeded(1, s300_draw(1, y, 10, 2, 0, "dirichlet", name = "gamma_f")))
+    if (conc < 0.01) {
+      expect_match(r$told, "gamma_f")
+      expect_match(r$told, "0.01")
+    } else {
+      expect_identical(r$told, "", label = paste("concentration", conc))
+    }
+  }
+})
+
+test_that("section 6: data written for a refit carry the weight once", {
+  of <- function(n, lambda, distribution = "multinomial") {
+    list(y = c(1, 1, 1), obs = c(1, 1, 1), n = n, lambda = lambda,
+         distribution = distribution, theta = if (distribution == "multinomial") NA else 5)
+  }
+  samples <- list(of(8, 0.5), of(3, 4), of(4, 0), of(4, 0.5, "dirichlet_multinomial"),
+                  of(10, 0.5, "dirichlet"))
+  # What was drawn: 8 x 0.5 = 4 fish, 3 x 4 = 12, 4 (weight 0), 4 (DM, unweighted), and
+  # proportions.
+  drawn <- c(1, 2, 1,  2, 6, 4,  1, 2, 1,  0, 3, 1,  0.2, 0.3, 0.5)
+  w <- s300_written(samples, drawn)
+  got <- function(i) w$count[w$record == i][order(w$bin[w$record == i])]
+  s300_equal(got(1), c(2, 4, 2))          # n = 8 again: the refit takes 0.5 x 8
+  s300_equal(got(2), c(0.5, 1.5, 1))      # n = 3 again
+  s300_equal(got(3), c(1, 2, 1))          # nothing to divide by
+  s300_equal(got(4), c(0, 3, 1))          # the fit multiplies the term, not the fish
+  s300_equal(got(5), c(2, 3, 5))          # proportions times the n of the fit, 10
+})
+
+test_that("section 6: a random deviation that the map fixes keeps the object's value", {
+  set.seed(312)
+  # The object is built at 0.7 for the fixed one; the configuration says 0.2.
+  d <- s300_draw_fixed(4000, start = c(0, 0.7, 0), conf = c(0, 0.2, 0), fixed = 2,
+                       sigma_r = 0.8)
+  s300_equal(d[, 2], rep(0.7, 4000))
+  # The others are drawn: SD 0.8 (its SD over 4000 draws is 1.1%).
+  expect_true(all(abs(apply(d[, c(1, 3)], 2, sd) / 0.8 - 1) < 0.06))
+})
+
+test_that("R37, section 6: two indices, each centred by its own rows, with its own SD", {
+  index <- list(list(V = c(10, 30), sd_log = c(0.4, 0.8), q = 2, tau = 0.3),
+                list(V = c(100, 300, 500), sd_log = rep(0.12, 3), q = 0.5, tau = 0.16))
+  r <- s300_indices(index, centred = TRUE)
+  # Means of the two: 20 and 300.
+  s300_equal(r$mean, log(c(c(10, 30) / 20 * 2, c(100, 300, 500) / 300 * 0.5)))
+  s300_equal(r$sd, c(0.5, sqrt(0.64 + 0.09), rep(0.2, 3)))
+})
+
+test_that("index residuals without random effects: the SD with tau, the weight", {
+  V <- c(10, 30)
+  value <- c(25, 50)
+  # Predictions 2 V = (20, 60); SD sqrt(.12^2 + .16^2) = .2 and sqrt(.3^2 + .16^2) = .34.
+  z <- log(c(25 / 20, 50 / 60)) / c(0.2, 0.34)
+  for (l in c(1, 0.25, 4)) {
+    s300_equal(s300_index_exact_residuals(value, V, c(0.12, 0.3), q = 2, tau = 0.16,
+                                          lambda = l), z * sqrt(l), label = paste("lambda", l))
+  }
+})
+
+test_that("section 6: the penalty of the initial state is in the walk's, counted once", {
+  s300_equal(s300_walk_penalty(5.5, initial = 2), 5.5)
+  s300_equal(s300_walk_penalty(5.5, initial = 2, lambda = 3), 16.5)
+})
+
+test_that("section 6: simulate() stops at a prior on random deviations and says why", {
+  expect_error(s300_draw_with_prior(), "rdev_y.*prior")
+})
+
+test_that("priors: lognormal is the density of the value on its own scale", {
+  # log x ~ N(0.5, 0.4): the density of x has the 1 / x, and nothing more is added.
+  s300_equal(s300_prior(2.5, "lognormal", 0.5, 0.4),
+             log(2.5) + log(0.4) + 0.5 * log(2 * pi) + (log(2.5) - 0.5)^2 / (2 * 0.16))
+})
+
+test_that("theta of a record is that of its fleet, whatever order the records come in", {
+  cfg <- s300_two_fleets()
+  d <- cfg$data$compositions
+  # Each fleet in turn has no sample in the first year, so the other one's record comes
+  # first: one of the two orders is not that of theta's values.
+  for (late in c("zed", "alpha")) {
+    cfg$data$compositions <- d[!(d$fleet == late & d$year == min(d$year)), ]
+    r <- s300_records(cfg)
+    x <- r$compositions
+    expect_false(x$fleet[1] == late)
+    s300_equal(exp(r$parameters$log_lf_tau[x$dispersion]), ifelse(x$fleet == "zed", 2, 4),
+               label = paste("theta,", late, "late"))
+  }
+})
+
+test_that("residuals take the fitted proportions, with the constant", {
+  # y = (6, 3, 1), a = 0.2: p = ((.6, .3, .1) + .2) / 1.6 = (.5, .3125, .1875), not the
+  # proportions that simulation draws from. 10 fish, (6, 2, 2).
+  s <- list(y = c(6, 3, 1), obs = c(6, 2, 2), n = 10, add_to_comp = 0.2)
+  for (seed in 1:5) {
+    set.seed(seed)
+    u <- pnorm(s300_engine_residuals(list(s))$residual)
+    expect_true(u[1] >= pbinom(5, 10, 0.5) - 1e-6 && u[1] <= pbinom(6, 10, 0.5) + 1e-6,
+                label = paste("bin 1, seed", seed))
+    # Of the 4 left, 2 in bin 2: .3125 / .5 = .625.
+    expect_true(u[2] >= pbinom(1, 4, 0.625) - 1e-6 && u[2] <= pbinom(2, 4, 0.625) + 1e-6,
+                label = paste("bin 2, seed", seed))
+  }
+})
+
+test_that("theta of length samples and of weight samples, each from its own parameter", {
+  q <- c(0.25, 0.45, 0.3)
+  p <- c(0.2, 0.5, 0.3)
+  sample <- function(type, theta) {
+    list(y = p, obs = q, n = 8, theta = theta, distribution = "dirichlet",
+         add_to_comp = 0, type = type)
+  }
+  samples <- list(sample("length", 1.5), sample("weight", 3))
+  s300_equal(s300_engine_terms(samples, other = 50),
+             -c(h_dir(q, 8 * 1.5 * p), h_dir(q, 8 * 3 * p)))
+  r <- s300_engine_residuals(samples, other = 50)
+  for (i in 1:2) {
+    conc <- 8 * c(1.5, 3)[i] * p
+    s300_equal(pnorm(r$residual[r$record == i][1:2]),
+               c(pbeta(q[1], conc[1], sum(conc[2:3])),
+                 pbeta(q[2] / (1 - q[1]), conc[2], conc[3])), 1e-6, label = paste("record", i))
+  }
+})
+
+test_that("section 6: a weight of 0 gives 0, also for a composition term that is infinite", {
+  # A Dirichlet proportion of 0 with a concentration below 1: the density is infinite.
+  s <- list(y = c(1, 1, 1), obs = c(0, 0.4, 0.6), n = 1, theta = 0.5,
+            distribution = "dirichlet", add_to_comp = 0)
+  expect_identical(s300_engine_terms(list(s)), -Inf)
+  s$lambda <- 0
+  expect_identical(as.numeric(s300_engine_terms(list(s))), 0)
+})
+
+test_that("Dirichlet bins take no random number from the counts that follow them", {
+  # A Dirichlet residual is exact, so a Dirichlet sample before a multinomial one leaves
+  # its residuals as they are for the same seed.
+  count <- s300_sample_of(10)
+  other <- s300_sample_of(8, distribution = "dirichlet", theta = 5)
+  for (seed in 1:3) {
+    alone <- s300_seeded(seed, s300_residual_table(list(count)))
+    after <- s300_seeded(seed, s300_residual_table(list(other, count)))
+    expect_equal(after$residual[after$sample == 2], alone$residual)
+  }
 })
