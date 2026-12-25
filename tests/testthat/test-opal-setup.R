@@ -1461,6 +1461,24 @@ test_that("one mistake in a setting is one problem", {
   one(set_setting(opaka(), "length_bin_width", -1), "Setting 'length_bin_width' must be > 0")
 })
 
+test_that("one wrong value in a row is one problem", {
+  cfg <- opaka()
+  i <- which(cfg$likelihood$component == "length_composition")[1]
+  for (column in c("tails", "add_to_comp", "distribution")) {
+    x <- cfg
+    x$likelihood[[column]][i] <- NA
+    expect_identical(nrow(setup_problems(x)), 1L)
+  }
+  # Two accepted values that differ are still reported.
+  cfg$likelihood$tails[i] <- "truncate"
+  expect_match(setup_problems(cfg)$text, "tails take one value", fixed = TRUE)
+  cfg <- opaka()
+  cfg$parameters$index[which(cfg$parameters$parameter == "recruitment_deviation")[1]] <- NA
+  p <- setup_problems(cfg)
+  expect_identical(nrow(p), 1L)
+  expect_match(p$text, "has no index (NA)", fixed = TRUE)
+})
+
 test_that("the structure phase reports every problem", {
   cfg <- opaka()
   cfg$spawning$output <- "none"

@@ -583,6 +583,9 @@ print.opal_setup <- function(x, ...) {
       pt$parameter[i], if (is.na(pt$version[i])) "" else sprintf(" (version '%s')", pt$version[i])))
   }
   check <- function(rows, expected, what, complete = TRUE, one = sub("s$", "", what)) {
+    # A row without an element number is reported above; which element is
+    # then missing is not said.
+    if (anyNA(pt$index[rows])) complete <- FALSE
     rows <- rows[!is.na(pt$index[rows])]
     if (!length(rows) || is.null(expected)) return(invisible(NULL))
     r <- pt[rows, , drop = FALSE]
@@ -1598,8 +1601,17 @@ print.opal_setup <- function(x, ...) {
   for (comp in c("length_composition", "weight_composition")) {
     r <- lik[lik$component == comp & lik$use %in% TRUE, , drop = FALSE]
     if (nrow(r) < 2L) next
-    differ <- c("distribution", "n_cap", "add_to_comp", "tails")
-    what <- differ[vapply(differ, function(col) length(unique(r[[col]])) > 1L, logical(1))]
+    # Among the values that are accepted: a wrong one has its own problem.
+    accepted <- list(
+      distribution = r$distribution %in% c(.opal_likelihood_components[[comp]]$distributions,
+                                           names(.opal_reserved_distributions)),
+      n_cap = is.na(r$n_cap) | (is.finite(r$n_cap) & r$n_cap > 0),
+      add_to_comp = is.finite(r$add_to_comp) & r$add_to_comp >= 0,
+      tails = r$tails %in% .opal_likelihood_options$tails)
+    differ <- names(accepted)
+    what <- differ[vapply(differ, function(col) {
+      length(unique(r[[col]][accepted[[col]]])) > 1L
+    }, logical(1))]
     if (length(what)) {
       issue("setup_likelihood", sprintf(
         "Likelihood for %s of %s: %s take one value per composition component on this engine (they differ between fleets).",
