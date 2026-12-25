@@ -1,0 +1,37 @@
+# What the tapes built from an opal_obj share (.opal_make_tape(), #301): prior
+# weights from the object's map, and the object's `makeadfun_args`.
+
+test_that("a phase tape takes mapped-only prior weights from the object's map", {
+  x <- small_opal_object()
+  data <- x$data
+  index <- function(name) which(names(x$parameters) == name)
+  # log_B0 is estimated, log_h is fixed by the object's map.
+  data$priors <- list(
+    log_B0 = list(type = "normal", par1 = 14, par2 = 1, index = index("log_B0")),
+    log_h = list(type = "normal", par1 = 2, par2 = 1, index = index("log_h")))
+  data$lambdas <- list(prior_mapped_only = TRUE)
+  x <- opal_update(x, data = data)
+  lp_prior <- opal_rtmb(x)$report()$lp_prior
+  expect_equal(lp_prior, -stats::dnorm(x$parameters$log_B0, 14, 1, log = TRUE))
+  map <- x$map
+  map$log_B0 <- factor(NA)
+  phase <- opal:::.opal_phase_runtime(x, x$parameters, map)
+  expect_false("log_B0" %in% names(phase$par))
+  expect_equal(phase$report()$lp_prior, lp_prior)
+})
+
+test_that("the object's, a phase's and the joint MCMC tape get makeadfun_args", {
+  x <- small_opal_object(random = TRUE)
+  x <- opal_update(x, makeadfun_args = list(inner.control = list(maxit = 7)))
+  expect_identical(opal_rtmb(x)$env$inner.control$maxit, 7)
+  phase <- opal:::.opal_phase_runtime(x, x$parameters, x$map)
+  expect_identical(phase$env$inner.control$maxit, 7)
+  captured <- NULL
+  capture <- function(obj, ...) {
+    captured <<- list(random = obj$env$random, maxit = obj$env$inner.control$maxit)
+    stop("captured")
+  }
+  suppressMessages(expect_warning(opal_mcmc(x, sampler = capture), "captured"))
+  expect_length(captured$random, 0L)
+  expect_identical(captured$maxit, 7)
+})
