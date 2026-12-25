@@ -348,6 +348,20 @@ test_that("an older saved fit without a usable len_mid is not rebuilt (#409)", {
                "has to be made again", class = "opal_data_length_grid")
 })
 
+test_that("an older saved fit whose grid can be worked out is still rebuilt (#409)", {
+  fit <- suppressWarnings(read_opal_fit(
+    system.file("extdata", "opaka_quickstart_fit.rds", package = "opal"), rebuild = FALSE))
+  for (drop in list("len_mid", grid_names)) {
+    lacking <- fit
+    lacking$data <- without_grid(fit$data, drop)
+    lacking$runtime_id <- opal:::.opal_fit_runtime_id(lacking)
+    # Compares with the stored objective itself.
+    object <- suppressWarnings(rebuild_opal_object(lacking, cache = FALSE))
+    expect_equal(object$fn(fit$fit$opt$par), fit$fit$opt$objective, tolerance = 1e-8)
+    expect_s3_class(suppressWarnings(opal_from_fit(lacking)), "opal_obj")
+  }
+})
+
 test_that("filling len_mid clears a stored fit made without it", {
   inputs <- opal_example_inputs()
   data <- inputs$data
