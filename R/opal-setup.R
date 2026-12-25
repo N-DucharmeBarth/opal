@@ -139,7 +139,14 @@ opal_setup <- function(cfg) {
       withCallingHandlers(engine_inputs <<- .opal_engine_inputs(cfg),
                           opal_setup_composition_snapshot = new_engine,
                           opal_setup_composition_outside = new_engine,
-                          opal_setup_dirichlet_empty = new_engine)
+                          opal_setup_dirichlet_empty = new_engine,
+                          # The 0.2.0 engine counts the prior of every element that
+                          # shares a value.
+                          opal_setup_share_conflict = function(e) {
+                            if (!is.null(findRestart("opal_every_prior"))) {
+                              invokeRestart("opal_every_prior")
+                            }
+                          })
     }
   }))
   state$inputs <- inputs

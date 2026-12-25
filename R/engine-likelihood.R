@@ -362,7 +362,8 @@
   }
 }
 
-# The simulated `comp_obs` as data for a refit with the same weights, n_cap NA and var_adjust
+# For opal_simulate() (#363); until then only tests use it. The simulated `comp_obs` as data
+# for a refit with the same weights, n_cap NA and var_adjust
 # 1: for each record and bin the `count`. A multinomial sample was drawn with n x lambda
 # fish, and its lambda counts again in the refit, so it is written with n = fish / lambda. A
 # Dirichlet sample keeps the n of the fit.
@@ -397,8 +398,8 @@
   .opal_warn_unweighted(r, FALSE, "Composition residuals are calculated")
   bins <- r$obs_end - r$obs_start + 1L
   table <- data.frame(record = rep(r$record, bins), bin = sequence(bins),
-                      cell = sequence(bins, r$obs_start), fish = NA_real_,
-                      observed = NA_real_, reason = rep("", sum(bins)))
+                      cell = sequence(bins, r$obs_start), fish = rep(NA_real_, sum(bins)),
+                      observed = rep(NA_real_, sum(bins)), reason = rep("", sum(bins)))
   row <- rep(seq_len(nrow(r)), bins)
   table$reason[small[row]] <- "sample size below 1"
   table$reason[r$lambda[row] == 0] <- "lambda = 0"
@@ -446,10 +447,10 @@
     }
   }
   .opal_inform("osa_sample_below_one", sprintf(paste(
-    "%s count as less than one fish (after n_cap%s), so they have no residual; together",
-    "they hold %s%% of the sample size. The fit still uses them."),
-    paste(c(of("length"), of("weight")), collapse = " and "),
+    "Samples that count as less than one fish (after n_cap%s) have no residual: %s, %s%% of the",
+    "sample size. The fit still uses them."),
     if (weight) ", var_adjust and the weight" else " and var_adjust",
+    paste(c(of("length"), of("weight")), collapse = " and "),
     format(signif(100 * sum(n[small]) / sum(n[counted]), 2))))
 }
 

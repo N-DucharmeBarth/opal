@@ -313,9 +313,21 @@ test_that("the prior of a shared value has one row under the default preset (R57
     x$parameters[slot("b", 1), names(change)] <- change
     expect_error(.opal_engine_inputs(x), "'l50' .*version 'a'.*version 'b'",
                  class = "opal_setup_share_conflict")
+    # On the 0.2.0 engine every prior counts, so opal_setup() goes on until #301.
+    expect_no_error(engine_quiet(opal_setup(x)))
     x$settings$value[x$settings$setting == "preset"] <- list("legacy")
     expect_no_error(engine_quiet(.opal_engine_inputs(x)))
   }
+  # The message has the values, which the user may not have written.
+  x <- tie(cfg, slot(c("a", "b", "c"), 1), "l50")
+  k <- slot(c("a", "b", "c"), 1)
+  x$parameters[k, "prior"] <- c("normal", "normal", "none")
+  x$parameters[k, "prior_par1"] <- c(33.5, 35.9, NA)
+  x$parameters[k, "prior_par2"] <- 5
+  expect_error(.opal_engine_inputs(x),
+               "'a'.* has normal\\(33.5, 5\\), .*'b'.* has normal\\(35.9, 5\\) and .*'c'.* has no prior")
+  x$parameters[k, "prior_lambda"] <- c(1, 0.5, 1)
+  expect_error(.opal_engine_inputs(x), "normal\\(35.9, 5\\) with weight 0.5")
 })
 
 test_that("phases have the two forms of the configuration", {

@@ -472,7 +472,9 @@ keeps one term per element, as in 0.2.0; sharing that comes from a user's own
 verb counts once there too: the one extra SD of an index whose catchability
 `vary()` splits by blocks or seasons, and a selectivity mirrored with
 `by_mirror()`. Under the default preset the rows of one label must have the
-same prior; setup stops and names them if they differ.
+same prior; the tables stop and name them, with their priors, if they differ.
+`opal_setup()` holds this error back until #301, because the 0.2.0 engine counts
+each of these priors.
 
 `biology` has one row per distinct biology: fraction, partition set, and the
 versions of growth, its variability, M, maturity, fecundity, sex ratio,
@@ -1067,6 +1069,10 @@ expectation of the guard in R32.
 * *Fixed and shared deviations.* `simulate()` keeps a random deviation that
   the map fixes at its value. It stops when random deviations share a value,
   until #361.
+* *Open for #361:* deviations with a weight are drawn with SD `sigma_r /
+  sqrt(lambda)`, but the walk still corrects their mean by `b sigma_r^2 / 2`, so
+  that with a weight below 1 the simulated mean recruitment lies above the
+  curve (1.72 times at lambda 0.25 and `sigma_r` 0.6), as the fitted model says.
 
 **The objective** is the sum of the reported weighted terms (invariant 6).
 The report keeps the seven components that `opal_data_weights()` reads
@@ -1626,6 +1632,8 @@ Decided, with the row of DESIGN.md section 9 or the invariant (section 6):
 | 2026-12-24 (#300) | A multinomial or Dirichlet-multinomial sample with n below 1 has no residual, and the user is told; from 1 up it has the nearest whole number of fish. Residuals are tested by the ends of the range of each count | R56 |
 | 2026-12-24 (#300) | Fits with random effects: all residuals are calculated by default, exactly, with the expected time and progress shown; a choice of fleets or years gives the same numbers for those calculated. No fast approximation. The sums are RTMB's; opal has none of its own. They are asked for as in R7, with a check of what TMB prints: a failed evaluation is a blank, never a number | R7 |
 | 2026-12-24 (#300) | Dirichlet samples with empty bins: likelihood and constant unchanged; a setup message names the fleets and gives both ways out (pooled tails or wider bins, or a constant chosen knowingly). Residuals of bins with a concentration below 1e-4 are left out | R54, R56 |
+| 2026-12-25 (#300) | An empty Dirichlet bin with a constant of 0 and a weight other than 0 is an error at setup, under both presets: the objective is not finite in either engine | R54 |
+| 2026-12-25 (#300) | The error for different priors on one label (R57) is held back in `opal_setup()` until #301, because the 0.2.0 engine counts each of them | R57 |
 | 2026-12-24 (#300, #363) | Simulated data and residuals follow the weights (lambda) for normal terms and the multinomial; the Dirichlet, the Dirichlet-multinomial and a weight of 0 do not, with a warning | section 6 |
 
 Earlier rows of section 9 (D1 to D3, #239) cover R10, R14, R18 and R20;

@@ -808,14 +808,12 @@ spawning <- function(cfg, pool = "stock", group = "all", fraction = NULL,
 #'   evidence. Keep the small default of `add_to_comp`: a large one biases the
 #'   fit.
 #' * The Dirichlet cannot have a proportion of 0. An empty bin gets
-#'   `add_to_comp`, which then counts as a measured proportion. An example: the
-#'   expected shares of five bins are 0.10, 0.33, 0.41, 0.155 and 0.005, and
-#'   the observed ones 0.10, 0.35, 0.40, 0.15 and 0. The sample size that this
-#'   sample supports is 315 when `add_to_comp` is 1e-3, 81 when it is 1e-5 and
-#'   37 when it is 1e-8; with the last two bins pooled it is 1,454. So pool
-#'   the tails (`min_size` and `max_size` with `tails = "accumulate"`), use
-#'   wider bins when bins in the middle are empty, or choose the constant
-#'   knowing this.
+#'   `add_to_comp`, which then counts as a measured proportion: the smaller the
+#'   constant, the smaller the sample size that such a sample seems to support.
+#'   So pool the tails (`min_size` and `max_size` with `tails = "accumulate"`),
+#'   use wider bins when bins in the middle are empty, or choose the constant
+#'   knowing this. With an empty bin and `add_to_comp = 0` the likelihood is
+#'   not finite, and [opal_setup()] stops.
 #'
 #' The Dirichlet is a density of proportions, the other two are probabilities
 #' of numbers of fish, so objective values of a model with the one and with the
