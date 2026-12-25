@@ -171,12 +171,13 @@
 }
 
 # The log density of proportions as the sum over the bins, each given the bins before it, as
-# .opal_bins_in_turn(). RTMB must be given `logit` observations (.opal_residual_object()): the
-# logit of the bin's share of what the bins before it leave, which is beta.
+# .opal_bins_in_turn(). RTMB must be given the logit of each bin's share of what the bins before
+# it leave, which is beta, on the scale `logit` (.opal_logits()).
 .opal_shares_in_turn <- function(x, a, logit) {
-  if (!isTRUE(logit)) stop("Dirichlet residuals need the logits of the shares.")
+  if (is.null(logit)) stop("Dirichlet residuals need the logits of the shares.")
   if (ncol(x@keep) != 1L) stop("Composition residuals need method = \"oneStepGeneric\".")
   order <- order(attr(x@keep, "ord"))
+  y <- (logit$at + (x@x - logit$at) * logit$by)[order]
   x <- x[order]
   a <- a[order]
   K <- length(a)
@@ -184,7 +185,7 @@
   for (i in seq_len(K - 1L)) {
     b <- sum(a[(i + 1L):K])
     total <- total + x@keep[i, 1L] *
-      (-a[i] * RTMB::logspace_add(0, -x@x[i]) - b * RTMB::logspace_add(0, x@x[i]) -
+      (-a[i] * RTMB::logspace_add(0, -y[i]) - b * RTMB::logspace_add(0, y[i]) -
          lgamma(a[i]) - lgamma(b) + lgamma(a[i] + b))
   }
   total
@@ -292,7 +293,7 @@
     if (fitting && r$lambda[i] == 0) return(0)
     e <- expected[[i]]
     sample <- list(n = r$n[i], cells = r$cells[[i]], log_norm = r$log_norm[i],
-                   lambda = r$lambda[i], logit = r$logit[i])
+                   lambda = r$lambda[i], logit = r$logit[[i]])
     density <- .opal_composition_likelihoods[[r$distribution[i]]]$density
     -r$lambda[i] * density(x, e$p, theta[[i]], sample, e$p_draw())
   })
@@ -525,8 +526,8 @@
   p <- lapply(.opal_composition_expected(data$records, walk, inputs), `[[`, "p")
   theta <- .opal_composition_theta(data$records, parameters)
   predict <- if (length(inputs$random) && nrow(data$records)) {
-    .opal_predict_compositions(.opal_residual_object(inputs, objective, parameters), data, p,
-                               theta)
+    .opal_predict_compositions(
+      .opal_residual_object(inputs, objective, parameters, p, theta), data, p, theta)
   }
   .opal_composition_residuals(data, p, theta, predict)
 }

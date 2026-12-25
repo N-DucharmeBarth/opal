@@ -17,6 +17,7 @@
   unchecked = "could not be calculated: the steps of the calculation cannot be checked",
   nonfinite = "non-finite residual",
   integral = "could not be calculated: an extreme outlier, or a failure of the integration",
+  steps = "could not be calculated: it depends on the steps of the calculation",
   empty = "expected share almost zero: residual cannot be calculated")
 
 .opal_reason_outlier <- function(above) {
@@ -33,22 +34,24 @@
 # RTMB's predictions of the observations `subset` of `name`, given those in `conditional`
 # and those before each in `subset`. `object` is a model made by .opal_engine_object().
 # Value: one row for each, with `below`, `at` and `above`, and the `reason` of a failure;
-# `short` marks a walk that ended because it had made the largest number of steps.
+# `short` marks a walk that ended because it had made the largest number of steps, and `past` is
+# how far its last step went beyond the change of the objective (`ytol`) that ends it.
 #
 # With `walk` RTMB evaluates the model at points up and down from the observed value until
 # the probability is small, or at an end of `range`, and then sums or integrates over them.
 #
 # WORKAROUND. If the model fails at one of these points, TMB 1.9.25 stops the walk there as if
-# it had reached the end, and gives a finite but wrong integral without a warning: see
-# orchestration/opal-stage-1b/issue-draft-tmb-profile-na.md in opal-sandbox (TMB issue: number
-# to follow). The only sign is the line "y is NA: break", which tmbprofile() prints when its own
-# argument `trace` is above 1. So `tra = 2` below, which R passes on to it as `trace`, and
-# .opal_read_walks() reads what is printed. When TMB itself warns of such a walk, or returns NaN
-# for it, .opal_read_walks() and .opal_walks_readable() are replaced by that.
+# it had reached the end, and gives a finite but wrong integral without a warning (reported to
+# TMB: https://github.com/kaskr/adcomp/issues/428). The only sign is the line "y is NA: break",
+# which tmbprofile() prints when its own argument `trace` is above 1. So `tra = 2` below, which R
+# passes on to it as `trace`, and .opal_read_walks() reads what is printed. When TMB itself warns
+# of such a walk, or returns NaN for it, .opal_read_walks() and .opal_walks_readable() are
+# replaced by that.
 .opal_predict <- function(object, name, subset, conditional = NULL, walk = TRUE, ...) {
   n <- length(subset)
   blank <- function(reason) {
-    data.frame(below = rep(NaN, n), at = NaN, above = NaN, reason = reason, short = FALSE)
+    data.frame(below = rep(NaN, n), at = NaN, above = NaN, reason = reason, short = FALSE,
+               past = 0)
   }
   if (walk && !.opal_walks_readable()) return(blank(.opal_reason$unchecked))
   # RTMB prints the failure of one observation and goes on, but stops when all have failed. Its
@@ -80,14 +83,14 @@
   discrete <- isTRUE(list(...)$discrete)
   below <- if (discrete) log(pmax(exp(q$nll - q$nlcdf.lower) - 1, 0)) else q$nll - q$nlcdf.lower
   out <- data.frame(below = below, at = if (discrete) 0 else -Inf, above = q$nll - q$nlcdf.upper,
-                    reason = "", short = FALSE)
+                    reason = "", short = FALSE, past = 0)
   if (walk) {
     walks <- .opal_read_walks(printed, n)
     # An incomplete walk has no value in RTMB either.
     if (is.null(walks) || any(walks$incomplete & !is.na(out$below))) {
       return(blank(.opal_reason$unchecked))
     }
-    out$short <- walks$short
+    out[c("short", "past")] <- walks[c("short", "past")]
     failed <- walks$incomplete | walks$failed
     out$reason[failed] <- .opal_reason$failed
   }
@@ -99,7 +102,8 @@
 # What oneStepPredict() printed for `n` observations: for each its position, "profile up", the
 # lines of the walk up, "profile down" and those of the walk down. Value: for each whether the
 # walk `failed` at a point; was `incomplete`, because the model fails at the observed value
-# itself; or was `short`. NULL if anything else was printed: then nothing is known.
+# itself; or was `short`; and `past`, both as in .opal_predict(). NULL if anything else was
+# printed: then nothing is known.
 .opal_read_walks <- function(printed, n) {
   start <- which(startsWith(printed, "["))
   if (!identical(printed[start], paste("[1]", seq_len(n))) || start[1L] != 1L) return(NULL)
@@ -113,6 +117,9 @@
   up <- printed == "profile up"
   down <- printed == "profile down"
   if (!all(step | end | up | down | seq_along(printed) %in% start)) return(NULL)
+  past <- rep(0, length(printed))
+  past[change] <- vapply(regmatches(printed[change], gregexpr(number, printed[change])),
+                         function(x) as.numeric(x[1L]) - as.numeric(x[2L]), 1)
   # In letters: a walk is u, its steps and an end or none, then the same from d.
   letter <- ifelse(up, "u", ifelse(down, "d", ifelse(step, "s", ifelse(failure, "f", "e"))))
   of <- findInterval(seq_along(printed), start)
@@ -120,8 +127,9 @@
   whole <- grepl("^us*[ef]?ds*[ef]?$", walk)
   incomplete <- walk %in% c("", "u")
   if (!all(whole | incomplete)) return(NULL)
-  data.frame(failed = grepl("f", walk, fixed = TRUE), incomplete = incomplete,
-             short = whole & !grepl("^us*[ef]ds*[ef]$", walk))
+  data.frame(failed = grepl("f", walk, fixed = TRUE), incomplete = incomplete, row.names = NULL,
+             short = whole & !grepl("^us*[ef]ds*[ef]$", walk),
+             past = vapply(split(past, factor(of, seq_len(n))), max, 1))
 }
 
 # Whether TMB prints a failed walk as .opal_read_walks() expects: once per session, with three
@@ -159,11 +167,15 @@
     isTRUE(all.equal(unlist(q[2L, 1:3]), c(below = -1, at = 0, above = log(exp(-1) + exp(-4)))))
 }
 
-# One call for the `cells` that have none of `others` between them: RTMB has either all or none
-# of the observations that are not asked for in all residuals of a call.
-.opal_predict_runs <- function(cells, others, ask) {
-  runs <- split(cells, findInterval(cells, sort(others)))
-  out <- do.call(rbind, lapply(runs, function(k) ask(k, seq_len(k[1L] - 1L))))
+# One call for the `cells`, in ascending order, that have none of `others` between them: RTMB
+# has either all or none of the observations that are not asked for in all residuals of a call.
+# Neighbours of another `group` also get their own call.
+.opal_predict_runs <- function(cells, others, ask, group = rep(1, length(cells))) {
+  stopifnot(!is.unsorted(cells, strictly = TRUE))
+  runs <- findInterval(cells, sort(others))
+  new <- c(TRUE, diff(runs) != 0 | diff(group) != 0)
+  out <- do.call(rbind, lapply(split(cells, cumsum(new)[seq_along(cells)]),
+                               function(k) ask(k, seq_len(k[1L] - 1L))))
   row.names(out) <- NULL
   out
 }
@@ -174,17 +186,32 @@
 # of .opal_residual_data(). RTMB varies each Dirichlet observation as the logit of the bin's
 # share of what the bins before it leave: the beta density of the share can be infinite at 0
 # and 1, that of the logit is smooth, and a residual is the same on any increasing scale.
-.opal_residual_object <- function(inputs, objective, parameters) {
-  r <- inputs$composition_records
-  inputs$composition_records$logit <- r$distribution == "dirichlet"
-  object <- .opal_engine_object(inputs, objective, parameters, silent = TRUE)
-  .opal_observe_logits(object, r)
+.opal_residual_object <- function(inputs, objective, parameters, p, theta) {
+  logit <- .opal_logits(inputs$composition_records, inputs$comp_obs, p, theta)
+  inputs$composition_records$logit <- logit
+  .opal_observe_logits(.opal_engine_object(inputs, objective, parameters, silent = TRUE),
+                       inputs$composition_records)
+}
+
+# For each Dirichlet record the observed logits, `at`, and the scale on which RTMB varies them:
+# a step of 1 is `by` on that of the logit, its SD given the random effects, and at most 1.
+# integrate() starts from the observation with points at fixed distances, from 0.004 to 230:
+# it missed the peak of a density much narrower than 1 (5.5 where 5.0 is exact, with a
+# concentration of 1e6). With a small concentration the logit's SD is large, but the density
+# still bends within about 1.
+.opal_logits <- function(records, comp_obs, p, theta) {
+  lapply(seq_len(nrow(records)), function(i) {
+    if (records$distribution[i] != "dirichlet") return(NULL)
+    after <- function(x) rev(cumsum(rev(x)))[-1L]
+    x <- comp_obs[records$obs_start[i]:records$obs_end[i]]
+    a <- records$n[i] * theta[[i]] * p[[i]]
+    list(at = c(log(x[-length(x)]) - log(after(x)), 0),
+         by = c(pmin(sqrt(trigamma(a[-length(a)]) + trigamma(after(a))), 1), 1))
+  })
 }
 .opal_observe_logits <- function(object, records) {
   for (i in which(records$distribution == "dirichlet")) {
-    k <- records$obs_start[i]:records$obs_end[i]
-    p <- object$env$obs$comp_obs[k]
-    object$env$obs$comp_obs[k] <- c(log(p[-length(p)]) - log(rev(cumsum(rev(p)))[-1L]), 0)
+    object$env$obs$comp_obs[records$obs_start[i]:records$obs_end[i]] <- records$logit[[i]]$at
   }
   object
 }
@@ -280,50 +307,109 @@
 # integrates the mean of an observation, which fails when it is near 0.
 .opal_index_shift <- 100
 
-# The residuals of the values `cells` of `index_obs`, with a `reason` for a blank one. RTMB
-# walks up and down from the observation until the objective has changed by 10 and integrates
-# a spline through the points. The walk of an outlier then ends before the bulk of the
-# distribution, and its residual came out near 3 to 4 whatever its size. A residual above 2 is
-# therefore computed again with longer and longer walks until two of them agree: a walk that
-# ends too early gives another value than the next. A walk that failed at a point ends it: the
-# residual is blank, also if two walks would agree.
+# The residuals of the values `cells` of `index_obs`, with a `reason` for a blank one. `sd`
+# holds the SD of each value given the random effects.
 #
-# The points must stay close (`ystep`, the largest change between two of them) in the longer
-# walks too: where the mean is curved in the random effects, the density bends sharply within
-# a few index errors. The walks get longer in small steps, because the integration can miss the
-# part near the observation in a walk much longer than needed. RTMB's method "cdf" would be
-# faster, but its Laplace approximation is of a normal distribution function, a step where the
-# index error is small next to the random effects: 0.7 for an exact residual of 0.5 (0.2.4).
-.opal_predict_index <- function(object, cells, others) {
+# RTMB evaluates the model at points up and down from the observation until the objective has
+# changed by `ytol`, and integrates a spline through them. Its result can be finite and wrong in
+# two ways, and nothing fails in either:
+#
+# * The points are too far apart. RTMB's own steps grow where the objective changes little and
+#   can then jump over a sharp bend: 2.57 where 0 is exact (#300, and in 0.2.4). The steps here
+#   have one length, a part of the SD of the index. The density of the log index is that of its
+#   mean, blurred by the index error, so it has no detail much finer than that SD. A residual
+#   is accepted when steps of half the length change it by at most 0.01, and is the one of the
+#   shorter steps; else the steps are halved again.
+# * The walk ends too early. That of an outlier ends before the bulk of the distribution, and
+#   its residual came out near 3 to 4 whatever its size. A residual above 2 is therefore
+#   computed with longer and longer walks until two of them agree. The walks get longer by
+#   small factors, because the integration can miss the part near the observation in a walk
+#   much longer than needed. The objective of a far outlier changes so much in one step that
+#   two walks can end at the same point; the steps are halved until none goes past its end by
+#   more than 10, less than the difference between any two walks.
+#
+# A walk with a failed point ends all this: the residual is blank, also if two walks would
+# agree. So does one of `.opal_index_points` steps. With large random effects (a sigma_R of 1)
+# the inner optimum can change from one minimum to another along the walk. The Laplace density
+# then has a jump, and two step lengths may not agree; or it has no finite value beside the
+# jump, which short steps meet more often. The latter is why a step of 0.06 gave worse
+# residuals than one of 0.3 in 0.2.4, where such a failure was not seen.
+#
+# RTMB's method "cdf" would be faster, but its Laplace approximation is of a normal
+# distribution function, a step where the index error is small next to the random effects: 0.7
+# for an exact residual of 0.5 (0.2.4).
+.opal_index_points <- 10000
+.opal_predict_index <- function(object, cells, others, sd) {
   .opal_warn_unreadable()
   observed <- object$env$obs$index_obs
   object$env$obs$index_obs <- observed + .opal_index_shift
   on.exit(object$env$obs$index_obs <- observed)
-  predict <- function(subset, conditional, ...) {
-    q <- .opal_predict(object, "index_obs", subset, conditional, discrete = FALSE, seed = NULL,
-                       ...)
-    data.frame(residual = .opal_tail_residual(as.matrix(q[1:3]), 0.5), reason = q$reason,
-               short = q$short)
+  lengths <- c(10, 30, 45, 70, 100, 150, 225, 340, 500, .opal_reach)
+  predict <- function(k, conditional, step, ytol = lengths[1L]) {
+    q <- .opal_predict(object, "index_obs", k, conditional, discrete = FALSE, seed = NULL,
+                       adaptive = FALSE, h = step, ytol = ytol, maxit = .opal_index_points)
+    z <- .opal_tail_residual(as.matrix(q[1:3]), 0.5)
+    q$reason[q$reason == "" & q$short] <- .opal_reason$integral
+    z[q$reason != ""] <- NaN
+    # An integration that failed may work for another walk.
+    q$reason[q$reason == .opal_reason$nonfinite] <- ""
+    data.frame(residual = z, reason = q$reason, past = q$past)
   }
-  out <- .opal_predict_runs(cells, others, predict)
-  stopped <- c(.opal_reason$failed, .opal_reason$unchecked)
-  again <- !out$reason %in% stopped & (!is.finite(out$residual) | abs(out$residual) > 2 | out$short)
-  for (k in which(again)) {
-    last <- if (out$short[k]) NaN else out$residual[k]
-    for (ytol in c(30, 45, 70, 100, 150, 225, 340, 500, .opal_reach)) {
-      q <- predict(cells[k], seq_len(cells[k] - 1L), ytol = ytol, ystep = 0.3,
-                   maxit = 80 * ytol)
-      z <- if (q$short) NaN else q$residual
-      agree <- isTRUE(abs(z - last) < 1e-3)
-      last <- z
-      if (agree || q$reason %in% stopped) break
+  # The residual of value `k` from the walk `a`, of length `i` and with steps of `step`.
+  settle <- function(k, a) {
+    again <- function(i, step) {
+      cbind(predict(k, seq_len(k - 1L), step, lengths[i]), i = i, step = step)
     }
-    # The walk of 500 ends too early beyond about 31, and the longest, beyond about 35, still
-    # gives more than 30. Anything else is a failure of the calculation.
-    out$reason[k] <- if (q$reason %in% stopped) q$reason else if (agree) "" else
-      if (is.finite(z) && abs(z) > 30) .opal_reason_outlier(z > 0) else .opal_reason$nonfinite
-    out$residual[k] <- z
+    smallest <- a$step / 2^20
+    repeat {
+      while (a$reason == "" && a$past > 10 && a$step > smallest) a <- again(a$i, a$step / 2)
+      if (a$reason != "" || (a$i == 1L && isTRUE(abs(a$residual) <= 2))) return(a)
+      if (a$i == length(lengths)) {
+        # The walk of 500 ends too early beyond about 31, and the longest, beyond about 35,
+        # still gives more than 30. Anything else is a failure of the calculation.
+        z <- a$residual
+        a$reason <- if (is.finite(z) && abs(z) > 30) .opal_reason_outlier(z > 0) else
+          .opal_reason$nonfinite
+        return(a)
+      }
+      last <- a
+      a <- again(a$i + 1L, a$step)
+      if (a$reason == "" && a$past <= 10 && isTRUE(abs(a$residual - last$residual) < 1e-3)) {
+        return(a)
+      }
+    }
+  }
+  # Neighbours whose SDs differ by at most 3 times share a call and the shortest of their steps.
+  group <- rep(1, length(sd))
+  for (j in seq_along(sd)[-1L]) {
+    near <- range(sd[c(which(group == group[j - 1L] & seq_along(sd) < j), j)])
+    group[j] <- group[j - 1L] + (near[2L] > 3 * near[1L])
+  }
+  step <- stats::ave(sd / 2, group, FUN = min)
+  walk <- function(step) {
+    q <- .opal_predict_runs(cells, others, function(k, conditional) {
+      predict(k, conditional, step[match(k[1L], cells)])
+    }, group)
+    cbind(q, i = 1L, step = step)
+  }
+  coarse <- walk(step)
+  fine <- walk(step / 2)
+  out <- fine[c("residual", "reason")]
+  for (j in seq_along(cells)) {
+    a <- settle(cells[j], coarse[j, ])
+    agree <- FALSE
+    for (halving in 1:5) {
+      if (a$reason != "" || agree) break
+      b <- if (a$i == 1L && a$step == 2 * fine$step[j]) fine[j, ] else
+        cbind(predict(cells[j], seq_len(cells[j] - 1L), a$step / 2, lengths[a$i]), i = a$i,
+              step = a$step / 2)
+      if (a$i == 1L) b <- settle(cells[j], b)
+      agree <- isTRUE(abs(b$residual - a$residual) <= 0.01)
+      a <- b
+    }
+    if (a$reason == "" && !agree) a$reason <- .opal_reason$steps
+    out[j, ] <- a[c("residual", "reason")]
   }
   out$residual[out$reason != ""] <- NA
-  out[c("residual", "reason")]
+  out
 }

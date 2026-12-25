@@ -92,7 +92,8 @@
   if (length(inputs$random) && length(k)) {
     object <- .opal_engine_object(inputs, objective, parameters, silent = TRUE)
     k <- k[order(r$obs[k])]
-    q <- .opal_predict_index(object, r$obs[k], r$obs[reason == "not calculated"])
+    q <- .opal_predict_index(object, r$obs[k], r$obs[reason == "not calculated"],
+                             (expected$sd / sqrt(r$lambda))[k])
     z[k] <- q$residual
     reason[k] <- q$reason
   } else {
