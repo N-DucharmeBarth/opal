@@ -228,6 +228,31 @@ test_that("Dirichlet: a far outlier is blank unless two scales of the logit agre
   }
 })
 
+test_that("Dirichlet: an integral of exactly 0 gives a blank with the reason, on either scale", {
+  # Residuals 3 and 3; then the lower integral of the first cell is 0 on the first scale, or
+  # that of the second cell on the second.
+  tails <- log(stats::pnorm(c(-3, 3)))
+  ask <- function(zero) {
+    call <- 0
+    local_mocked_bindings(.opal_predict = function(object, name, subset, ...) {
+      call <<- call + 1
+      out <- data.frame(below = rep(tails[2], length(subset)), at = -Inf, above = tails[1],
+                        reason = "")
+      out$below[subset == zero[call]] <- -Inf
+      out
+    }, .package = "opal")
+    times <- new.env()
+    .opal_predict_shares(list(env = list(logit_times = times)), 1:2, integer())
+  }
+  expect_identical(ask(c(0, 0))$reason, c("", ""))
+  first <- ask(c(1, 0))
+  expect_identical(first$reason, c(.opal_reason$integral, ""))
+  expect_identical(first$below[1], NaN)
+  second <- ask(c(0, 2))
+  expect_identical(second$reason, c("", .opal_reason$integral))
+  expect_identical(second$below[2], NaN)
+})
+
 test_that("how far a sum over counts goes", {
   walk <- function(x, theta, p, bins, distribution = "dirichlet_multinomial") {
     records <- data.frame(distribution = distribution, obs_start = 1L, obs_end = length(x))
