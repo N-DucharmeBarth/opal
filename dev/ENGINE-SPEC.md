@@ -224,7 +224,8 @@ choice of fleets or years or because they are of the other kind, split a call.
   calculated again with the logit on 0.6 times the scale, and is blank with a
   reason if the second is blank or differs by more than 0.01. This blanked all
   119 wrong ones of 524 cases chosen to fail, and 63 right ones, all beyond 4.
-  Of 700 ordinary values it blanked one.
+  Of 700 ordinary values it blanked one. In a grid of 950 extreme values one
+  wrong one is still shown: 25.1 where 16.8 is exact.
 * **Index.** RTMB integrates a spline through the points of a walk, which is
   finite and wrong, with nothing failing, if the points are too far apart. The
   steps have one length, a part of the SD of the index given the random
