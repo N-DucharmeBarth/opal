@@ -926,7 +926,10 @@ residuals (2026-12-22) is decided too, for both presets; the rest is
   has residuals at every n.
 * A count has a range of residuals, from the probability of fewer fish to that
   of as many or fewer; the residual is a random point in it. The tests compare
-  the ends of the range (2026-12-24).
+  the ends of the range (2026-12-24). Only the bins of whole-fish samples draw
+  a random number, one for each bin that has a residual, calculated or not. A
+  Dirichlet bin draws none, and neither does a sample without residuals, so
+  they do not change the residuals of the others.
 * A Dirichlet bin with an expected concentration, n x theta x p, below 1e-4
   has no residual (decided 2026-12-24): the constant put there would decide
   it.
@@ -1583,6 +1586,7 @@ Decided, with the row of DESIGN.md section 9 or the invariant (section 6):
 | 2026-12-24 (#299) | Default preset: age class 1 does not count in spawning output, neither in B0 nor in the walk, so an unfished stock stays at B0; the legacy preset keeps 0.2.0's rule | R23 |
 | 2026-12-24 (#300) | Simulation rounds every sample size that is not whole up or down at random, with its fraction as the probability; residuals keep `floor(n + 0.5)` | R7, R56 |
 | 2026-12-24 (#300) | A multinomial or Dirichlet-multinomial sample with n below 1 has no residual, and the user is told; from 1 up it has the nearest whole number of fish. Residuals are tested by the ends of the range of each count | R56 |
+| 2026-12-24 (#300) | Fits with random effects: all residuals are calculated by default, exactly, with the expected time and progress shown; a choice of fleets or years gives the same numbers for those calculated. No fast approximation. The sums are RTMB's; opal has none of its own. How they are asked for is open | R7 |
 | 2026-12-24 (#300) | Dirichlet samples with empty bins: likelihood and constant unchanged; a setup message names the fleets and gives both ways out (pooled tails or wider bins, or a constant chosen knowingly). Residuals of bins with a concentration below 1e-4 are left out | R54, R56 |
 | 2026-12-24 (#300, #363) | Simulated data and residuals follow the weights (lambda) for normal terms and the multinomial; the Dirichlet, the Dirichlet-multinomial and a weight of 0 do not, with a warning | section 6 |
 
