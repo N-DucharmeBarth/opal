@@ -219,6 +219,8 @@ choice of fleets or years or because they are of the other kind, split a call.
   before it leave, on a scale on which its SD given the random effects is at
   least 1: `integrate()` can miss a narrower peak. It integrates the density
   itself (`splineApprox = FALSE`), which gives no value if an evaluation fails.
+  With concentrations of 500 and more, a value whose exact residual is beyond
+  10 can still get a wrong one, 4.4 or more in size.
 * **Index.** RTMB integrates a spline through the points of a walk, which is
   finite and wrong, with nothing failing, if the points are too far apart. The
   steps have one length, a part of the SD of the index given the random
