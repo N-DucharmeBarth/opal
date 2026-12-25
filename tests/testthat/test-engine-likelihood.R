@@ -137,6 +137,8 @@ test_that("simulated samples follow the walk, n and the weight, before the const
 
 test_that("residuals without random effects: whole fish, the fitted proportions, the choice", {
   e <- likelihood_sizes(likelihood_inputs(), c(40, 7.4, 0.9))
+  # The residuals are those of the fitted proportions, the constant included.
+  e$composition_records$constant <- 0.05
   r <- e$composition_records
   residuals <- function(...) {
     set.seed(2)
