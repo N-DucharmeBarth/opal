@@ -139,6 +139,42 @@ test_that("residuals with a random effect against integration, the four distribu
                       predict_exact(counts, "multinomial", 1, 1e-6, eta))), 0.05)
 })
 
+test_that("a choice of samples and an outlier are given all cells before them", {
+  # The first sample moves u, and with it the others; the third is an outlier, whose sum is
+  # made again. The upper end of residual 7 is 1.
+  x <- rbind(c(10, 20, 70), c(12, 20, 68), c(0, 250, 1650), c(30, 40, 30))
+  eta <- log(c(0.3, 0.4, 0.3))
+  for (d in c("multinomial", "dirichlet_multinomial")) {
+    m <- predict_model(x, d, 2000, 2, eta)
+    predict <- .opal_predict_compositions(m$object, m$data, m$p, m$theta)
+    k <- which(m$data$table$drawn)
+    all <- predict(k)
+    expect_gt(all$above[5], 25)
+    exact <- stats::qnorm(pmin(predict_exact(x, d, 2000, 2, eta)[, 2], 1))
+    upper <- .opal_tail_residual(as.matrix(all[1:3]), rep(0, 8))
+    expect_equal(upper[-7], exact[-7], tolerance = 0.005, label = d)
+    # The others asked for lie between those left out.
+    some <- c(1, 4, 5, 8)
+    expect_equal(predict(k[some]), all[some, ], tolerance = 1e-6, ignore_attr = TRUE)
+  }
+})
+
+test_that("how far a sum over counts goes", {
+  walk <- function(x, theta, p, bins, distribution = "dirichlet_multinomial") {
+    records <- data.frame(distribution = distribution, obs_start = 1L, obs_end = length(x))
+    .opal_count_walk(records, x, data.frame(bin = bins), rep(1L, length(bins)), list(p),
+                     list(theta))
+  }
+  p <- c(0.5, 0.001, 0.499)
+  # Bin 1: 40 fish left, shapes 0.005 each. Bin 2: 30 left, shapes 1e-5 and 0.00499.
+  expect_equal(walk(c(10, 0, 30), 0.01, p, 1), 25 + log(40 / 0.02))
+  expect_equal(walk(c(10, 0, 30), 0.01, p, 2), 25 + log(30 / (4 * 0.00499)))
+  expect_equal(walk(c(10, 0, 30), 0.01, p, 1:2), 25 + log(40 / 0.02))
+  expect_identical(walk(c(10, 0, 30), 1000, p, 1:2), 25)
+  expect_identical(walk(c(10, 0, 30), 1e-300, p, 1:2), .opal_reach)
+  expect_identical(walk(c(10, 0, 30), 0.01, p, 1:2, "multinomial"), 25)
+})
+
 test_that("large samples with a strong random effect", {
   # u moves the logits of neighbouring bins by SD 1 or 2, and the last sample contradicts the
   # first.
@@ -302,6 +338,22 @@ test_that("a failed evaluation is a blank with a reason, and its neighbours keep
   }
 })
 
+test_that("Dirichlet: the density for residuals refuses anything but logits", {
+  x <- methods::new(methods::getClass("osa", where = asNamespace("RTMB")), x = c(0.4, 0.3, 0.3),
+                    keep = matrix(1, 3, 1))
+  attr(x@keep, "ord") <- 0:2
+  sample <- list(n = 1)
+  expect_error(.opal_dirichlet(x, c(0.3, 0.4, 0.3), 9, sample), "need the logits")
+  # Bin 2 first, then 1 of the rest; the beta density of the share times that of its logit.
+  x@x <- c(0.3, -1.2, 0)
+  attr(x@keep, "ord") <- c(1, 0, 2)
+  sample$logit <- TRUE
+  beta <- function(l, a, b) stats::dbeta(stats::plogis(l), a, b, log = TRUE) +
+    stats::dlogis(l, log = TRUE)
+  expect_equal(.opal_dirichlet(x, c(0.2, 0.3, 0.5), 5, sample),
+               beta(-1.2, 1.5, 3.5) + beta(0.3, 1, 2.5))
+})
+
 test_that("a failure that only the longer walk of an outlier meets is a blank too", {
   x <- matrix(c(60, 150, 150), 1)
   eta <- log(c(0.01, 0.4, 0.59))
@@ -372,8 +424,8 @@ test_that("printed text: anything unknown, or not one pair, blanks all residuals
     failed = c(FALSE, TRUE, FALSE), incomplete = c(FALSE, FALSE, TRUE), short = FALSE))
   bad <- list(good[-1], good[-2], good[-5], good[-8], good[-13], good[c(1:7, 2:14)], good[-9],
               append(good, "y is NaN: break", 11), append(good, "", 3), good[c(1:7, 5:14)],
-              good[c(8:12, 1:7, 13:14)], append(good, "y is NA: break", 9), character(),
-              c(good, "delta y=26.1 > 25.000000: break"))
+              good[c(8:12, 1:7, 13:14)], sub("below minimum", "beyond some", good),
+              append(good, "y is NA: break", 9), character(), c(good, "delta y=26.1 > 25.000000: break"))
   for (lines in bad) expect_null(.opal_read_walks(lines, 3L))
   expect_null(.opal_read_walks(good, 4L))
   expect_null(.opal_read_walks(good, 2L))
@@ -392,6 +444,12 @@ test_that("printed text: anything unknown, or not one pair, blanks all residuals
   q <- predict_ends(m)
   expect_identical(q$reason, rep(.opal_reason$unchecked, 2))
   expect_true(all(is.na(q$z)))
+  # An incomplete walk has no number; if it does, nothing is known.
+  local_mocked_bindings(oneStepPredict = function(...) {
+    cat("[1] 1\nprofile up\n[1] 2\nprofile up\nprofile down\n")
+    data.frame(nll = c(1, 1), nlcdf.lower = 0, nlcdf.upper = 0)
+  }, .package = "RTMB")
+  expect_identical(predict_ends(m)$reason, rep(.opal_reason$unchecked, 2))
 })
 
 test_that("printed text: without it no residuals of counts and indices, and a warning", {
@@ -453,6 +511,7 @@ test_that("walks of every length are compared until the index residual is right"
   # log density has changed by `ytol`. `stop_at`: the ytol of a walk that fails.
   z <- 0
   stop_at <- Inf
+  short <- FALSE
   difference <- function(a, b) a + log1p(-exp(pmin(b - a, 0)))
   local_mocked_bindings(.opal_predict = function(..., ytol = 10) {
     outer <- sqrt(z^2 + 2 * ytol)
@@ -464,7 +523,8 @@ test_that("walks of every length are compared until the index residual is right"
     v <- c(bulk, difference(log_p(-abs(z)), log_p(-outer))) + nll
     if (z < 0) v <- rev(v)
     data.frame(below = v[1], at = -Inf, above = v[2],
-               reason = if (ytol == stop_at) .opal_reason$failed else "", short = FALSE)
+               reason = if (ytol == stop_at) .opal_reason$failed else "",
+               short = short && ytol == 10)
   }, .package = "opal")
   one <- function() .opal_predict_index(list(env = list2env(list(obs = list(index_obs = 0)))),
                                         1L, integer())
@@ -484,6 +544,12 @@ test_that("walks of every length are compared until the index residual is right"
   stop_at <- 70
   expect_identical(one()$reason, "")
   stop_at <- 10
+  expect_identical(one()$reason, .opal_reason$failed)
+  # A first walk that made its largest number of steps is not enough: the next ones are made.
+  z <- 1
+  stop_at <- 30
+  expect_identical(one()$reason, "")
+  short <- TRUE
   expect_identical(one()$reason, .opal_reason$failed)
 })
 
@@ -533,8 +599,12 @@ test_that("index residuals of two series and one random effect against integrati
     expect_gt(max(abs(z)), 2)
     expect_lt(max(abs(r$residual - z)), 5e-3, label = paste("size", side * size))
     # A choice: the same numbers.
-    some <- .opal_predict_index(index_model(y, sd, 0.3, b), c(2L, 5L), c(1L, 3L, 4L, 6L))
-    expect_equal(some$residual, r$residual[c(2, 5)], tolerance = 1e-5)
+    k <- c(2L, 4L, 5L)
+    object <- index_model(y, sd, 0.3, b)
+    some <- .opal_predict_index(object, k, setdiff(1:6, k))
+    expect_equal(some$residual, r$residual[k], tolerance = 1e-5)
+    # The object is as it was.
+    expect_identical(object$env$obs$index_obs, y)
   }
 })
 

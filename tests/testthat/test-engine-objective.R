@@ -227,6 +227,29 @@ test_that("index residuals through the engine: the SD of the weight, the choice,
   random <- residuals(e, years = c(2001:2002, 2004:2005))
   expect_equal(random, exact, tolerance = 1e-4)
   expect_identical(random$reason, c("", "", "not calculated", "lambda = 0", ""))
+  # With a variance: a value with weight 0 says nothing about the others, and the records may
+  # be in any order.
+  e$parameters$log_sigma_r <- log(0.6)
+  e$composition_records <- e$composition_records[0, ]
+  e$index_records$lambda <- c(0, 1, 1, 1, 1)
+  zero <- residuals(e)
+  without <- e
+  without$index_obs[1] <- e$index_obs[1] + 1
+  mixed <- e
+  mixed$index_records <- e$index_records[c(4, 1, 5, 3, 2), ]
+  testthat::local_mocked_bindings(.opal_engine = local({
+    engine <- .opal_engine
+    function(parameters, inputs) {
+      walk <- engine(parameters, e)
+      walk$vulnerable <- walk$vulnerable[inputs$index_records$obs]
+      walk
+    }
+  }), .package = "opal")
+  expect_equal(residuals(without)$residual, zero$residual, tolerance = 1e-6)
+  shuffled <- residuals(mixed)
+  expect_equal(shuffled[order(shuffled$year), ], zero, tolerance = 1e-6, ignore_attr = TRUE)
+  e$index_records$lambda[1] <- 1
+  expect_gt(max(abs(residuals(e)$residual[-1] - zero$residual[-1])), 0.01)
 })
 
 test_that("an index with weight 0 is simulated without it, with a warning by name", {
@@ -335,6 +358,7 @@ test_that("setup says which Dirichlet samples have empty bins", {
     old$settings$value[old$settings$setting == "preset"] <- list(preset)
     expect_error(engine_quiet(opal_setup(old)), "add_to_comp is 0: 5 in the length samples of 'a'")
   }
+  expect_error(engine_quiet(.opal_engine_inputs(old)), class = "opal_setup_dirichlet_zero")
   old$likelihood$lambda[k] <- 0
   expect_no_message(suppressWarnings(.opal_engine_inputs(old)),
                     class = "opal_setup_dirichlet_empty")

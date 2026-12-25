@@ -296,8 +296,9 @@
 # index error is small next to the random effects: 0.7 for an exact residual of 0.5 (0.2.4).
 .opal_predict_index <- function(object, cells, others) {
   .opal_warn_unreadable()
-  object$env$obs$index_obs <- object$env$obs$index_obs + .opal_index_shift
-  on.exit(object$env$obs$index_obs <- object$env$obs$index_obs - .opal_index_shift)
+  observed <- object$env$obs$index_obs
+  object$env$obs$index_obs <- observed + .opal_index_shift
+  on.exit(object$env$obs$index_obs <- observed)
   predict <- function(subset, conditional, ...) {
     q <- .opal_predict(object, "index_obs", subset, conditional, discrete = FALSE, seed = NULL,
                        ...)
