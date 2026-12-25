@@ -2540,6 +2540,12 @@ check of this phase could not run ({error}); fix the problems above
 first."). The fuzz test (`tests/testthat/test-opal-setup-fuzz.R`) treats
 such a problem as a finding.
 
+A run does not list everything that is wrong. A check that needs what an
+earlier one found broken is not made (#316): versions are not looked up over
+tables that are not sound, so a target without a version may be seen only on
+the next run. Fractions, delays and shares report the first wrong row of each
+target or pool.
+
 ### Conditions of fitting, checking and plotting
 
 These ids are raised after setup or outside it, in addition to those that
@@ -2715,7 +2721,7 @@ issues `config_catch_method_stage` (section 9.2).
 | `setup_errors` * | E | the errors of one check phase, collected (section 9 intro) | "opal_setup() found {n} problems ({phase} checks):\n* {text}\n* ..." |
 | `setup_bias_adjustment_fixed` | M | recruitment or initial-age deviations fixed at 0 (`estimate` FALSE, `init` 0) with a bias adjustment other than 0 (an absent recruitment adjustment is 1, an absent initial one 0), from a direct edit, an import or an earlier version; said, not changed (#379); once per setup | "{n} {recruitment\|initial-age} deviation(s) [and ...] are fixed at 0 with a bias adjustment other than 0, which multiplies those numbers by exp(-b sigma_R^2 / 2)[, {up to }{n% or less than 1%} {lower\|higher} at sigma_R = {sigma_r}], although they have no variance to correct for. For none, run cfg <- parameter_values(cfg, \"{parameter}\", init = 0, index = {index})[; ...]." Without `recruitment_bias_adjustment` rows the call is parameter_values(cfg, \"recruitment_deviation\", estimate = FALSE, ...), which adds them; where only some rows are missing, they are named to be added |
 | `setup_config_format` * | E | `config_format` above the package's (reservation R1) | "This configuration's tables are in format {n}, written by a newer version of opal; this version reads format {m}. Update opal to use it." |
-| `setup_option` | E | unknown string in an option column (direct edit); "" in `partitions` area, morph or natal origin, NA in `outputs` flags (#241) | "`{table}`${column} is '{value}'; use {names}." ({names}: "a", "b" or "c") / "`partitions`${column} is \"\" for partition '{partition}'; use a name, or NA when the partition is not split by {column}." / "`outputs`${column} is NA for '{quantity}'; use TRUE or FALSE." |
+| `setup_option` | E | unknown string in an option column (direct edit); "" in `partitions` area, morph or natal origin, NA in `outputs` flags (#241) or in `timing$process` (#316) | "`{table}`${column} is '{value}'; use {names}." ({names}: "a", "b" or "c") / "`partitions`${column} is \"\" for partition '{partition}'; use a name, or NA when the partition is not split by {column}." / "`outputs`${column} is NA for '{quantity}'; use TRUE or FALSE." |
 | `setup_setting` | E | unknown `settings.setting`, or a value of the wrong type or range; `growth_plus_group = "ss3_approximation"` with Richards or cessation growth (#298) | "Setting '{setting}' {problem}; see the settings table in dev/CONFIG-SPEC.md." / "Growth version '{version}' (form \"{form}\") cannot use growth_plus_group = \"ss3_approximation\": the approximation is defined for von Bertalanffy growth only. Set growth_plus_group to \"none\"." |
 | `setup_length_grid_missing` | E | something that the model uses is at length and there are no length bins (#298; section 5.2). Not given when `setup_selectivity_no_grid` is | "The model has no length bins, but {items} need(s) them. Give them with opal_config(length_bins = c(start = , width = , count = )), or give these inputs at age." ({items}: "the {length / weight} compositions of {fleets}", "weight from the length-weight relationship", "the selectivity at length of {fleets}", "the {quantity} vector at length") |
 | `setup_new_engine_only` | M | the 0.2.0 engine cannot run a configuration that the new engine will (#298). `opal_setup()` accepts it, with `inputs` NULL. Goes, with the line in `print()`, when `opal_obj()` uses the new engine (#301) | "opal_setup() accepts this configuration, but opal_obj() cannot build it in this version of opal: {reasons}. It needs the new engine (model contract v7)." ({reasons}: "it has no length bins" / "biology vectors at length ({quantities}) on a length grid with as many bins as there are age classes ({n})" / "weight compositions without the settings weight_bin_start, weight_bin_width and weight_bin_count", default preset only) |
@@ -2752,7 +2758,7 @@ issues `config_catch_method_stage` (section 9.2).
 | `setup_mortality_length_bins` | E, W | natural mortality by length and an age class with a share below 1e-9 on the length bins, at the starting values (#299); its M would come out too low (`dev/ENGINE-SPEC.md` section 13.2, the tails of length at age) | "Natural mortality is given by length, but age class {a} (mean length {L}) has almost no fish on the length bins ({from} to {to}), so its mortality would come out too low. Start the length bins lower, or give M by age." (fish above the bins: "End the length bins higher, or give M by age."). Legacy preset, a warning, and the model runs: "Natural mortality is given by length, but an age class with almost no fish on the length bins ({from} to {to}) does not get it: age class {a} (mean length {L}) gets {M} [and ...]. opal 0.2.0 does the same. Start the length bins lower, or give M by age." (at most five classes, then "and {n} more") |
 | `setup_spawning_youngest` | M | the youngest age class has more than 0.1% of the unfished spawning output at the starting values, default preset (#299; `dev/ENGINE-SPEC.md` R23). `opal_setup()` gives it once its models run on the new engine (#301) | "Fish do not spawn in the step in which they recruit: the youngest age class, {x}% of the unfished spawning output at the starting values, is left out of B0 and of spawning output. Shorter time steps (`dt`) leave out less." |
 | `setup_spawning_youngest_only` | E | no other age class has spawning output, default preset (#299; as the row above) | "No age class but the youngest has spawning output, and fish do not spawn in the step in which they recruit, so the stock cannot replace itself. Check maturity and fecundity at age, or use shorter time steps (`dt`)." |
-| `setup_partition_group` | E | group empty or partition unknown | "Partition group '{group}' {problem}." |
+| `setup_partition_group` | E | group empty or partition unknown; a partition or group name that is not valid text in the session's encoding (#316) | "Partition group '{group}' {problem}." / "`{table}`${column} '{name}' is not valid text in this session's encoding; use another name." |
 | `setup_pool_share` | E | L or W shares do not sum to 1, or one is negative or missing (#241; W shares are per group) | "Shares of pool '{pool}' in `{table}` sum to {sum}, not 1." / "Shares of {pool, group} '{name}' in `{table}` include a negative share ({x}); shares are numbers >= 0 that sum to 1." |
 | `setup_phases` | E | `phases` rows name unknown elements, skip a phase, leave a phase with no free element, or leave an estimated element free in no phase | "Phase {phase}: {problem}." |
 | `setup_biology_interpolated` | M | switch of section 4.5 (from stage 5) | "{n} event times need biology; computing biology on the {grid} grid and interpolating (biology_timing = \"exact\" to keep exact versions)." |
@@ -2795,7 +2801,8 @@ per step under the `"per_step"` map and per model year under
 The index observation terms are per index (#316): every index of the data
 has its `index_extra_sd` and `index_hyperstability` rows, and, once one
 index has an `index_creep` row, its `index_creep` row (without any, there is
-no creep).
+no creep). A model that only the new engine runs needs none of these rows for
+an index whose likelihood is not used.
 
 ### 9.5 `opal_setup()`: not available on this engine
 
