@@ -17,7 +17,6 @@
   unchecked = "could not be calculated: the steps of the calculation cannot be checked",
   nonfinite = "non-finite residual",
   integral = "could not be calculated: an extreme outlier, or a failure of the integration",
-  size = "an extreme outlier: its size could not be determined",
   steps = "could not be calculated: it depends on the steps of the calculation",
   empty = "expected share almost zero: residual cannot be calculated")
 
@@ -303,7 +302,8 @@
 # It can also be finite and wrong, if the bulk of the density is thousands of steps from the
 # observation, with a strong random effect: -2.38 where -8.66 is exact. A residual above 1 in
 # size is therefore calculated again with the logit on 0.6 times the scale, given the same
-# observations, and is blank if the two differ by more than 0.01.
+# observations, and is blank if the second is or if the two differ by more than 0.01. Rarely the
+# second integral fails for an ordinary value, so the reason is that of any failed integral.
 .opal_predict_shares <- function(object, cells, others) {
   ask <- function(subset, conditional) {
     .opal_predict(object, "comp_obs", subset, conditional, walk = FALSE, discrete = FALSE,
@@ -320,7 +320,7 @@
     times$value <- 0.6
     second <- .opal_predict_runs(cells[again], c(others, cells[-again]), ask)
     differ <- second$reason != "" | !(abs(size(second) - z[again]) <= 0.01)
-    out$reason[again[differ]] <- .opal_reason$size
+    out$reason[again[differ]] <- .opal_reason$integral
   }
   out[out$reason != "", c("below", "at", "above")] <- NaN
   out[c("below", "at", "above", "reason")]
