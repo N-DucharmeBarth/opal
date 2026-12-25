@@ -771,9 +771,15 @@ print.opal_setup <- function(x, ...) {
 
 # The index observation terms: the engine takes `index_extra_sd` and
 # `index_hyperstability` of every index of the data, and `index_creep` of
-# every index once one has a row (without any, there is no creep).
+# every index once one has a row (without any, there is no creep). A model
+# only the new engine runs needs none for an index whose likelihood is not used.
 .opal_setup_check_index_terms <- function(cfg, issue) {
   indices <- unique(cfg$data$indices$index)
+  if (length(.opal_adapter_limits(cfg))) {
+    lik <- cfg$likelihood[cfg$likelihood$component %in% "index", , drop = FALSE]
+    indices <- setdiff(indices, setdiff(lik$target[lik$use %in% FALSE],
+                                        lik$target[!(lik$use %in% FALSE)]))
+  }
   if (!length(indices)) return(invisible(NULL))
   pt <- cfg$parameters
   for (p in c("index_creep", "index_extra_sd", "index_hyperstability")) {

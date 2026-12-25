@@ -860,9 +860,12 @@ opal_config <- function(data, dt = NULL, catch_method = NULL,
     names <- paste0(grid, c("_bin_start", "_bin_width", "_bin_count"))
     tol_name <- paste0(grid, "_edge_tol")
     given <- names %in% global$setting
-    if (any(given) && !all(given) && !unknown &&
-        !(collect && names[!given][1] %in% settings$setting)) {
-      report(names[!given][1], sprintf("is missing; %s come together", .opal_enumerate(names)))
+    if (any(given) && !all(given) && !unknown) {
+      # A setting that is there but wrong has its own problem.
+      for (name in names[!given]) {
+        if (collect && name %in% settings$setting) next
+        report(name, sprintf("is missing; %s come together", .opal_enumerate(names)))
+      }
     }
     if (usable(names[1]) && all(given) && value(names[1]) < 0) report(names[1], "must be >= 0")
     if (usable(names[2]) && all(given) && value(names[2]) <= 0) report(names[2], "must be > 0")
