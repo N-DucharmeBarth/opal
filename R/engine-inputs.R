@@ -459,6 +459,21 @@
   if (is.null(shared)) priors else .opal_priors_counted_once(priors, shared)
 }
 
+# The priors of the rows `k` of `shared` as text, in the units of the configuration where
+# `shared` has them: the user may not have written them.
+.opal_prior_text <- function(shared, priors, at, k) {
+  own <- !is.null(shared$prior)
+  p <- if (own) shared[k, ] else priors[at[k], ]
+  form <- if (own) p$prior else p$distribution
+  par <- if (own) p[c("prior_par1", "prior_par2")] else p[c("par1", "par2")]
+  lambda <- if (own) p$prior_lambda else p$lambda
+  number <- function(x) vapply(x, format, "", digits = 6)
+  none <- is.na(form) | form == "none"
+  weight <- if (length(unique(lambda[!none])) > 1L) paste(" with weight", number(lambda)) else ""
+  text <- paste0(form, "(", number(par[[1L]]), ", ", number(par[[2L]]), ")", weight)
+  ifelse(none, "no prior", text)
+}
+
 # `priors` without the rows of the further elements of a value that several share. `shared`
 # has the parameter rows with a `share` label, also those without a prior: all of a label
 # must have the same prior, on the scale it is evaluated on.
@@ -471,12 +486,15 @@
     p <- priors[at[k], , drop = FALSE]
     equal <- length(unique(p$distribution)) == 1L && same(p$par1) && same(p$par2) && same(p$lambda)
     if (!equal) {
-      .opal_abort("setup_share_conflict", sprintf(paste(
+      value <- .opal_prior_text(shared, priors, at, k)
+      # opal_setup() goes on with every prior, as the 0.2.0 engine counts them (until #301).
+      counted <- withRestarts(.opal_abort("setup_share_conflict", sprintf(paste(
         "The rows sharing '%s' are one estimated parameter, but their priors differ: %s. Give",
         "them the same prior (prior, prior_par1, prior_par2 and prior_lambda)."),
-        shared$share[k[1L]], .opal_enumerate(vapply(k, function(i) {
+        shared$share[k[1L]], .opal_enumerate(paste0(vapply(k, function(i) {
           .opal_setup_row_label(shared, i)
-        }, ""))))
+        }, ""), " has ", value)))), opal_every_prior = function() FALSE)
+      if (!counted) next
     }
     further <- c(further, at[k][-1L])
   }

@@ -179,14 +179,12 @@ each distribution.
 evidence. Keep the small default of \code{add_to_comp}: a large one biases the
 fit.
 \item The Dirichlet cannot have a proportion of 0. An empty bin gets
-\code{add_to_comp}, which then counts as a measured proportion. An example: the
-expected shares of five bins are 0.10, 0.33, 0.41, 0.155 and 0.005, and
-the observed ones 0.10, 0.35, 0.40, 0.15 and 0. The sample size that this
-sample supports is 315 when \code{add_to_comp} is 1e-3, 81 when it is 1e-5 and
-37 when it is 1e-8; with the last two bins pooled it is 1,454. So pool
-the tails (\code{min_size} and \code{max_size} with \code{tails = "accumulate"}), use
-wider bins when bins in the middle are empty, or choose the constant
-knowing this.
+\code{add_to_comp}, which then counts as a measured proportion: the smaller the
+constant, the smaller the sample size that such a sample seems to support.
+So pool the tails (\code{min_size} and \code{max_size} with \code{tails = "accumulate"}),
+use wider bins when bins in the middle are empty, or choose the constant
+knowing this. With an empty bin and \code{add_to_comp = 0} the likelihood is
+not finite, and \code{\link[=opal_setup]{opal_setup()}} stops.
 }
 
 The Dirichlet is a density of proportions, the other two are probabilities

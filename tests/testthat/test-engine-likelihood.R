@@ -1,6 +1,7 @@
 # The composition likelihoods in the new engine (#300; dev/ENGINE-SPEC.md section 6):
 # R/engine-likelihood.R through the walk and against opal 0.2.0. Residuals with random effects
-# are in test-engine-predict.R. The hand-worked values of one sample are in test-spec-300-likelihoods.R.
+# are in test-engine-predict.R. The hand-worked values of one sample are in
+# test-spec-300-likelihoods.R.
 
 # A model with multinomial samples of two fleets, 2001 to 2005, and the parts of the
 # objective that they need.
