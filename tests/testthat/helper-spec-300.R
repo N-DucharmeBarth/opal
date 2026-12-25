@@ -500,6 +500,56 @@ s300_counted_once <- function(priors) {
   .opal_priors_counted_once(priors, shared)
 }
 
+# Residuals of a small model with one random effect u ~ N(0, sd_u^2) that all samples
+# share: the binned prediction of a sample is exp(base + load * u), so p is that over its
+# sum (no constant). `samples`: `x` (whole counts; proportions for the Dirichlet), `n` (the
+# size, for the Dirichlet; else sum(x)), `base`, `load`, `theta`, `distribution`. `nan`:
+# NULL, or list(sample, bin, value): the model's objective is NaN when that cell is in it
+# and has that value, as happens to an evaluation that fails. The caller sets the seed.
+# Value: one row per sample and bin, with `sample`, `bin`, `residual`, `include`, `reason`.
+#
+# TO BE CONNECTED to the code for residuals of models with random effects: the contract is
+# the arguments and the value above. It now calls .opal_engine_composition_residuals() with
+# a model of its own, which the code of 1a270aa3 runs for the multinomial only.
+s300_re_residuals <- function(samples, sd_u = 0.4, nan = NULL) {
+  e <- s300_engine(lapply(samples, function(s) {
+    list(y = exp(s$base), obs = s$x, n = s$n %||% sum(s$x), theta = s$theta %||% NA,
+         distribution = s$distribution, add_to_comp = 0)
+  }))
+  inputs <- e$inputs
+  inputs$random <- "u"
+  biology <- e$walk$biology
+  objective <- function(parameters, inputs) {
+    u <- parameters$u
+    walk <- list(compositions = lapply(samples, function(s) {
+      y <- exp(s$base + s$load * u)
+      dim(y) <- c(length(y), 1L)
+      y
+    }), biology = biology)
+    comp_obs <- inputs$comp_obs
+    comp_obs <- RTMB::OBS(comp_obs)
+    nll <- -RTMB::dnorm(u, 0, sd_u, log = TRUE) +
+      sum(.opal_composition_terms(comp_obs, walk, parameters, inputs))
+    if (!is.null(nan) && inherits(comp_obs, "osa")) {
+      r <- inputs$composition_records
+      cell <- r$obs_start[r$record == nan$sample] + nan$bin - 1L
+      # 1 at that value and all but 0 elsewhere; `keep` is 0 while the cell is left out.
+      at <- 1 / (1 + 1e12 * (comp_obs@x[cell] - nan$value)^2)
+      v <- 1 - 2 * comp_obs@keep[cell, 1L] * at
+      nll <- nll + (sqrt(v) - sqrt(abs(v)))          # 0, or NaN
+    }
+    nll
+  }
+  parameters <- c(list(u = 0), e$parameters)
+  # The model has no biology, which the builder of 1a270aa3 checks.
+  testthat::local_mocked_bindings(.opal_engine_one_biology = function(...) NULL,
+                                  .opal_engine_youngest_spawning = function(...) NULL,
+                                  .package = "opal")
+  r <- s300_quiet(.opal_engine_composition_residuals(inputs, objective, parameters))
+  names(r)[names(r) == "record"] <- "sample"
+  r[c("sample", "bin", "residual", "include", "reason")]
+}
+
 # Configurations (these call opal) -----------------------------------------------------
 s300_quiet <- function(x) suppressMessages(suppressWarnings(x))
 

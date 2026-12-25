@@ -1816,3 +1816,187 @@ test_that("residuals of a model without compositions are an empty table", {
   expect_identical(nrow(r), 0L)
   expect_true(all(c("record", "bin", "residual", "include", "reason") %in% names(r)))
 })
+
+# Residuals of models with random effects ----------------------------------------------
+# One random effect u ~ N(0, 0.4^2) behind all samples of a call: p(u) is proportional to
+# exp(base + load u). The expected values integrate over u on a fine grid: given all cells
+# before it, a count has the probabilities sum(w pmf(count; u)) / sum(w), where w is the
+# density of u times that of those cells. The code integrates by the Laplace approximation,
+# so the ends of a range are compared on the normal scale within 0.1.
+
+s300_u <- seq(-3.2, 3.2, length.out = 2001)                  # 8 SDs of 0.4
+
+s300_of_u <- function(x, distribution = "multinomial", theta = NA, n = sum(x),
+                      base = log(c(2, 5, 3)), load = c(1, 0, -0.5)) {
+  list(x = x, distribution = distribution, theta = theta, n = n, base = base, load = load)
+}
+# p(u): one row per grid point.
+s300_p_u <- function(s) {
+  y <- exp(outer(s300_u, s$load) + rep(s$base, each = length(s300_u)))
+  y / rowSums(y)
+}
+# For every sample and every bin but the last: the range of the residual on the normal scale
+# (a point for the Dirichlet), NA where no fish are left.
+s300_exact_re <- function(samples) {
+  w <- dnorm(s300_u, 0, 0.4)
+  out <- list()
+  for (j in seq_along(samples)) {
+    s <- samples[[j]]
+    p <- s300_p_u(s)
+    K <- ncol(p)
+    for (k in seq_len(K - 1L)) {
+      rest <- rowSums(p[, (k + 1L):K, drop = FALSE])
+      if (s$distribution == "dirichlet") {
+        share <- s$x[k] / sum(s$x[k:K])
+        a <- s$n * s$theta * p[, k]
+        b <- s$n * s$theta * rest
+        u <- sum(w * pbeta(share, a, b)) / sum(w)
+        z <- c(qnorm(u), qnorm(u))
+        w <- w * dbeta(share, a, b)
+      } else {
+        left <- sum(s$x[k:K])
+        if (left == 0) {
+          z <- c(NA, NA)
+        } else {
+          pmf <- vapply(0:left, function(c) {
+            if (s$distribution == "multinomial") {
+              dbinom(c, left, p[, k] / (p[, k] + rest))
+            } else {
+              a <- s$theta * p[, k]
+              b <- s$theta * rest
+              exp(lchoose(left, c) + lbeta(c + a, left - c + b) - lbeta(a, b))
+            }
+          }, numeric(length(s300_u)))
+          prob <- colSums(w * pmf) / sum(w)
+          x <- s$x[k]
+          below <- sum(prob[seq_len(x)])
+          above <- sum(prob[-seq_len(x + 1L)])
+          # Each end from its smaller tail.
+          at <- function(low, up) if (low < up) qnorm(low) else -qnorm(up)
+          z <- c(at(below, prob[x + 1L] + above), at(below + prob[x + 1L], above))
+          w <- w * pmf[, x + 1L]
+        }
+      }
+      out[[length(out) + 1L]] <- data.frame(sample = j, bin = k, low = z[1], high = z[2])
+    }
+  }
+  do.call(rbind, out)
+}
+# The table of the code against the exact ranges.
+s300_check_re <- function(samples, seeds = 1:3, label = "") {
+  want <- s300_exact_re(samples)
+  for (seed in seeds) {
+    set.seed(seed)
+    r <- s300_re_residuals(samples)
+    at <- match(paste(want$sample, want$bin), paste(r$sample, r$bin))
+    got <- r[at, ]
+    gone <- is.na(want$low)
+    expect_false(any(got$include[gone]), label = paste(label, "exhausted included"))
+    expect_true(all(is.na(got$residual[gone])) && all(nzchar(got$reason[gone])),
+                label = paste(label, "exhausted blank with a reason"))
+    z <- got$residual[!gone]
+    ok <- is.finite(z) & z >= want$low[!gone] - 0.1 & z <= want$high[!gone] + 0.1
+    expect_true(all(ok) && all(got$include[!gone]), label = paste(
+      label, "seed", seed, ":", paste(sprintf("%d/%d %.3f in [%.3f, %.3f]", want$sample[!gone],
+        want$bin[!gone], z, want$low[!gone], want$high[!gone])[!ok], collapse = "; ")))
+    # The last bin of each sample is determined by the others.
+    expect_false(any(r$include[r$bin == 3]))
+  }
+}
+
+# Three samples of 10 fish, or of proportions, for a distribution.
+s300_three <- function(distribution, theta = NA, x = list(c(3, 5, 2), c(3, 4, 3), c(4, 4, 2))) {
+  lapply(x, s300_of_u, distribution = distribution, theta = theta, n = 10)
+}
+s300_dir_x <- list(c(0.25, 0.5, 0.25), c(0.3, 0.45, 0.25), c(0.35, 0.4, 0.25))
+
+test_that("the exact ranges used below: a second route, and no random effect", {
+  # With u all but fixed at 0 (load 0), they are the ranges of binomials.
+  s <- s300_of_u(c(3, 5, 2), load = c(0, 0, 0))
+  r <- s300_exact_re(list(s))
+  s300_equal(r$low, qnorm(c(pbinom(2, 10, 0.2), pbinom(4, 7, 0.625))), 1e-8)
+  s300_equal(r$high, qnorm(c(pbinom(3, 10, 0.2), pbinom(5, 7, 0.625))), 1e-8)
+  # And of beta-binomials and betas: theta 4, so a = 4 p and b = 4 (1 - p) for bin 1.
+  r <- s300_exact_re(list(s300_of_u(c(3, 5, 2), "dirichlet_multinomial", 4,
+                                    load = c(0, 0, 0))))
+  bb <- choose(10, 0:3) * beta(0:3 + 0.8, 10 - 0:3 + 3.2) / beta(0.8, 3.2)
+  s300_equal(pnorm(c(r$low[1], r$high[1])), c(sum(bb[1:3]), sum(bb)), 1e-8)
+  r <- s300_exact_re(list(s300_of_u(c(0.25, 0.5, 0.25), "dirichlet", 3, n = 10,
+                                    load = c(0, 0, 0))))
+  s300_equal(r$low, qnorm(c(pbeta(0.25, 6, 24), pbeta(0.5 / 0.75, 15, 9))), 1e-8)
+  # The grid against integrate(), for the first cell.
+  s <- s300_of_u(c(3, 5, 2))
+  f <- function(u, c) {
+    vapply(u, function(v) {
+      y <- exp(s$base + s$load * v)
+      dnorm(v, 0, 0.4) * pbinom(c, 10, y[1] / sum(y))
+    }, 1)
+  }
+  r <- s300_exact_re(list(s))
+  s300_equal(pnorm(c(r$low[1], r$high[1])),
+             c(integrate(f, -4, 4, c = 2, rel.tol = 1e-10)$value,
+               integrate(f, -4, 4, c = 3, rel.tol = 1e-10)$value), 1e-6)
+})
+
+test_that("random effects, multinomial: ordinary values, an outlier, exhausted samples", {
+  s300_check_re(s300_three("multinomial"), label = "ordinary")
+  # 20 of 30 fish in bin 3, expected there 0.3 of them.
+  s300_check_re(list(s300_of_u(c(3, 5, 2)), s300_of_u(c(2, 8, 20)), s300_of_u(c(4, 4, 2))),
+                label = "outlier")
+  s300_check_re(list(s300_of_u(c(10, 0, 0)), s300_of_u(c(0, 0, 10)), s300_of_u(c(4, 4, 2))),
+                label = "exhausted")
+})
+
+test_that("random effects, Dirichlet-multinomial: ordinary, outlier, mass at 0 and at n", {
+  dm <- "dirichlet_multinomial"
+  s300_check_re(s300_three(dm, 20), label = "ordinary")
+  s300_check_re(s300_three(dm, 20, list(c(3, 5, 2), c(2, 8, 20), c(4, 4, 2))),
+                label = "outlier")
+  # theta 0.5: theta p below 1 in every bin, so 0 and all fish are the likeliest counts.
+  s300_check_re(s300_three(dm, 0.5, list(c(0, 7, 3), c(10, 0, 0), c(2, 5, 3))),
+                label = "mass at 0 and n")
+})
+
+test_that("random effects, Dirichlet: ordinary values and an outlier", {
+  s300_check_re(s300_three("dirichlet", 3, s300_dir_x), label = "ordinary")
+  s300_check_re(s300_three("dirichlet", 3,
+                           list(s300_dir_x[[1]], c(0.02, 0.08, 0.9), s300_dir_x[[3]])),
+                label = "outlier")
+})
+
+test_that("random effects, index: exact for normal data, an outlier too", {
+  y <- 1 + 0.7 + 0.2 * c(0.5, -1, 6, 0, -0.3)
+  s300_equal(s300_index_residuals(y, 0.2, mu = 1), s300_index_exact(y, 0.2, 1), 1e-3)
+})
+
+# A failed evaluation is a blank with a reason, never a number. The objective is NaN when
+# one cell has one value: the observed count, one beside it, or one far out in a tail.
+s300_check_failed <- function(samples, sample, bin, values, label) {
+  set.seed(1)
+  clean <- s300_re_residuals(samples)
+  for (value in values) {
+    set.seed(1)
+    r <- s300_re_residuals(samples, nan = list(sample = sample, bin = bin, value = value))
+    failed <- r$sample == sample & r$bin == bin
+    what <- paste(label, "value", value)
+    expect_true(is.na(r$residual[failed]), label = paste(what, "residual is blank"))
+    expect_false(r$include[failed], label = paste(what, "included"))
+    expect_true(nzchar(r$reason[failed]), label = paste(what, "has a reason"))
+    expect_identical(r$include[!failed], clean$include[!failed], label = what)
+    expect_equal(r$residual[!failed], clean$residual[!failed], tolerance = 1e-6,
+                 label = what)
+  }
+}
+
+test_that("random effects: an evaluation that fails blanks its cell and no other", {
+  for (d in c("multinomial", "dirichlet_multinomial")) {
+    samples <- s300_three(d, if (d == "multinomial") NA else 20)
+    # Sample 2 (3, 4, 3), bin 1: beside the observed 3 on either side, and in each tail.
+    s300_check_failed(samples, 2, 1, c(2, 4, 0, 10), paste(d, "middle sample"))
+    # The observed count: of the last cell with a residual, since every later cell is given
+    # it, so that it has no probability either.
+    s300_check_failed(samples, 3, 2, 4, paste(d, "observed count"))
+  }
+  # Continuous data have the observed value only.
+  s300_check_failed(s300_three("dirichlet", 3, s300_dir_x), 3, 2, 0.4, "dirichlet")
+})
