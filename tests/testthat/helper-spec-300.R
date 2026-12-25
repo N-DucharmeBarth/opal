@@ -502,11 +502,12 @@ s300_counted_once <- function(priors) {
 # NULL, or list(sample, bin, value): the model's objective is NaN when that cell is in it
 # and has that value, as happens to an evaluation that fails. The caller sets the seed.
 # Value: one row per sample and bin, with `sample`, `bin`, `residual`, `include`, `reason`.
-s300_re_residuals <- function(samples, sd_u = 0.4, nan = NULL) {
+# `fleets`: those whose residuals are asked for (the `fleet` of a sample), NULL for all.
+s300_re_residuals <- function(samples, sd_u = 0.4, nan = NULL, fleets = NULL) {
   e <- s300_engine(lapply(samples, function(s) {
     n <- if (s$distribution == "dirichlet") s$n else sum(s$x)
     list(y = exp(s$base), obs = s$x, n = n, theta = s$theta %||% NA,
-         distribution = s$distribution, add_to_comp = 0)
+         distribution = s$distribution, add_to_comp = 0, fleet = s$fleet %||% "")
   }))
   inputs <- e$inputs
   inputs$random <- "u"
@@ -545,7 +546,7 @@ s300_re_residuals <- function(samples, sd_u = 0.4, nan = NULL) {
                                   .opal_engine_one_biology = function(...) NULL,
                                   .opal_engine_youngest_spawning = function(...) NULL,
                                   .package = "opal")
-  r <- s300_quiet(.opal_engine_composition_residuals(inputs, objective, parameters))
+  r <- s300_quiet(.opal_engine_composition_residuals(inputs, objective, parameters, fleets))
   names(r)[names(r) == "record"] <- "sample"
   r[c("sample", "bin", "residual", "include", "reason")]
 }
