@@ -761,22 +761,22 @@
 # rows have a duplicated key.
 .opal_check_keys <- function(x, table, key, problem = .opal_abort) {
   id <- do.call(paste, c(unname(as.list(x[key])), sep = "\r"))
+  # Nothing more is made for the usual table (opal_setup()'s allocations).
+  if (!anyDuplicated(id)) return(logical(length(id)))
   duplicate <- id %in% id[duplicated(id)]
-  if (any(duplicate)) {
-    first <- which(duplicated(id))
-    name <- vapply(first, function(i) .opal_row_key(x, i), character(1))
-    size <- as.vector(table(id)[id[first]])
-    size[duplicated(id[first])] <- 0L
-    names <- unique(name)
-    by <- .opal_enumerate(key, max = 10L)
-    for (n in utils::head(names, 5L)) {
-      problem("setup_duplicate", sprintf("`%s` has %d rows with the same %s (first: %s).", table,
-                                         sum(size[name == n]), by, n))
-    }
-    if (length(names) > 5L) {
-      problem("setup_duplicate", sprintf("`%s` has %d more rows with the same %s.", table,
-                                         sum(size[!(name %in% names[1:5])]), by))
-    }
+  first <- which(duplicated(id))
+  name <- vapply(first, function(i) .opal_row_key(x, i), character(1))
+  size <- as.vector(table(id)[id[first]])
+  size[duplicated(id[first])] <- 0L
+  names <- unique(name)
+  by <- .opal_enumerate(key, max = 10L)
+  for (n in utils::head(names, 5L)) {
+    problem("setup_duplicate", sprintf("`%s` has %d rows with the same %s (first: %s).", table,
+                                       sum(size[name == n]), by, n))
+  }
+  if (length(names) > 5L) {
+    problem("setup_duplicate", sprintf("`%s` has %d more rows with the same %s.", table,
+                                       sum(size[!(name %in% names[1:5])]), by))
   }
   duplicate
 }
