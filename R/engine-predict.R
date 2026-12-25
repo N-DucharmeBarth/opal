@@ -304,6 +304,7 @@
 # size is therefore calculated again with the logit on 0.6 times the scale, given the same
 # observations, and is blank if the second is or if the two differ by more than 0.01. Rarely the
 # second integral fails for an ordinary value, so the reason is that of any failed integral.
+# An integral of exactly 0 leaves no size to compare (NaN), which also gives a blank.
 .opal_predict_shares <- function(object, cells, others) {
   ask <- function(subset, conditional) {
     .opal_predict(object, "comp_obs", subset, conditional, walk = FALSE, discrete = FALSE,
@@ -313,13 +314,13 @@
   out <- .opal_predict_runs(cells, others, ask)
   out$reason[out$reason != ""] <- .opal_reason$integral
   z <- size(out)
-  again <- which(out$reason == "" & !(abs(z) <= 1))
+  again <- which(out$reason == "" & !((abs(z) <= 1) %in% TRUE))
   if (length(again)) {
     times <- object$env$logit_times
     on.exit(times$value <- 1)
     times$value <- 0.6
     second <- .opal_predict_runs(cells[again], c(others, cells[-again]), ask)
-    differ <- second$reason != "" | !(abs(size(second) - z[again]) <= 0.01)
+    differ <- second$reason != "" | !((abs(size(second) - z[again]) <= 0.01) %in% TRUE)
     out$reason[again[differ]] <- .opal_reason$integral
   }
   out[out$reason != "", c("below", "at", "above")] <- NaN
