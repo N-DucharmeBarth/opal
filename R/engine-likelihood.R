@@ -165,12 +165,29 @@
     x[] <- pmax(share, .Machine$double.xmin)
     return(0)
   }
-  if (inherits(x, "osa")) {
-    stop("The new engine has no Dirichlet residuals for models with random effects yet.",
-         call. = FALSE)
-  }
+  if (inherits(x, "osa")) return(.opal_shares_in_turn(x, sample$n * theta * p, sample$logit))
   a <- sample$n * theta * p
   lgamma(sample$n * theta) - sum(lgamma(a)) + sum((a - 1) * log(x))
+}
+
+# The log density of proportions as the sum over the bins, each given the bins before it, as
+# .opal_bins_in_turn(). RTMB must be given `logit` observations (.opal_residual_object()): the
+# logit of the bin's share of what the bins before it leave, which is beta.
+.opal_shares_in_turn <- function(x, a, logit) {
+  if (!isTRUE(logit)) stop("Dirichlet residuals need the logits of the shares.")
+  if (ncol(x@keep) != 1L) stop("Composition residuals need method = \"oneStepGeneric\".")
+  order <- order(attr(x@keep, "ord"))
+  x <- x[order]
+  a <- a[order]
+  K <- length(a)
+  total <- 0
+  for (i in seq_len(K - 1L)) {
+    b <- sum(a[(i + 1L):K])
+    total <- total + x@keep[i, 1L] *
+      (-a[i] * RTMB::logspace_add(0, -x@x[i]) - b * RTMB::logspace_add(0, x@x[i]) -
+         lgamma(a[i]) - lgamma(b) + lgamma(a[i] + b))
+  }
+  total
 }
 
 # Logs of one draw of Dirichlet proportions. A gamma variable with a shape far below 1 is
@@ -275,7 +292,7 @@
     if (fitting && r$lambda[i] == 0) return(0)
     e <- expected[[i]]
     sample <- list(n = r$n[i], cells = r$cells[[i]], log_norm = r$log_norm[i],
-                   lambda = r$lambda[i])
+                   lambda = r$lambda[i], logit = r$logit[i])
     density <- .opal_composition_likelihoods[[r$distribution[i]]]$density
     -r$lambda[i] * density(x, e$p, theta[[i]], sample, e$p_draw())
   })
@@ -440,9 +457,9 @@
 # `residual` and `include`. A count has a range of residuals, from the probability of fewer
 # fish to that of as many or fewer; the residual is a random point in it.
 #
-# Without `predict` the parameters are given: `p` and `theta` by record of `data$records`,
-# and the probabilities are exact. With random effects, `predict` gives RTMB's integrals
-# (.opal_predict_counts()).
+# `p` and `theta` are given by record of `data$records`. Without `predict` they are the
+# parameters, and the probabilities are exact. With random effects they are the values at the
+# fitted ones, and `predict` gives the integrals: .opal_predict_compositions().
 .opal_composition_residuals <- function(data, p, theta, predict = NULL) {
   table <- data$table
   r <- data$records
@@ -452,32 +469,31 @@
   draws <- table$drawn & counts
   u[draws] <- stats::runif(sum(draws))
   k <- which(table$drawn & table$reason == "")
-  if (is.null(predict)) {
-    # A bin that is expected to be all but empty: the constant added to it would decide.
-    empty <- vapply(k, function(i) {
-      !counts[i] && r$n[j[i]] * theta[[j[i]]] * p[[j[i]]][table$bin[i]] < 1e-4
-    }, logical(1))
-    table$reason[k[empty]] <- "concentration below 1e-4"
-    k <- k[!empty]
-  }
+  # A bin that is expected to be all but empty: the constant added to it would decide.
+  empty <- vapply(k, function(i) {
+    !counts[i] && r$n[j[i]] * theta[[j[i]]] * p[[j[i]]][table$bin[i]] < 1e-4
+  }, logical(1))
+  table$reason[k[empty]] <- "concentration below 1e-4"
+  k <- k[!empty]
   table$residual <- rep(NA_real_, nrow(table))
   if (length(k)) {
-    logs <- if (!is.null(predict)) predict(table$cell[k]) else {
-      do.call(rbind, lapply(k, function(i) {
+    if (is.null(predict)) {
+      logs <- do.call(rbind, lapply(k, function(i) {
         s <- j[i]
         tails <- .opal_composition_likelihoods[[r$distribution[s]]]$tails
         tails(data$comp_obs[r$obs_start[s]:r$obs_end[s]], table$bin[i], p[[s]], theta[[s]],
               r$n[s])
       }))
+      reason <- ""
+    } else {
+      logs <- predict(k)
+      reason <- logs$reason
+      logs <- as.matrix(logs[c("below", "at", "above")])
     }
-    table$residual[k] <- .opal_tail_residual(logs, u[k])
-    # RTMB's integrals stop at .opal_reach; the exact sums have no such end.
-    beyond <- if (is.null(predict)) logical(length(k)) else
-      pmax(logs[, "below"], logs[, "above"]) - logs[, "at"] > .opal_reach
-    failed <- !is.finite(table$residual[k])
-    table$reason[k[failed]] <- "non-finite residual"
-    table$reason[k[beyond & !is.na(beyond)]] <- "extreme outlier: beyond the calculation"
-    table$residual[k][table$reason[k] != ""] <- NA
+    z <- .opal_tail_residual(logs, u[k])
+    reason <- ifelse(reason == "" & !is.finite(z), .opal_reason$nonfinite, reason)
+    table$reason[k] <- reason
+    table$residual[k] <- ifelse(reason == "", z, NA)
   }
   table$include <- table$reason == ""
   table[setdiff(names(table), c("cell", "drawn"))]
@@ -493,52 +509,8 @@
   all <- total(logs[, "below"], logs[, "at"], logs[, "above"])
   lower <- total(logs[, "below"], log1p(-u) + logs[, "at"]) - all
   upper <- total(logs[, "above"], log(u) + logs[, "at"]) - all
-  ifelse(lower < upper, stats::qnorm(lower, log.p = TRUE), -stats::qnorm(upper, log.p = TRUE))
-}
-
-# The largest log ratio of the other counts' probability to that of the observed one for
-# which RTMB's integrals are read: exp(709) is the largest number R can hold.
-.opal_reach <- 650
-
-# The log probabilities of .opal_count_tails() for the `cells` of `comp_obs`, with the random
-# effects integrated out: RTMB's one-step-ahead predictions. `object` is the model on the
-# data of .opal_residual_data(), `n_cell` and `largest` the length of its `comp_obs` and the
-# fish of its largest sample. Each cell is given all cells before it, also those in
-# `others`, which have a residual that is not asked for; other series are held at their
-# values.
-#
-# RTMB sums over whole numbers outward from the observed count and stops where the
-# probability has changed by a factor of exp(ytol). It has to go one past the largest
-# sample: otherwise it takes a bin with all the fish for the start of an upper tail. If the
-# other counts together are more than exp(25) times as probable, the count is an outlier,
-# and the sum is made again with a longer reach.
-.opal_predict_counts <- function(object, cells, others, largest) {
-  ask <- function(subset, ytol) {
-    # RTMB prints the failure of one cell and goes on, but stops when all have failed.
-    old <- options(show.error.messages = FALSE)
-    on.exit(options(old))
-    q <- tryCatch(RTMB::oneStepPredict(
-      object, observation.name = "comp_obs", method = "oneStepGeneric", discrete = TRUE,
-      subset = subset, conditional = seq_len(subset[1L] - 1L), range = c(0, largest + 1),
-      adaptive = FALSE, ytol = ytol, maxit = largest + 1, seed = 1L, trace = FALSE),
-      error = identity)
-    if (inherits(q, "error")) {
-      if (!identical(conditionCall(q), quote(pred$nlcdf.lower))) stop(q)
-      return(matrix(NaN, length(subset), 3L))
-    }
-    # RTMB's lower integral includes the observed count.
-    cbind(log(pmax(exp(q$nll - q$nlcdf.lower) - 1, 0)), 0, q$nll - q$nlcdf.upper)
-  }
-  out <- matrix(NaN, length(cells), 3L, dimnames = list(NULL, c("below", "at", "above")))
-  # One call for the cells that have none of `others` between them. The bins without a
-  # residual do not matter: they are certain, given those before them.
-  for (k in split(seq_along(cells), findInterval(cells, sort(others)))) {
-    out[k, ] <- ask(cells[k], 25)
-  }
-  for (k in which(pmax(out[, "below"], out[, "above"]) > 25)) {
-    out[k, ] <- ask(cells[k], .opal_reach)
-  }
-  out
+  as.numeric(ifelse(lower < upper, stats::qnorm(lower, log.p = TRUE),
+                    -stats::qnorm(upper, log.p = TRUE)))
 }
 
 # The composition residuals of a model at `parameters`, fixed and random. `objective` is a
@@ -548,20 +520,12 @@
   data <- .opal_residual_data(inputs$composition_records, inputs$comp_obs, fleets, years)
   inputs$composition_records <- data$records
   inputs$comp_obs <- data$comp_obs
-  if (length(inputs$random)) {
-    # .opal_predict_counts() is made for the multinomial: how far a sum has to go differs.
-    if (any(data$records$distribution != "multinomial")) {
-      stop("The new engine has residuals of models with random effects for the multinomial ",
-           "only.", call. = FALSE)
-    }
-    object <- .opal_engine_object(inputs, objective, parameters, silent = TRUE)
-    others <- data$table$cell[data$table$drawn & data$table$reason != ""]
-    return(.opal_composition_residuals(data, predict = function(cells) {
-      .opal_predict_counts(object, cells, others, max(data$records$n))
-    }))
-  }
   walk <- .opal_engine(parameters, inputs)
-  expected <- .opal_composition_expected(data$records, walk, inputs)
-  .opal_composition_residuals(data, lapply(expected, `[[`, "p"),
-                              .opal_composition_theta(data$records, parameters))
+  p <- lapply(.opal_composition_expected(data$records, walk, inputs), `[[`, "p")
+  theta <- .opal_composition_theta(data$records, parameters)
+  predict <- if (length(inputs$random) && nrow(data$records)) {
+    .opal_predict_compositions(.opal_residual_object(inputs, objective, parameters), data, p,
+                               theta)
+  }
+  .opal_composition_residuals(data, p, theta, predict)
 }

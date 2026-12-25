@@ -1,10 +1,8 @@
 # Spec tests of opal #300 (test-spec-300-likelihoods.R): the calls to the code.
 #
-# Every `s300_*()` calls opal's code on the arguments that its test works out by hand, except
-# `s300_index_residuals()` and `s300_index_osa()`: residuals with random effects of an index
-# do not exist yet, and these two run on a STAND-IN. `S300_BREAK=<name>` puts one deliberate
-# error into them or into the configuration wrappers at the end (s300_broken()); errors in
-# the other functions have to be put into opal's code.
+# Every `s300_*()` calls opal's code on the arguments that its test works out by hand.
+# `S300_BREAK=<name>` puts one deliberate error into the configuration wrappers at the end
+# (s300_broken()); errors in the other functions have to be put into opal's code.
 
 s300_broken <- function(name) identical(Sys.getenv("S300_BREAK"), name)
 
@@ -317,19 +315,29 @@ s300_residual_table <- function(samples, fleets = NULL, years = NULL) {
   out[c("sample", "bin", "fish", "residual", "include", "reason")]
 }
 
-# STAND-IN. The residuals of index values as `opal_osa()` gives them, with a choice of fleets and
+# The residuals of index values as `opal_osa()` gives them, with a choice of fleets and
 # years. One row per value, in the order of the observations (by time, then index). The
 # model is that of s300_index_residuals(). Value: `residual`, `include`, `reason`.
-s300_index_osa <- function(logvalue, sd, mu, fleet, year, fleets = NULL, years = NULL) {
-  chosen <- (is.null(fleets) | fleet %in% fleets) & (is.null(years) | year %in% years)
-  residual <- rep(NA_real_, length(logvalue))
-  if (s300_broken("osa_unchosen_left_out")) {
-    residual[chosen] <- s300_index_residuals(logvalue[chosen], sd, mu)
-  } else {
-    residual[chosen] <- s300_index_residuals(logvalue, sd, mu)[chosen]
+s300_index_osa <- function(logvalue, sd, mu, fleet, year, fleets = NULL, years = NULL,
+                           re_sd = 1, lambda = 1) {
+  t <- s300_index_tables(list(list(V = rep(exp(mu), length(logvalue)), sd_log = sd,
+                                   lambda = lambda)))
+  inputs <- c(s300_index_inputs(t), list(index_obs = logvalue, random = "u"))
+  inputs$index_records$row <- seq_along(logvalue)
+  # The random effect moves the log of the vulnerable quantity.
+  testthat::local_mocked_bindings(
+    .opal_engine = function(parameters, inputs) list(vulnerable = t$vulnerable * exp(parameters$u)),
+    .opal_engine_one_biology = function(...) NULL,
+    .opal_engine_youngest_spawning = function(...) NULL, .package = "opal")
+  objective <- function(p, inputs) {
+    index_obs <- inputs$index_obs
+    index_obs <- RTMB::OBS(index_obs)
+    terms <- .opal_index_terms(index_obs, .opal_engine(p, inputs)$vulnerable, p, inputs)
+    sum(terms) - RTMB::dnorm(p$u, 0, re_sd, log = TRUE)
   }
-  data.frame(residual = residual, include = chosen,
-             reason = ifelse(chosen, "", "not chosen"))
+  .opal_index_residuals(inputs, c(t$parameters, list(u = 0)),
+                        data.frame(fleet = fleet, year = year), fleets, years,
+                        objective)[c("residual", "include", "reason")]
 }
 
 # Setup's message for Dirichlet compositions with empty bins. `samples`: one list per
@@ -346,28 +354,13 @@ s300_dirichlet_setup <- function(samples) {
     type = "length", fleet = vapply(samples, `[[`, "", "fleet")))
 }
 
-# STAND-IN. One-step-ahead residuals of index values whose log prediction is `mu` + u, with one
+# One-step-ahead residuals of index values whose log prediction is `mu` + u, with one
 # random effect u ~ N(0, re_sd) and observation SD `sd`: the index density inside an
 # RTMB model, as the engine runs it.
 # `lambda`: the weight of the index; NA values at lambda 0.
 s300_index_residuals <- function(logvalue, sd, mu = 0, re_sd = 1, lambda = 1) {
-  if (lambda == 0) return(rep(NA_real_, length(logvalue)))
-  sd <- sd / sqrt(lambda)
-  data <- list(y = logvalue)
-  f <- function(par) {
-    y <- data$y
-    y <- RTMB::OBS(y)
-    nll <- -RTMB::dnorm(par$u, 0, re_sd, log = TRUE)
-    sigma <- if (s300_broken("resid_index_wrong_sd")) sd * 1.1 else sd
-    nll - sum(RTMB::dnorm(y, mu + par$u, sigma, log = TRUE))
-  }
-  environment(f) <- list2env(list(data = data, mu = mu, sd = sd, re_sd = re_sd,
-                                  s300_broken = s300_broken), parent = globalenv())
-  obj <- RTMB::MakeADFun(f, list(u = 0), random = "u", silent = TRUE)
-  if (s300_broken("resid_index_unconditional")) return((logvalue - mu) / sqrt(sd^2 + re_sd^2))
-  obj$fn(obj$par)
-  RTMB::oneStepPredict(obj, observation.name = "y", method = "oneStepGaussianOffMode",
-                       trace = FALSE)$residual
+  s300_index_osa(logvalue, sd, mu, "index", seq_along(logvalue), re_sd = re_sd,
+                 lambda = lambda)$residual
 }
 
 # Configurations (these call opal) -----------------------------------------------------
