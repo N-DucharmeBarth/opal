@@ -2064,3 +2064,153 @@ test_that("random effects: an evaluation that fails blanks its cell and no other
   # Continuous data have the observed value only.
   s300_check_failed(s300_three("dirichlet", 3, s300_dir_x), 3, 2, 0.4, "dirichlet")
 })
+
+# Index residuals where the mean bends ---------------------------------------------------
+# u ~ N(0, 1), log index y ~ N(m(u), sd^2) with a mean m that cannot go below a floor, sd
+# small against the bend. Two references, both on grids written here. Exact: P(Y <= y) is
+# the integral over u. Laplace: what an exact summation of RTMB's Laplace densities gives,
+# f(y) = exp(-g(u*)) / sqrt(g''(u*)), g = -log of the joint density and u* its minimum. The
+# code may differ from the exact value by what Laplace differs from it and 0.05 more, and
+# from the Laplace value by 0.01.
+
+s300_grid_u <- seq(-9, 9, by = 2e-4)
+
+# `past`: list(y, m) of the value before, or NULL; `m`: a function of u.
+s300_bent_exact <- function(y, sd, m, past = NULL) {
+  log_w <- -s300_grid_u^2 / 2
+  if (!is.null(past)) log_w <- log_w + dnorm(past$y, past$m(s300_grid_u), sd, log = TRUE)
+  w <- exp(log_w - max(log_w))
+  mean <- m(s300_grid_u)
+  low <- sum(w * pnorm((y - mean) / sd)) / sum(w)
+  up <- sum(w * pnorm((y - mean) / sd, lower.tail = FALSE)) / sum(w)
+  if (low < up) qnorm(low) else -qnorm(up)
+}
+# The value with a given exact residual.
+s300_bent_value <- function(z, sd, m, past = NULL) {
+  uniroot(function(y) s300_bent_exact(y, sd, m, past) - z, c(-4, 9), tol = 1e-7)$root
+}
+s300_bent_laplace <- function(y, sd, m, past = NULL) {
+  u <- seq(-9, 9, by = 1e-3)
+  m1 <- splinefun(u, m(u), method = "natural")
+  m2 <- if (is.null(past)) NULL else splinefun(u, past$m(u), method = "natural")
+  prior <- u^2 / 2
+  if (!is.null(past)) prior <- prior + (past$y - past$m(u))^2 / (2 * sd^2)
+  # From where the density is nothing to where it is nothing, finer than the bend.
+  bottom <- min(m(-8.5), y) - 9 * sd
+  top <- max(y + 9 * sd, m(6.5))
+  at <- sort(unique(c(seq(bottom, top, by = sd / 8), y)))
+  # u* for all `at` at once: from the best of a coarse grid, then Newton.
+  coarse <- seq(-9, 9, by = 0.01)
+  g <- outer(at, m1(coarse), "-")^2 / (2 * sd^2)
+  g <- sweep(g, 2L, prior[seq(1L, length(u), by = 10L)], "+")
+  v <- coarse[max.col(-g, ties.method = "first")]
+  for (step in 1:5) {
+    d1 <- m1(v, 1)
+    off <- m1(v) - at
+    slope <- v + off * d1 / sd^2
+    curve <- 1 + (d1^2 + off * m1(v, 2)) / sd^2
+    if (!is.null(past)) {
+      e1 <- m2(v, 1)
+      behind <- m2(v) - past$y
+      slope <- slope + behind * e1 / sd^2
+      curve <- curve + (e1^2 + behind * m2(v, 2)) / sd^2
+    }
+    v <- v - slope / curve
+  }
+  stopifnot(curve > 0, abs(slope / curve) < 1e-4)
+  nll <- v^2 / 2 + (at - m1(v))^2 / (2 * sd^2) + log(curve) / 2
+  if (!is.null(past)) nll <- nll + (past$y - m2(v))^2 / (2 * sd^2)
+  f <- exp(min(nll) - nll)
+  area <- diff(at) * (head(f, -1) + tail(f, -1)) / 2
+  k <- which(at == y)
+  low <- sum(area[seq_len(k - 1L)])
+  up <- sum(area) - low
+  if (k <= length(area)) up <- sum(area[k:length(area)])
+  stopifnot(f[1L] < 1e-12, f[length(f)] < 1e-6)
+  if (low < up) qnorm(low / (low + up)) else -qnorm(up / (low + up))
+}
+s300_check_bent <- function(got, exact, laplace, label) {
+  text <- sprintf("%s: %.3f, exact %.3f, Laplace %.3f", label, got, exact, laplace)
+  expect_true(is.finite(got) && abs(got - exact) <= 0.05 + abs(laplace - exact),
+              label = paste("near exact;", text))
+  expect_true(is.finite(got) && abs(got - laplace) <= 0.01, label = paste("Laplace;", text))
+}
+
+s300_floor <- function(u) log(0.2 + 0.8 * exp(1.4 * u))
+
+test_that("bent mean: the references agree where the mean is straight", {
+  # y ~ N(u, sd^2 ), u ~ N(0, 1): exact and Laplace are both qnorm of N(0, 1 + sd^2).
+  for (y in c(-4, 0.3, 4)) {
+    want <- y / sqrt(1 + 0.05^2)
+    s300_equal(s300_bent_exact(y, 0.05, identity), want, 1e-4)
+    expect_lt(abs(s300_bent_laplace(y, 0.05, identity) - want), 1e-3)
+  }
+})
+
+# The ordinary suite has one value at SD 0.02 with exact residuals 0 and 1, and the stock at
+# SD 0.02 with 0. OPAL_EXTENDED_TESTS=true adds: -4, -1 and 4 and SD 0.05 for one value,
+# pairs (the second value given the first) and the other residuals of the stock: about 10 s
+# without them, 40 s with them.
+s300_extended <- function() identical(Sys.getenv("OPAL_EXTENDED_TESTS"), "true")
+
+# One value of one observation under s300_floor().
+s300_check_one <- function(sd, z) {
+  y <- s300_bent_value(z, sd, s300_floor)
+  got <- s300_index_bent(y, sd, function(u) exp(log(0.2 + 0.8 * exp(1.4 * u))))
+  s300_check_bent(got, z, s300_bent_laplace(y, sd, s300_floor),
+                  paste("sd", sd, "residual", z))
+}
+
+# The stock of s300_index_stock(): the deviation is 1.4 u, the walk tabulated once.
+s300_check_stock <- function(sd, residuals) {
+  stock <- s300_index_stock(sd)
+  u <- seq(-9, 9, by = 0.05)
+  table <- splinefun(u, stock$log_mean(1.4 * u), method = "natural")
+  s300_equal(table(c(-2.02, 0.02, 2.02)), stock$log_mean(1.4 * c(-2.02, 0.02, 2.02)), 1e-6)
+  # A floor far below the middle, as above.
+  expect_lt(table(-9) - table(0), log(0.3))
+  m <- function(v) table(v) - table(0)                       # near 0, for the grids
+  for (z in residuals) {
+    y <- s300_bent_value(z, sd, m)
+    s300_check_bent(stock$residual(y + table(0)), z, s300_bent_laplace(y, sd, m),
+                    paste("stock, sd", sd, "residual", z))
+  }
+}
+
+test_that("index residuals where one value's mean bends at a floor", {
+  for (z in c(0, 1)) s300_check_one(0.02, z)
+})
+
+test_that("index residuals where the mean bends, through the whole engine", {
+  s300_check_stock(0.02, 0)
+})
+
+test_that("index residuals where the mean bends: more values of one observation", {
+  skip_if_not(s300_extended(), "Extended tests only.")
+  for (z in c(-4, -1, 4)) s300_check_one(0.02, z)
+  for (z in c(-4, -1, 0, 1, 4)) s300_check_one(0.05, z)
+})
+
+test_that("index residuals where the mean bends: the second value given the first", {
+  skip_if_not(s300_extended(), "Extended tests only.")
+  V <- function(u) rep(1, 2) * (0.2 + 0.8 * exp(1.4 * u))
+  for (sd in c(0.02, 0.05)) {
+    for (z in list(c(-1, 1), c(1, -1), c(-1, -4), c(0, 4))) {
+      first <- s300_bent_value(z[1], sd, s300_floor)
+      past <- list(y = first, m = s300_floor)
+      second <- s300_bent_value(z[2], sd, s300_floor, past)
+      got <- s300_index_bent(c(first, second), sd, V)
+      label <- paste("sd", sd, "residuals", z[1], z[2])
+      s300_check_bent(got[1], z[1], s300_bent_laplace(first, sd, s300_floor),
+                      paste(label, "first"))
+      s300_check_bent(got[2], z[2], s300_bent_laplace(second, sd, s300_floor, past),
+                      paste(label, "second"))
+    }
+  }
+})
+
+test_that("index residuals where the mean bends: more of the whole engine", {
+  skip_if_not(s300_extended(), "Extended tests only.")
+  s300_check_stock(0.02, c(-4, -1, 1, 4))
+  s300_check_stock(0.05, c(-4, -1, 0, 1, 4))
+})
