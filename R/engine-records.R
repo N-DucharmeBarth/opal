@@ -251,17 +251,30 @@
   }
 }
 
-# A message that counts the empty bins of the Dirichlet samples, by fleet and type. A
-# Dirichlet reads the constant put there as a measurement (ENGINE-SPEC 13.1, 2026-12-24).
-.opal_engine_message_empty <- function(records, samples) {
+# Empty bins of the Dirichlet samples that count, by fleet and type; `lik` has the likelihood
+# row of each sample. The density of a proportion of 0 is infinite or 0, so without a constant
+# the objective has no value: an error. With one, a message: a Dirichlet reads the constant put
+# there as a measurement (ENGINE-SPEC 13.1, 2026-12-24).
+.opal_engine_message_empty <- function(records, samples, lik) {
   empty <- vapply(records, function(x) x$empty %||% 0L, 1L)
-  k <- vapply(records, `[[`, 1L, "sample")[empty > 0]
-  if (!length(k)) return(invisible(NULL))
-  count <- tapply(empty[empty > 0], paste0(samples$type[k], " samples of '", samples$fleet[k], "'"),
-                  sum)
+  sample <- vapply(records, `[[`, 1L, "sample")
+  none <- lik$add_to_comp[sample] == 0
+  counted <- empty > 0 & lik$lambda[sample] != 0
+  count <- function(k) {
+    text <- paste0(samples$type[sample[k]], " samples of '", samples$fleet[sample[k]], "'")
+    n <- tapply(empty[k], text, sum)
+    .opal_enumerate(paste(n, "in the", names(n)), 10L)
+  }
+  if (any(counted & none)) {
+    .opal_abort("setup_dirichlet_zero", paste0(
+      "Dirichlet compositions have empty bins and add_to_comp is 0: ", count(counted & none),
+      ". The likelihood of a proportion of 0 is not finite. Set add_to_comp above 0, or pool ",
+      "the bins with min_size and max_size (tails = \"accumulate\") or wider bins."))
+  }
+  if (!any(counted)) return(invisible(NULL))
   .opal_inform("setup_dirichlet_empty", paste0(
     "Dirichlet compositions have empty bins, which get the constant add_to_comp: ",
-    .opal_enumerate(paste(count, "in the", names(count)), 10L), ". The Dirichlet reads it as a ",
+    count(counted), ". The Dirichlet reads it as a ",
     "measured proportion, so the weight of these samples depends on it. Pool the tails with ",
     "min_size and max_size (tails = \"accumulate\") or use wider bins, or choose add_to_comp ",
     "knowing this."))
@@ -333,7 +346,7 @@
     .opal_engine_message_outside(s[k, , drop = FALSE], lik[k, , drop = FALSE], fish[k], inside[k])
   }
 
-  .opal_engine_message_empty(records, s)
+  .opal_engine_message_empty(records, s, lik)
   i <- vapply(records, `[[`, 1L, "sample")
   n <- vapply(records, function(x) as.numeric(x$n), 1)
   obs <- lapply(records, `[[`, "obs")

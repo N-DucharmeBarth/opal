@@ -170,7 +170,7 @@ test_that("two indices with their own catchability, creep, hyperstability and ex
   tables <- list(
     index_records = data.frame(
       index = c("x", "x", "y", "x", "y"), sd_log = c(0.1, 0.2, 0.3, 0.4, 0.5), lambda = 1,
-      creep_step = c(0, 1, 0, 2, 1), creep = c(1L, 1L, NA, 1L, NA),
+      creep_step = c(0, 1, 0, 2, 1), creep = c(1L, 1L, NA, 1L, NA), obs = 1:5,
       hyperstability = c(NA, NA, 1L, NA, 1L), extra_sd = c(NA, NA, 2L, NA, 2L),
       catchability = c(1L, 1L, 2L, 1L, 2L)),
     versions = data.frame(quantity = "catchability", form = "estimated", name = c("q1", "q2")),
@@ -184,7 +184,7 @@ test_that("two indices with their own catchability, creep, hyperstability and ex
   # x: q 10, creep 0.5 per step, no other; y: q 3, V squared.
   expect_equal(exp(got$mean), c(10, 10 * 1.5 * 2, 3 * 9, 10 * 2 * 4, 3 * 25), tolerance = 1e-14)
   expect_equal(got$sd, c(0.1, 0.2, sqrt(0.09 + 0.09), 0.4, sqrt(0.25 + 0.09)), tolerance = 1e-14)
-  # Centred: divided by the mean of the rows of the same version.
+  # Centred: divided by the mean of the rows of the index with the same version.
   tables$options$catchability_unit <- "centred"
   x <- c(1, 3, 8)
   y <- c(9, 25)
@@ -327,6 +327,17 @@ test_that("setup says which Dirichlet samples have empty bins", {
   expect_message(.opal_engine_inputs(old), "5 in the length samples of 'a' and 5 in the",
                  class = "opal_setup_dirichlet_empty")
   expect_false("setup_dirichlet_empty" %in% setup_quiet(old)$messages$id)
+  # A constant of 0 there is an error under both presets, on both engines; with a weight of 0
+  # the samples do not count, and there is nothing to say.
+  k <- old$likelihood$component == "length_composition"
+  old$likelihood$add_to_comp[k] <- 0
+  for (preset in c("default", "legacy")) {
+    old$settings$value[old$settings$setting == "preset"] <- list(preset)
+    expect_error(engine_quiet(opal_setup(old)), "add_to_comp is 0: 5 in the length samples of 'a'")
+  }
+  old$likelihood$lambda[k] <- 0
+  expect_no_message(suppressWarnings(.opal_engine_inputs(old)),
+                    class = "opal_setup_dirichlet_empty")
 })
 
 test_that("a Dirichlet-multinomial with tiny concentrations puts the fish in bins as p says", {

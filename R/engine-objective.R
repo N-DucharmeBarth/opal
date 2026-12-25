@@ -32,8 +32,9 @@
 # Indices ------------------------------------------------------------------------------
 
 # The log prediction and the SD of each row of `index_records`; `vulnerable` is the walk's.
-# Under `catchability_unit` "centred" the log of the mean prediction of the rows that use one
-# version of catchability is taken off before q is added (R37).
+# Under `catchability_unit` "centred" the log of the mean prediction of the rows of an index
+# that use one version of catchability is taken off before q is added (R37); two indices that
+# share a version are centred apart.
 .opal_index_expected <- function(vulnerable, parameters, inputs) {
   "[<-" <- ADoverload("[<-")
   r <- inputs$index_records
@@ -49,9 +50,10 @@
   tau <- value("log_cpue_tau", r$extra_sd, 0)
   log_pred <- log(1 + creep * r$creep_step) + omega * log(vulnerable)
   centred <- identical(inputs$options$catchability_unit, "centred")
-  for (v in unique(r$catchability)) {
-    k <- which(r$catchability == v)
-    log_q <- .opal_engine_version_values(v, parameters, inputs)$par$log_cpue_q
+  group <- .opal_key(r$index, r$catchability)
+  for (g in unique(group)) {
+    k <- which(group == g)
+    log_q <- .opal_engine_version_values(r$catchability[k[1L]], parameters, inputs)$par$log_cpue_q
     if (centred) log_pred[k] <- log_pred[k] - log(mean(exp(log_pred[k])))
     log_pred[k] <- log_pred[k] + log_q
   }
@@ -69,7 +71,7 @@
   expected <- .opal_index_expected(vulnerable, parameters, inputs)
   # Residuals: .opal_predict_index() gives RTMB the shifted observations.
   shift <- if (inherits(index_obs, "osa")) .opal_index_shift else 0
-  .opal_normal_terms(index_obs, expected$mean + shift, expected$sd, r$lambda)
+  .opal_normal_terms(index_obs[r$obs], expected$mean + shift, expected$sd, r$lambda)
 }
 
 # The residuals of the indices of a model at `parameters`, fixed and random, with the SD that
@@ -83,20 +85,22 @@
                                    inputs)
   d <- indices[r$row, , drop = FALSE]
   chosen <- (is.null(fleets) | d$fleet %in% fleets) & (is.null(years) | d$year %in% years)
+  observed <- inputs$index_obs[r$obs]
   reason <- ifelse(r$lambda == 0, "lambda = 0", ifelse(chosen, "", "not calculated"))
   k <- which(reason == "")
   z <- rep(NA_real_, nrow(r))
   if (length(inputs$random) && length(k)) {
     object <- .opal_engine_object(inputs, objective, parameters, silent = TRUE)
-    q <- .opal_predict_index(object, k, which(reason == "not calculated"))
+    k <- k[order(r$obs[k])]
+    q <- .opal_predict_index(object, r$obs[k], r$obs[reason == "not calculated"])
     z[k] <- q$residual
     reason[k] <- q$reason
   } else {
-    z[k] <- ((inputs$index_obs - expected$mean) / expected$sd * sqrt(r$lambda))[k]
+    z[k] <- ((observed - expected$mean) / expected$sd * sqrt(r$lambda))[k]
     reason[k[!is.finite(z[k])]] <- .opal_reason$nonfinite
   }
   z[reason != ""] <- NA
-  data.frame(index = r$index, fleet = d$fleet, year = d$year, observed = exp(inputs$index_obs),
+  data.frame(index = r$index, fleet = d$fleet, year = d$year, observed = exp(observed),
              predicted = exp(expected$mean), residual = z, include = reason == "",
              reason = reason)
 }
