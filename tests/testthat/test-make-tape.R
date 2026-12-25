@@ -1,5 +1,5 @@
 # What the tapes built from an opal_obj share (.opal_make_tape(), #301): prior
-# weights from the object's map, and the object's `makeadfun_args`.
+# weights from the object's map, the object's `makeadfun_args`, and the values given.
 
 test_that("a phase tape takes mapped-only prior weights from the object's map", {
   x <- small_opal_object()
@@ -34,4 +34,24 @@ test_that("the object's, a phase's and the joint MCMC tape get makeadfun_args", 
   suppressMessages(expect_warning(opal_mcmc(x, sampler = capture), "captured"))
   expect_length(captured$random, 0L)
   expect_identical(captured$maxit, 7)
+})
+
+test_that("the joint MCMC tape of a fitted object starts at the fit, not at the start values", {
+  x <- suppressWarnings(suppressMessages(opal_fit(small_opal_object(random = TRUE), check = FALSE)))
+  start <- NULL
+  capture <- function(obj, ...) {
+    start <<- obj$env$last.par.best
+    stop("captured")
+  }
+  suppressMessages(expect_warning(opal_mcmc(x, sampler = capture), "captured"))
+  estimated <- c(unique(names(x$fit$opt$par)), x$random)
+  for (name in estimated) {
+    expect_equal(unname(start[names(start) == name]), as.vector(x$fit$parameters[[name]]),
+                 tolerance = 1e-8)
+  }
+  # The fit is away from the start values, so the two cannot be confused.
+  moved <- vapply(estimated, function(name) {
+    max(abs(x$fit$parameters[[name]] - x$parameters[[name]]))
+  }, numeric(1L))
+  expect_gt(max(moved), 0.01)
 })
