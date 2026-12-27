@@ -66,10 +66,12 @@ those assigned to coding agents, should be self-contained, with:
 - **`dev`** is the active development branch.
 
 Releases on `main` are numbered 0.2.4, then 0.3.0. `dev` uses 9000 and
-up as the third part: 0.2.9000 while it is under development, then
-0.2.9001, 0.2.9002 and so on for pre-releases tagged from `dev`. So
-`dev` always counts as newer than a 0.2 release and older than 0.3.0. Do
-not change the version in a feature pull request.
+up as the third part. Even numbers are development versions, odd numbers
+are pre-releases tagged from `dev`: 0.2.9000 was development, 0.2.9001
+the first pre-release, 0.2.9002 is development again, and 0.2.9003 would
+be the next pre-release. The pull request after a pre-release raises the
+number. So `dev` always counts as newer than a 0.2 release and older
+than 0.3.0. Do not change the version in a feature pull request.
 
 Create a feature branch from `dev` and open pull requests against `dev`.
 Keep each pull request focused on one change. A pull request should:
@@ -698,6 +700,23 @@ AMD EPYC 9V74 for both jobs). Against the 2026-11-04 baseline:
 
 The `benchmark` run on the PR itself is the A/B check of `dev` against
 the branch on R 4.6.2.
+
+#### Baseline refresh of 2026-12-25 (end of stage 1a)
+
+All rows were measured again on `dev` ca85ff29 (run
+[51818380145](https://github.com/N-DucharmeBarth-NOAA/opal/actions/runs/51818380145),
+memory job on AMD EPYC 7763). Against the baseline before it:
+
+- instruction counts (ratios 0.999-1.004), tape sizes, and the
+  evaluations of the Opakapaka and IO YFT fits are the same;
+- `bet_fit` has other counts and times, because it measures a real fit
+  now;
+- `io_yft_setup` allocates 26% less, `io_yft_config` 60% less and
+  `opaka_setup` 14% less; no case allocates over 4% more;
+- peak RSS is 0.82 to 1.10 times what it was;
+- the committed time of `io_yft_makeadfun` is 1.58 times what it was.
+  That is the runner: on one machine, opal 0.1.5 (eee199ae) and ca85ff29
+  both take 13 to 17 s.
 
 #### Known limitations
 

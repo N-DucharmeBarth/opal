@@ -13,7 +13,7 @@
 
     <a class="navbar-brand me-2" href="index.html">opal</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">0.2.9001</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">0.2.9002</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -89,7 +89,7 @@
 <strong><code>main</code></strong> is the stable release branch.</li>
 <li>
 <strong><code>dev</code></strong> is the active development branch.</li>
-</ul><p>Releases on <code>main</code> are numbered 0.2.4, then 0.3.0. <code>dev</code> uses 9000 and up as the third part: 0.2.9000 while it is under development, then 0.2.9001, 0.2.9002 and so on for pre-releases tagged from <code>dev</code>. So <code>dev</code> always counts as newer than a 0.2 release and older than 0.3.0. Do not change the version in a feature pull request.</p>
+</ul><p>Releases on <code>main</code> are numbered 0.2.4, then 0.3.0. <code>dev</code> uses 9000 and up as the third part. Even numbers are development versions, odd numbers are pre-releases tagged from <code>dev</code>: 0.2.9000 was development, 0.2.9001 the first pre-release, 0.2.9002 is development again, and 0.2.9003 would be the next pre-release. The pull request after a pre-release raises the number. So <code>dev</code> always counts as newer than a 0.2 release and older than 0.3.0. Do not change the version in a feature pull request.</p>
 <p>Create a feature branch from <code>dev</code> and open pull requests against <code>dev</code>. Keep each pull request focused on one change. A pull request should:</p>
 <ol style="list-style-type: decimal"><li>describe what changed and why, and link the relevant issue;</li>
 <li>state whether model numerics change, and if so follow the regeneration protocol below;</li>
@@ -356,6 +356,17 @@
 <li>committed wall times differ by CPU (Intel Xeon 8370C before) and remain reference values only.</li>
 </ul><p>The <code>benchmark</code> run on the PR itself is the A/B check of <code>dev</code> against the branch on R 4.6.2.</p>
 </div>
+<div class="section level4">
+<h4 id="baseline-refresh-of-2026-12-25-end-of-stage-1a">Baseline refresh of 2026-12-25 (end of stage 1a)<a class="anchor" aria-label="anchor" href="#baseline-refresh-of-2026-12-25-end-of-stage-1a"></a></h4>
+<p>All rows were measured again on <code>dev</code> ca85ff29 (run <a href="https://github.com/N-DucharmeBarth-NOAA/opal/actions/runs/51818380145" class="external-link">51818380145</a>, memory job on AMD EPYC 7763). Against the baseline before it:</p>
+<ul><li>instruction counts (ratios 0.999-1.004), tape sizes, and the evaluations of the Opakapaka and IO YFT fits are the same;</li>
+<li>
+<code>bet_fit</code> has other counts and times, because it measures a real fit now;</li>
+<li>
+<code>io_yft_setup</code> allocates 26% less, <code>io_yft_config</code> 60% less and <code>opaka_setup</code> 14% less; no case allocates over 4% more;</li>
+<li>peak RSS is 0.82 to 1.10 times what it was;</li>
+<li>the committed time of <code>io_yft_makeadfun</code> is 1.58 times what it was. That is the runner: on one machine, opal 0.1.5 (eee199ae) and ca85ff29 both take 13 to 17 s.</li>
+</ul></div>
 <div class="section level4">
 <h4 id="known-limitations">Known limitations<a class="anchor" aria-label="anchor" href="#known-limitations"></a></h4>
 <ul><li>
