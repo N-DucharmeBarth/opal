@@ -148,8 +148,8 @@ opal_compare(`one phase` = one, `two phases` = two, parameters = TRUE)
 #>              TRUE         TRUE        2        1            2         target
 #>              TRUE         TRUE        2        2            2         target
 #>  max_gradient_opt max_gradient_kkt n_kkt_masked elapsed_build elapsed_total
-#>       2.61280e-12      2.61280e-12            0         0.978         1.545
-#>       6.24192e-12      6.24192e-12            0         0.492         1.568
+#>       2.61280e-12      2.61280e-12            0         0.974         1.536
+#>       6.24192e-12      6.24192e-12            0         0.496         1.569
 #>  fn_evals gr_evals attach_retried max_abs_par_diff largest_diff
 #>       239      145          FALSE      0.00000e+00         <NA>
 #>       274      191          FALSE      1.55431e-15   rdev_y[73]
