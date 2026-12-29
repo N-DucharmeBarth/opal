@@ -9,6 +9,8 @@
 # summary with R-CMD-check of the same Sunday, which uses renv.lock.
 # GitHub runs a schedule only from the default branch, main.
 on:
+  push:
+    branches: [tmp-newest-packages-run]
   schedule:
     # Two hours after R-CMD-check, which fills the package cache.
     - cron: '0 13 * * 0'
@@ -31,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [main, dev]
+        ref: [9e5a958780c80290d8f77d455667f9fb64996523, 07db2d7164e5b0efd746a0b2741aadc2c57347b1]
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
