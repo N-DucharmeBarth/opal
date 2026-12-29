@@ -336,6 +336,7 @@ assessment <- opal_fit(assessment)
 #> Warning: The fit check failed; results are retained.
 summary(assessment)
 #> <opal_obj> fitted
+#> Engine: 0.2.0 (opal_model_contract_v6)
 #> Active parameters: 127 
 #> Objective: 1832.412 
 #> Fit check: failed  | MCMC check: not run 
@@ -349,10 +350,10 @@ assessment$validation$fit
 #> [1] 0
 #> 
 #> $metrics$max_gradient
-#> [1] 0.001700365
+#> [1] 0.005092769
 #> 
 #> $metrics$max_gradient_kkt
-#> [1] 0.001700365
+#> [1] 0.005092769
 #> 
 #> $metrics$kkt_masked
 #> character(0)
@@ -407,10 +408,10 @@ assessment$validation$fit
 #> [1] 0
 #> 
 #> $metrics$biology$metrics$max_harvest
-#> [1] 0.09746106
+#> [1] 0.09746117
 #> 
 #> $metrics$biology$metrics$max_relative_catch_error
-#> [1] 6.704799e-10
+#> [1] 6.704807e-10
 #> 
 #> 
 #> 
@@ -426,7 +427,7 @@ assessment$validation$fit
 #> [1] "5f989327ca55f123db8a5ceab46e46ee"
 #> 
 #> $identity$fit
-#> [1] "2285177b8c676f79af109ab2140b069c"
+#> [1] "0e05981934eb0d6a6ecd2fc37bcc36f2"
 #> 
 #> 
 #> $version
@@ -450,10 +451,10 @@ assessment$validation$fit
 #> 
 #> 
 #> $checked_at
-#> [1] "2026-12-28 15:24:38 UTC"
+#> [1] "2026-12-29 08:18:06 UTC"
 #> 
 #> $payload_id
-#> [1] "d5d0f07dfb93e401011f4273c511a83f"
+#> [1] "d9a0f6115fa009130db3744768ddf255"
 #> 
 # }
 ```
