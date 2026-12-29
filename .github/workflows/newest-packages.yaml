@@ -21,7 +21,7 @@ name: newest-packages
 permissions: read-all
 
 concurrency:
-  group: newest-packages-${{ github.ref }}
+  group: newest-packages-${{ github.ref }}-main
 
 jobs:
   newest-packages:
@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [9e5a958780c80290d8f77d455667f9fb64996523, 07db2d7164e5b0efd746a0b2741aadc2c57347b1]
+        ref: [9e5a958780c80290d8f77d455667f9fb64996523]
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
