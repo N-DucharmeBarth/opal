@@ -665,15 +665,14 @@
   sum(output[1L, ]) / sum(output)
 }
 
-# opal_setup() calls this when the new engine is the default (#301, part D): until then its
-# models run by default on the engine of 0.2.0, where the youngest class counts.
+# Said by opal_setup() for a model of this engine; in that of 0.2.0 the youngest class counts.
 .opal_engine_spawning_message <- function(inputs) {
   share <- .opal_engine_youngest_spawning(inputs)
   if (share > 0.001) {
     .opal_inform("setup_spawning_youngest", sprintf(paste(
       "Fish do not spawn in the step in which they recruit: the youngest age class, %s%% of",
       "the unfished spawning output at the starting values, is left out of B0 and of spawning",
-      "output. Shorter time steps (`dt`) leave out less."), format(signif(100 * share, 2))))
+      "output. Shorter time steps (`dt`) leave out less."), if (share > 0.995) "over 99" else format(signif(100 * share, 2))))
   }
   invisible(share)
 }
