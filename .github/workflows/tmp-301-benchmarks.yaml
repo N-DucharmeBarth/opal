@@ -1,0 +1,88 @@
+# THROWAWAY (#301): hosted runs of the new benchmark cases. Never part of a pull request.
+name: tmp-301-benchmarks
+on:
+  push:
+    branches: [tmp-301-benchmarks-runs]
+permissions:
+  contents: read
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  OPAL_BENCHMARK: "true"
+  OPAL_BENCHMARK_ROOT: ${{ github.workspace }}
+  OPAL_BENCHMARK_OUT: ${{ github.workspace }}/benchmark-out
+  OPAL_BENCHMARK_FULL_FITS: "true"
+  OPAL_BENCHMARK_LIBRARY: ${{ github.workspace }}/../opal-head-lib
+  OPAL_BENCHMARK_BASE_LIBRARY: ${{ github.workspace }}/../opal-base-lib
+  OPAL_BENCHMARK_HEAD_LIBRARY: ${{ github.workspace }}/../opal-head-lib
+jobs:
+  ab:
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [equal-1, equal-2, equal-3, equal-4, equal-5, equal-6, slow]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      OPAL_BENCHMARK_LAYER: timing-ab
+      OPAL_BENCHMARK_TIMING_PROFILE: ${{ matrix.run == 'slow' && 'smoke' || 'full' }}
+      OPAL_BENCHMARK_ROUNDS: "5"
+      OPAL_BENCHMARK_CASES: ${{ matrix.run != 'slow' && 'opaka_fn,opaka_gr,io_yft_fn,io_yft_gr,io_yft_setup,opaka_setup,opaka_walk_fn,opaka_walk_gr,io_yft_walk_gr,opaka_random_walk_gr,io_yft_walk_makeadfun,opaka_walk_makeadfun' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-opal-env
+      - name: Install
+        run: |
+          mkdir -p "$OPAL_BENCHMARK_BASE_LIBRARY" "$OPAL_BENCHMARK_HEAD_LIBRARY" "$OPAL_BENCHMARK_OUT"
+          R CMD INSTALL --library="$OPAL_BENCHMARK_BASE_LIBRARY" .
+          if [ "${{ matrix.run }}" = slow ]; then Rscript --vanilla dev/tmp-slow-engine.R; fi
+          R CMD INSTALL --library="$OPAL_BENCHMARK_HEAD_LIBRARY" .
+      - name: Measure
+        run: lscpu | grep 'Model name'; Rscript dev/run-benchmark-ab.R
+      - name: Results in the log
+        if: always()
+        run: echo RESULTS; cat "$OPAL_BENCHMARK_OUT/results.csv"; echo ROUNDS; grep median_seconds "$OPAL_BENCHMARK_OUT/rounds.csv"; echo END
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ab-${{ matrix.run }}
+          path: benchmark-out/
+  baseline:
+    strategy:
+      fail-fast: false
+      matrix:
+        layer: [memory, instructions]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    env:
+      OPAL_BENCHMARK_LAYER: ${{ matrix.layer }}
+      OPAL_BENCHMARK_UPDATE: "true"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-opal-env
+      - name: Install
+        run: |
+          mkdir -p "$OPAL_BENCHMARK_LIBRARY" "$OPAL_BENCHMARK_OUT"
+          R CMD INSTALL --library="$OPAL_BENCHMARK_LIBRARY" .
+          if [ "$OPAL_BENCHMARK_LAYER" = instructions ]; then
+            sudo apt-get update -y; sudo apt-get install -y --no-install-recommends valgrind; fi
+      - name: Measure
+        run: |
+          lscpu | grep 'Model name'
+          if [ "$OPAL_BENCHMARK_LAYER" = instructions ]; then Rscript dev/run-benchmark-instructions.R
+          else Rscript -e 'testthat::test_local(filter = "benchmark-models", stop_on_failure = FALSE)'; fi
+      - name: Results in the log
+        if: always()
+        run: |
+          cd "$OPAL_BENCHMARK_OUT"; echo RESULTS; cat results.csv
+          for f in baseline.rds instructions.rds; do if [ -f $f ]; then echo "BASE64 $f"; base64 -w 0 $f; echo; fi; done; echo END
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: baseline-${{ matrix.layer }}
+          path: benchmark-out/
