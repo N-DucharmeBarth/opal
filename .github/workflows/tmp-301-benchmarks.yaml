@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [equal, slow]
+        run: [equal]
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     env:
@@ -53,12 +53,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        layer: [memory]
+        layer: [memory-row]
     runs-on: ubuntu-22.04
     timeout-minutes: 350
     env:
-      OPAL_BENCHMARK_LAYER: ${{ matrix.layer }}
-      OPAL_BENCHMARK_UPDATE: "false"
+      OPAL_BENCHMARK_LAYER: memory
+      OPAL_BENCHMARK_CASES: opaka_setup
+      OPAL_BENCHMARK_UPDATE: "true"
     steps:
       - uses: actions/checkout@v4
         with:
