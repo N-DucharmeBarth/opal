@@ -17,49 +17,16 @@ env:
   OPAL_BENCHMARK_BASE_LIBRARY: ${{ github.workspace }}/../opal-base-lib
   OPAL_BENCHMARK_HEAD_LIBRARY: ${{ github.workspace }}/../opal-head-lib
 jobs:
-  ab:
-    strategy:
-      fail-fast: false
-      matrix:
-        run: [equal]
-    runs-on: ubuntu-22.04
-    timeout-minutes: 90
-    env:
-      OPAL_BENCHMARK_LAYER: timing-ab
-      OPAL_BENCHMARK_TIMING_PROFILE: smoke
-      OPAL_BENCHMARK_ROUNDS: "5"
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-opal-env
-      - name: Install
-        run: |
-          mkdir -p "$OPAL_BENCHMARK_BASE_LIBRARY" "$OPAL_BENCHMARK_HEAD_LIBRARY" "$OPAL_BENCHMARK_OUT"
-          R CMD INSTALL --library="$OPAL_BENCHMARK_BASE_LIBRARY" .
-          if [ "${{ matrix.run }}" = slow ]; then Rscript --vanilla dev/tmp-slow-engine.R; fi
-          R CMD INSTALL --library="$OPAL_BENCHMARK_HEAD_LIBRARY" .
-      - name: Measure
-        run: lscpu | grep 'Model name'; Rscript dev/run-benchmark-ab.R
-      - name: Results in the log
-        if: always()
-        run: echo RESULTS; cat "$OPAL_BENCHMARK_OUT/results.csv"; echo ROUNDS; grep median_seconds "$OPAL_BENCHMARK_OUT/rounds.csv"; echo END
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ab-${{ matrix.run }}
-          path: benchmark-out/
   baseline:
     strategy:
       fail-fast: false
       matrix:
-        layer: [memory-row]
+        layer: [memory]
     runs-on: ubuntu-22.04
     timeout-minutes: 350
     env:
       OPAL_BENCHMARK_LAYER: memory
-      OPAL_BENCHMARK_CASES: opaka_setup
-      OPAL_BENCHMARK_UPDATE: "true"
+      OPAL_BENCHMARK_UPDATE: "false"
     steps:
       - uses: actions/checkout@v4
         with:
