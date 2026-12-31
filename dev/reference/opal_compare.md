@@ -28,13 +28,16 @@ print(x, ...)
 - what:
 
   Column groups: `"fit"` and/or `"diagnostics"`, or `"phases"` on its
-  own for one row per fit and phase. See Details.
+  own for one row per fit and phase; `"objective"` for the terms of the
+  objective. See Details.
 
 - parameters:
 
   Add the largest absolute difference of each fit's estimated parameters
   from the `reference` fit's, and which parameter it is. The fits must
-  share a parameter layout. Not used with `what = "phases"`.
+  share a parameter layout, unless one of them was set up with
+  `engine = "event_walk"` (see **Fits of both engines**). Not used with
+  `what = "phases"`.
 
 - reference:
 
@@ -94,9 +97,69 @@ reference fit was made from a configuration
 used for the other fits), and it is `NA` otherwise. The differences stay
 on the engine scale.
 
+`"objective"` gives the seven weighted terms whose sum is the objective:
+`prior`, `penalty` (on catch that is not there), `recruitment`,
+`initial_recruitment`, `index`, `length_composition` and
+`weight_composition`, at the fit. With random effects they are the terms
+at the fitted effects, and their sum is not the objective. A term that
+the fit does not have, or that has no weight, is `NA`. `comparable` says
+whether the objective can be compared with that of the reference, and
+`differs` names the terms and inputs that are others (see **Fits of both
+engines**), or, for a fit that cannot be compared, those that are the
+reason; `NA` where none is. Between fits of 0.2.0's engine alone they
+only inform: `delta` is given as always.
+
 `"phases"` stacks
 [`opal_phase_records()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_phase_records.md)
 of each fit, with a `fit` column.
+
+## Fits of both engines
+
+When a fit was set up with `engine = "event_walk"` (see
+[`opal_setup()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_setup.md)),
+the table has the `engine` of each fit, and the printed table names the
+engine, the rules and the forms of the curves in which the fits differ
+(attribute `rules`; `"(unknown)"` for the selectivities of a fit that
+does not name them).
+
+`delta` is then:
+
+- `NA` where the fits have other observations (values, years and steps,
+  series and fleets, the edges of bins, the proportions of a
+  composition), another distribution or constant for them, or other
+  random effects. Compositions with another rule for the fish outside
+  their bins (`tails`) have another distribution, if one of the two
+  models has such fish and leaves them out;
+
+- given with a note where the observations are the same, but the weights
+  (`lambda`, input sample sizes and their caps and variance adjustments,
+  SDs of an index), the priors, the number of deviations, the rule of
+  the penalty on catch that is not there, the catches, a fixed `sigma_r`
+  or the bias adjustments are others. It is then not only a difference
+  in fit;
+
+- given without a note where none of these differ. A difference in the
+  model itself (its forms, its rules for spawning or length, its
+  selectivity) is what a comparison is for and is not noted, nor are two
+  rules for the penalty where it is at most 1e-10 in both fits.
+
+The note and the reason are in one message (`opal_compare_objective`)
+and in the column `differs`. The default and the legacy preset have no
+`delta` when there are compositions: they add the constant to the
+proportions and to the numbers. The Dirichlet-multinomial of 0.2.0 and
+of the legacy preset takes whole fish: with another sample size, or
+beside a fit without that rounding, proportions that are equal within it
+count as the same observations, and the note says that the observations
+may differ too. Of a fit that was not made from a configuration, the
+years, series and fleets are not known and are not compared.
+
+`parameters = TRUE` then finds each estimate in the reference by its
+label in
+[`opal_estimates()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_estimates.md)
+and adds `n_compared`, how many there were. An estimate that only one of
+two fits has, or that has another unit in each, is not compared, and a
+message (`opal_compare_estimates`) names it. The differences are on the
+engine scale of the reference.
 
 ## See also
 
@@ -149,8 +212,8 @@ opal_compare(`one phase` = one, `two phases` = two, parameters = TRUE)
 #>              TRUE         TRUE        2        1            2         target
 #>              TRUE         TRUE        2        2            2         target
 #>  max_gradient_opt max_gradient_kkt n_kkt_masked elapsed_build elapsed_total
-#>       2.61280e-12      2.61280e-12            0         0.802         1.345
-#>       6.24192e-12      6.24192e-12            0         0.405         1.372
+#>       2.61280e-12      2.61280e-12            0         0.967         1.526
+#>       6.24192e-12      6.24192e-12            0         0.500         1.583
 #>  fn_evals gr_evals attach_retried max_abs_par_diff largest_diff
 #>       239      145          FALSE      0.00000e+00         <NA>
 #>       274      191          FALSE      1.55431e-15   rdev_y[73]
@@ -163,8 +226,8 @@ opal_compare(`two phases` = two, what = "phases")
 #>  two phases     1                  log_B0, log_cpue_q, init_rdev_a     47
 #>  two phases     2 log_B0, log_cpue_q, par_sel, rdev_y, init_rdev_a    127
 #>  objective max_gradient max_gradient_kkt n_passes elapsed
-#>    2062.07   0.00147869       0.00147869        2   0.435
-#>    1832.41   0.00111106       0.00111106        2   0.144
+#>    2062.07   0.00147869       0.00147869        2   0.528
+#>    1832.41   0.00111106       0.00111106        2   0.140
 #> (list columns not shown: par, active)
 # }
 ```
