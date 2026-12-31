@@ -12,7 +12,6 @@
 # What names the parameters of `x`, as .opal_names_context() returns it: `elements` has the
 # table of each vector of the parameter list, by its name there.
 .opal_names_context_v7 <- function(x) {
-  .opal_check_present_names(x)
   cfg <- x[["config"]]
   rows <- .opal_parameter_list_rows(cfg, x[["engine_inputs"]]$versions)
   list(dt = .opal_setting(cfg, "dt"),
@@ -29,15 +28,10 @@
 
 # The names that `engine` has for the vectors `name` of either engine.
 .opal_vector_name <- function(name, engine = "event_walk") {
-  from <- unname(.opal_former_names)
-  to <- names(.opal_former_names)
-  if (engine == "0.2.0") {
-    from <- to
-    to <- unname(.opal_former_names)
-  }
-  k <- match(name, from)
-  name[!is.na(k)] <- to[k[!is.na(k)]]
-  name
+  other <- if (engine == "0.2.0") .opal_former_names else
+    stats::setNames(names(.opal_former_names), .opal_former_names)
+  k <- name %in% names(other)
+  replace(name, k, other[name[k]])
 }
 
 # An object of the new engine that has not come through opal_read(), from readRDS() say, can
@@ -48,6 +42,14 @@
     "This object was made with an earlier version of opal's new engine, which had other names",
     "of parameters. opal_read() gives it the present ones: save it with opal_save(x, file) and",
     "read it with x <- opal_read(file)."))
+}
+
+# Evaluates `code`, which reads one of several objects, so that this error says which: `member`.
+.opal_name_member <- function(code, member) {
+  withCallingHandlers(code, opal_engine_inputs_changed = function(e) {
+    e$message <- paste0(member, ": ", conditionMessage(e))
+    stop(e)
+  })
 }
 
 # `x`, what a stored object of the new engine holds, with the present names of the engine's
@@ -69,11 +71,14 @@
   x
 }
 
-# For a message on `unknown`, names that are not in `known`: which of them are former ones.
-.opal_former_name_text <- function(unknown, known) {
-  present <- .opal_vector_name(unknown)
-  k <- present != unknown & present %in% known
-  paste(sprintf(" On the new engine `%s` is `%s`.", unknown[k], present[k]), collapse = "")
+# For a message on `unknown`, names that are not in `known`: those that are the names of the other
+# engine, with the names that `engine`, the one of the model, has for them.
+.opal_former_name_text <- function(unknown, known, engine = "event_walk") {
+  own <- .opal_vector_name(unknown, engine)
+  k <- own != unknown & own %in% known
+  paste(sprintf(" On the %s `%s` is `%s`.",
+                if (engine == "0.2.0") "engine of opal 0.2.0" else "new engine", unknown[k],
+                own[k]), collapse = "")
 }
 
 # The table of elements (.opal_engine_elements()) of `rows` of the configuration's

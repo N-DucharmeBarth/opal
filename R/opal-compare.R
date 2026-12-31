@@ -104,7 +104,8 @@
 # Fitted opal_objs from `...` (or one list of them), named.
 .opal_compare_inputs <- function(...) {
   fits <- list(...)
-  if (length(fits) == 1L && is.list(fits[[1L]]) && !inherits(fits[[1L]], "opal_obj")) {
+  if (length(fits) == 1L && is.list(fits[[1L]]) &&
+      !inherits(fits[[1L]], c("opal_obj", "opal_point"))) {
     fits <- fits[[1L]]
   }
   if (!length(fits)) stop("Supply at least one fitted opal_obj.", call. = FALSE)
@@ -122,7 +123,7 @@
       .opal_refuse_point(fits[[i]])
       stop("`", labels[[i]], "` is not an opal_obj.", call. = FALSE)
     }
-    validate_opal_obj(fit)
+    .opal_name_member(validate_opal_obj(fit), sprintf("`%s`", labels[[i]]))
     if (is.null(fit$fit$opt)) {
       stop("`", labels[[i]], "` is not fitted; run opal_fit() first.", call. = FALSE)
     }

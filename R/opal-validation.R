@@ -388,7 +388,7 @@ opal_diagnose <- function(x, penalty_tolerance = 1e-10, catch_tolerance = 1e-6) 
   validate_opal_obj(x, results = TRUE)
   if (is.null(x$mcmc)) stop("No posterior draws are stored.", call. = FALSE)
   m <- x$mcmc
-  if (length(x$random) && m$parameter_scope != "complete") {
+  if (.opal_obj_has_random(x) && m$parameter_scope != "complete") {
     stop("Biological posterior analysis requires complete joint draws, including random effects.", call. = FALSE)
   }
   keep <- seq.int(m$warmup + 1L, dim(m$samples)[1L])
@@ -417,7 +417,7 @@ opal_diagnose <- function(x, penalty_tolerance = 1e-10, catch_tolerance = 1e-6) 
 # On the new engine `walk` and `diagnose` of a draw, from the walk taped at the draw `first`, and the
 # `inputs` of the draws. The checks read nothing of the likelihoods. A draw that fails on the tape is
 # judged in plain numbers, as every other check is, since the two can differ where a value is not
-# finite.
+# finite; so is one within 1% of a tolerance, since they differ in the last digits.
 .opal_draw_functions_v7 <- function(x, first) {
   inputs <- .opal_draw_inputs(x)
   parameters <- .opal_draw_parameters(x)
@@ -428,10 +428,13 @@ opal_diagnose <- function(x, penalty_tolerance = 1e-10, catch_tolerance = 1e-6) 
     taped(p)
   }
   plain <- function(p) .opal_engine(parameters(p), inputs, keep_history = TRUE)
-  list(inputs = inputs, walk = walk, diagnose = function(p, ...) {
-    judge <- function(walk) .opal_diagnose_pass(walk(p), parameters(p), inputs, ...)
-    result <- tryCatch(judge(walk), error = function(e) list(passes = FALSE))
-    if (isTRUE(result$passes)) result else judge(plain)
+  list(inputs = inputs, walk = walk, diagnose = function(p, penalty_tolerance, catch_tolerance) {
+    judge <- function(walk, part) {
+      .opal_diagnose_pass(walk(p), parameters(p), inputs, part * penalty_tolerance,
+                          part * catch_tolerance)
+    }
+    result <- tryCatch(judge(walk, 0.99), error = function(e) list(passes = FALSE))
+    if (isTRUE(result$passes)) result else judge(plain, 1)
   })
 }
 
@@ -443,7 +446,36 @@ opal_diagnose <- function(x, penalty_tolerance = 1e-10, catch_tolerance = 1e-6) 
        scope = "not checked", warnings = character(), invalid_catch = .opal_no_catch_issues())
 }
 
-# What the message of a failed check says of the draws, from that part of its metrics.
+# Why the check `record` of the draws of `x` failed, for its message: the chains, then the draws.
+.opal_mcmc_failed_text <- function(x, record) {
+  m <- record$metrics
+  if (is.null(m$parameters)) return("")
+  limits <- record$settings
+  name <- m$parameters$label %||% m$parameters$variable
+  # The value of the parameter that is farthest off, NA before all others.
+  worst <- function(value, sign, text) {
+    k <- order(sign * value, decreasing = TRUE, na.last = FALSE)[1L]
+    sprintf(text, format(signif(value[k], 3)), name[k])
+  }
+  ess <- pmin(m$parameters$ess_bulk, m$parameters$ess_tail)
+  why <- c(
+    if (x$mcmc$chains < 2L) "only one chain",
+    if (!isTRUE(m$sampler_diagnostics_known)) "the diagnostics of the sampler are not known",
+    if (isTRUE(m$divergences > 0)) sprintf("%d divergences", as.integer(m$divergences)),
+    if (isTRUE(m$treedepth_hits > 0)) {
+      sprintf("%d iterations at the largest tree depth", as.integer(m$treedepth_hits))
+    },
+    if (!all(m$parameters$rhat <= limits$max_rhat) %in% TRUE) {
+      worst(m$parameters$rhat, 1, paste0("R-hat up to %s ('%s'), above ", limits$max_rhat))
+    },
+    if (!all(ess >= limits$min_ess) %in% TRUE) {
+      worst(ess, -1, paste0("effective sample size down to %s ('%s'), below ", limits$min_ess))
+    })
+  paste0(if (length(why)) paste0(" The chains: ", paste(why, collapse = "; "), "."),
+         .opal_draws_failed_text(m$biology))
+}
+
+# What it says of the draws, from that part of its metrics.
 .opal_draws_failed_text <- function(biology) {
   if (identical(biology$scope, "not checked")) {
     return(paste(" The biology of the draws was not checked: they lack the random effects, such as",
