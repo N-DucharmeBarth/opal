@@ -297,6 +297,7 @@
 # code that makes them, so only an object whose signature differs can be concerned, and for one
 # with the same inputs the warning about that is enough.
 .opal_check_engine_inputs <- function(x) {
+  .opal_check_present_names(x)
   if (.opal_signature_matches(x$model$signature, .opal_engine_signature())) return(invisible())
   # A later version of opal can have given the tables another meaning: these inputs would be
   # wrong. The other checks of opal_setup() are left out, since only the inputs are compared.
