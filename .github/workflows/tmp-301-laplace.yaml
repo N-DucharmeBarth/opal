@@ -1,0 +1,34 @@
+# THROWAWAY (#301). Never part of a pull request.
+name: tmp-301-laplace
+on:
+  push:
+    branches: [tmp-301-laplace]
+permissions:
+  contents: read
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+jobs:
+  laplace:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [opaka, io_yft]
+        # All four on one machine, one after the other: hosted machines differ.
+        repeat: [1, 2]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-opal-env
+      - run: R CMD INSTALL .
+      - name: Measure
+        run: |
+          lscpu | grep 'Model name'; free -g | head -2
+          for c in "event_walk 1" "0.2.0 1" "event_walk 0" "0.2.0 0"; do
+            timeout 80m Rscript dev/tmp-laplace.R ${{ matrix.model }} $c 2>&1 | grep --line-buffered -E "LAPLACE|Error|Killed" || true
+            echo "END ${{ matrix.model }} $c ${PIPESTATUS[0]}"
+          done
