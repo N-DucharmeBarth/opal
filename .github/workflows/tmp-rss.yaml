@@ -45,17 +45,12 @@ jobs:
           mkdir -p "$OPAL_BENCHMARK_BASE_LIBRARY" "$OPAL_BENCHMARK_HEAD_LIBRARY" "$OPAL_BENCHMARK_OUT"
           R CMD INSTALL --library="$OPAL_BENCHMARK_BASE_LIBRARY" ../base-src
           R CMD INSTALL --library="$OPAL_BENCHMARK_HEAD_LIBRARY" ../head-src
-      - name: A/B, all rounds
-        continue-on-error: true
-        run: Rscript dev/run-benchmark-ab.R
-      - name: Rounds
-        if: always()
-        run: grep -E 'version|peak_rss|n_itr' benchmark-out/rounds.csv; cat benchmark-out/summary.md; lscpu | grep 'Model name'
-      - name: Heap
-        if: always()
-        run: bash tmp-rss/scan.sh "$OPAL_BENCHMARK_BASE_LIBRARY" "$OPAL_BENCHMARK_HEAD_LIBRARY" | tee benchmark-out/heap.csv
+      - name: The gate's child process
+        run: |
+          lscpu | grep 'Model name'
+          Rscript tmp-rss/child.R "$OPAL_BENCHMARK_BASE_LIBRARY" "$OPAL_BENCHMARK_HEAD_LIBRARY" | tee benchmark-out/child.csv
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rss-${{ matrix.name }}
+          name: child-${{ matrix.name }}
           path: benchmark-out/
