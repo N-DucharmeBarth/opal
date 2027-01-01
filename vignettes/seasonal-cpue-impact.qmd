@@ -11,6 +11,11 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
+::: {.callout-note appearance="simple"}
+This article uses the engine of opal 0.2.0, which is the present default. The new engine is
+shown in [A first assessment on the new engine](new-engine.html).
+:::
+
 Scientific model contract v5 corrects how CPUE observations select population
 abundance in models with more than one season. The size of the effect depends
 on the data and model. The paired examples below quantify it for controlled

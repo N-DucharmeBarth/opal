@@ -11,6 +11,11 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
+::: {.callout-note appearance="simple"}
+This article uses the engine of opal 0.2.0, which is the present default. The new engine is
+shown in [A first assessment on the new engine](new-engine.html).
+:::
+
 This guide demonstrates biological checks, one-step-ahead (OSA) residuals,
 posterior summaries, parameter profiles, model grids, and equilibrium reference
 points. Each analysis retains its settings and source identity in an `opal_obj`.

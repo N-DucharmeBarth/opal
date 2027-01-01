@@ -57,6 +57,7 @@ articles:
     navbar: ~
     contents:
       - quickstart
+      - new-engine
       - opakapaka-fit-review
       - assessment-tools
       - phased-estimation

@@ -11,6 +11,11 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
+::: {.callout-note appearance="simple"}
+This article uses the engine of opal 0.2.0, which is the present default. The new engine is
+shown in [A first assessment on the new engine](new-engine.html).
+:::
+
 ```{r}
 #| include: false
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
