@@ -181,6 +181,7 @@ Other assessment workflow:
 [`opal_multistart()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_multistart.md),
 [`opal_obj()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_obj.md),
 [`opal_par_index()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_par_index.md),
+[`opal_parameter_names()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_parameter_names.md),
 [`opal_phase_records()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_phase_records.md),
 [`opal_phases()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_phases.md),
 [`opal_posterior()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_posterior.md),
@@ -212,8 +213,8 @@ opal_compare(`one phase` = one, `two phases` = two, parameters = TRUE)
 #>              TRUE         TRUE        2        1            2         target
 #>              TRUE         TRUE        2        2            2         target
 #>  max_gradient_opt max_gradient_kkt n_kkt_masked elapsed_build elapsed_total
-#>       2.61280e-12      2.61280e-12            0         0.980         1.542
-#>       6.24192e-12      6.24192e-12            0         0.512         1.580
+#>       2.61280e-12      2.61280e-12            0         0.954         1.511
+#>       6.24192e-12      6.24192e-12            0         0.483         1.548
 #>  fn_evals gr_evals attach_retried max_abs_par_diff largest_diff
 #>       239      145          FALSE      0.00000e+00         <NA>
 #>       274      191          FALSE      1.55431e-15   rdev_y[73]
@@ -227,7 +228,7 @@ opal_compare(`two phases` = two, what = "phases")
 #>  two phases     2 log_B0, log_cpue_q, par_sel, rdev_y, init_rdev_a    127
 #>  objective max_gradient max_gradient_kkt n_passes elapsed
 #>    2062.07   0.00147869       0.00147869        2   0.521
-#>    1832.41   0.00111106       0.00111106        2   0.136
+#>    1832.41   0.00111106       0.00111106        2   0.135
 #> (list columns not shown: par, active)
 # }
 ```
