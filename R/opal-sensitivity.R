@@ -25,6 +25,18 @@
 #'   only.
 #' @return An updated object containing a table, component contributions,
 #'   conditional fits, and failed-point messages, accessible with [opal_derived()].
+#'   Of that result
+#'   * `table` has a row for each value: the objective, its change from that of `x`
+#'     (`delta`), the gradients, whether the point `passes`, and its `error`;
+#'   * `components` has the objective of each value by component (`value`, `component`,
+#'     `objective`);
+#'   * `fleets`, on the new engine, has the parts of the components (`target`): indices,
+#'     the fleets of the compositions, and the parameters of the priors. They add up to
+#'     their component;
+#'   * `fits` has the conditional fits.
+#'
+#'   Terms include their weights (lambdas). `xtabs()` puts them side by side (see the
+#'   examples of [opal_derived()]), and [plot_opal_profile()] draws them.
 #' @details This profiles the complete penalised objective, including priors
 #'   and process penalties; it is a likelihood profile only when those terms
 #'   are absent. Fixed effects can be profiled in a Laplace model, but random
@@ -110,7 +122,7 @@ opal_profile <- function(x, parameter, values, element = 1L, fit_args = list(), 
     update$data <- .opal_runtime_data(.opal_data_of(x), x$map, x$fit$parameters)
   }
   said <- new.env()
-  fits <- vector("list", length(values)); table <- components <- vector("list", length(values))
+  fits <- vector("list", length(values)); table <- components <- fleets <- vector("list", length(values))
   for (i in seq_along(values)) {
     attempt <- tryCatch({
       candidate <- if (v7) .opal_pin(x, held, i) else {
@@ -137,11 +149,15 @@ opal_profile <- function(x, parameter, values, element = 1L, fit_args = list(), 
                            candidate$bounds$lower, candidate$bounds$upper)
       } else list(max_gradient = 0, max_gradient_kkt = 0)
       biology <- opal_diagnose(candidate)
-      report <- opal_report(candidate)
-      terms <- if (v7) report$objective_terms else {
+      if (v7) {
+        by <- .opal_profile_terms(candidate)
+        terms <- by$terms
+        fleets[[i]] <- if (!is.null(by$fleets)) data.frame(value = values[i], by$fleets)
+      } else {
+        report <- opal_report(candidate)
         terms <- intersect(c("lp_prior_w", "lp_penalty_w", "lp_rec_w",
           "lp_init_rec_w", "lp_cpue_w", "lp_lf_w", "lp_wf_w"), names(report))
-        vapply(report[terms], sum, numeric(1))
+        terms <- vapply(report[terms], sum, numeric(1))
       }
       components[[i]] <- data.frame(value = values[i], component = names(terms),
         objective = terms)
@@ -164,7 +180,8 @@ opal_profile <- function(x, parameter, values, element = 1L, fit_args = list(), 
     # Stored by readable name, and with what .opal_profile_shown() needs for the internal one.
     result[c("element", "mapped_elements")] <- NULL
     result$parameter <- held$labels[1L]
-    result <- c(result, list(labels = held$labels, unit = held$unit, names = names,
+    result <- c(result, list(fleets = do.call(rbind, fleets), labels = held$labels,
+                             unit = held$unit, names = names,
                              internal = held$internal))
     .opal_inform_profile(.opal_profile_shown(result), name, random = length(x$random) > 0L)
   }
@@ -274,13 +291,11 @@ opal_profile <- function(x, parameter, values, element = 1L, fit_args = list(), 
   result[c("names", "internal")] <- NULL
   if (names == "readable") return(result)
   result$table$value <- internal$values
-  # By place, because two internal values can have the same natural one. Every point that was fitted
-  # has all the components.
-  fitted <- which(is.na(result$table$error))
-  if (length(fitted)) {
-    result$components$value <- rep(internal$values[fitted],
-                                   each = nrow(result$components) / length(fitted))
+  # By place, because two internal values can have the same natural one.
+  for (terms in c("components", "fleets")) if (!is.null(result[[terms]])) {
+    result[[terms]]$value <- internal$values[.opal_profile_point(result$table, result[[terms]])]
   }
+  if (!is.null(result$fleets)) result$fleets <- .opal_internal_targets(result$fleets)
   result$unit <- NA_character_
   shown <- c("parameter", "element", "mapped_elements", "labels")
   result[shown] <- internal[shown]
@@ -394,37 +409,15 @@ opal_profile <- function(x, parameter, values, element = 1L, fit_args = list(), 
   list(values = if (is.null(internal)) values else in_unit(engine), scaled = engine)
 }
 
-#' Plot an objective profile
-#' @param x An Opal object with a stored profile.
-#' @param name Name of the stored profile.
-#' @param names `"readable"` or `"internal"` names and values of a profile on the
-#'   new engine; by default those that [opal_profile()] was called with.
-#' @return A ggplot. Failed conditional fits are shown as crosses when their
-#'   objectives are available; errors remain in the stored table.
-#' @family assessment sensitivity
-#' @export
-plot_opal_profile <- function(x, name = "profile", names = NULL) {
-  result <- opal_derived(x, name, names)
-  ggplot2::ggplot(result$table, ggplot2::aes(x = .data$value, y = .data$delta)) +
-    ggplot2::geom_hline(yintercept = 0, colour = "grey60") +
-    ggplot2::geom_point(ggplot2::aes(shape = .data$passes), size = 2.5) +
-    ggplot2::scale_shape_manual(values = c(`FALSE` = 4, `TRUE` = 16)) +
-    ggplot2::labs(x = if (is.null(result$labels)) {
-        paste0(result$parameter, "[", result$element, "]")
-      } else paste0(result$labels[1L], if (!is.na(result$unit)) sprintf(" (%s)", result$unit)),
-      y = "Change in penalised objective", shape = "Checks pass",
-      subtitle = if (!is.null(result$labels) && all(is.na(result$table$objective))) {
-        "No value could be fitted."
-      }) + .opal_theme()
-}
-
 #' Fit a reproducible grid of assessment scenarios
 #' @param x A configured or fitted `opal_obj`. On the new engine
 #'   (`opal_setup(engine = "event_walk")`) it gives the settings of the fits and
 #'   is no scenario itself.
 #' @param scenarios Named list of argument lists passed to [opal_update()]. For
 #'   an `x` of the new engine a named list of configurations; see Details.
-#' @param directory Optional directory for per-scenario portable checkpoints.
+#' @param directory Optional directory for per-scenario portable checkpoints. With
+#'   `resume`, one in which nothing can be written is enough if it has the
+#'   checkpoints of all scenarios.
 #' @param resume Reuse checkpoints only when target and fitting settings match.
 #' @param fit_args Named arguments passed to [opal_fit()].
 #' @return An `opal_grid` list with `models`, `summary`, and `settings`.
@@ -475,7 +468,7 @@ opal_grid <- function(x, scenarios, directory = NULL, resume = TRUE, fit_args = 
     .opal_grid_check_start(scenarios, fit_args[["start"]])
   }
   .opal_obj_flag(resume, "resume")
-  .opal_grid_check_directory(directory)
+  writable <- .opal_grid_check_directory(directory)
   models <- stats::setNames(vector("list", length(scenarios)), names(scenarios))
   rows <- vector("list", length(scenarios))
   said <- new.env()
@@ -517,6 +510,7 @@ opal_grid <- function(x, scenarios, directory = NULL, resume = TRUE, fit_args = 
         candidate <- saved
         reused <- TRUE
       } else {
+        if (!is.null(path) && !writable) .opal_grid_not_writable(directory)
         candidate <- .opal_say_once(if (v7 && !length(candidate$bounds$lower)) {
           # Nothing to optimise: of `fit_args` only those of the check have a meaning.
           .opal_attach_start(candidate, check_args = fit_args$check_args %||% list())
@@ -529,8 +523,12 @@ opal_grid <- function(x, scenarios, directory = NULL, resume = TRUE, fit_args = 
       models[[i]] <- candidate
       data.frame(model = label, objective = candidate$fit$opt$objective,
         passes = identical(summary(candidate)$checks$fit, "passed"), reused = reused, error = NA_character_)
-    }, error = function(e) data.frame(model = label, objective = NA_real_, passes = FALSE,
-      reused = FALSE, error = conditionMessage(e)))
+    }, error = function(e) {
+      # No other scenario that has to be fitted could be stored either.
+      if (inherits(e, "opal_grid_directory")) stop(e)
+      data.frame(model = label, objective = NA_real_, passes = FALSE, reused = FALSE,
+                 error = conditionMessage(e))
+    })
     rows[[i]] <- attempt
   }
   # On the new engine each model has its configuration, so the scenarios are not stored again.
@@ -554,20 +552,28 @@ print.opal_grid <- function(x, ...) {
 
 # Checkpoints ------------------------------------------------------------------------------
 
-# Before the first fit: a directory that takes no file would be noticed after it.
+# Whether `directory` takes a file, which would be noticed only after a fit. Checkpoints can be read
+# from one that does not, so opal_grid() stops before the first scenario that it has to fit.
 .opal_grid_check_directory <- function(directory) {
-  if (is.null(directory)) return(invisible())
+  if (is.null(directory)) return(FALSE)
   if (!is.character(directory) || length(directory) != 1L || is.na(directory) ||
       !nzchar(directory)) {
     .opal_abort("grid_directory", "opal_grid(): `directory` must be NULL or the path of one directory.")
   }
   dir.create(directory, recursive = TRUE, showWarnings = FALSE)
+  if (!dir.exists(directory)) .opal_grid_not_writable(directory)
+  .opal_can_write(directory)
+}
+
+.opal_can_write <- function(directory) {
   file <- tempfile("check-", tmpdir = directory)
   on.exit(unlink(file))
-  if (!dir.exists(directory) || !suppressWarnings(file.create(file))) {
-    .opal_abort("grid_directory", sprintf(
-      "opal_grid(): no file can be written in `directory`, '%s'. Give another one.", directory))
-  }
+  suppressWarnings(file.create(file))
+}
+
+.opal_grid_not_writable <- function(directory) {
+  .opal_abort("grid_directory", sprintf(
+    "opal_grid(): no file can be written in `directory`, '%s'. Give another one.", directory))
 }
 
 # A fit whose checkpoint cannot be written is kept in the grid.
