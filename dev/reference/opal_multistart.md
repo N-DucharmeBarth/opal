@@ -111,7 +111,9 @@ not converge or errored have no minimum.
 [`opal_check()`](https://n-ducharmebarth-noaa.github.io/opal/dev/reference/opal_check.md);
 if none passes (or `check = FALSE`), the lowest-objective converged fit;
 if none converged, `NULL` with a warning. It is a fit of `x` itself, as
-are all fits here.
+are all fits here. On the new engine the quantities of a table `outputs`
+that is not the default one are calculated for `fit` only, not for every
+start.
 
 With `verbose >= 1`, one line per start (label, objective, convergence,
 check result, elapsed time); each fit is run with `verbose - 1`, so
@@ -175,9 +177,9 @@ result
 #>  jitter_1   1832.41           0  2.46127e-12             TRUE         TRUE
 #>  jitter_2   1832.41           0  7.48535e-12             TRUE         TRUE
 #>  elapsed minimum attach_retried  log_B0
-#>    2.376       1          FALSE 8.41163
-#>    2.406       1          FALSE 8.41163
-#>    2.379       1          FALSE 8.41163
+#>    2.399       1          FALSE 8.41163
+#>    2.386       1          FALSE 8.41163
+#>    2.397       1          FALSE 8.41163
 #> 
 #> Selected fit: start jitter_2 (passes opal_check()) 
 summary(result$fit)
