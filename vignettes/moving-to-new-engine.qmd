@@ -1,0 +1,238 @@
+---
+title: "Moving a model of opal 0.2.0 to the new engine"
+format:
+  html:
+    toc: true
+    code-fold: false
+execute:
+  eval: true
+  warning: false
+  message: false
+vignette: >
+  %\VignetteIndexEntry{Moving a model of opal 0.2.0 to the new engine}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r}
+#| include: false
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 8, fig.height = 4.5)
+options(width = 90)
+```
+
+```{=html}
+<style>pre, pre code, pre code.sourceCode { white-space: pre-wrap !important; }</style>
+```
+
+You have a model in opal 0.2.0: a data list, a parameter list and a map. This article
+shows how to run it on the new engine with the same results, and what changes when you build
+it again with the new default rules. For the new engine itself see
+[A first assessment on the new engine](new-engine.html).
+
+```{r}
+#| label: setup
+library(opal)
+library(ggplot2)
+theme_set(theme_bw(base_size = 11) +
+            theme(panel.grid.minor = element_blank(), legend.position = "bottom"))
+```
+
+# The same model gives the same results
+
+`opal_from_legacy()` imports a model of opal 0.2.0 with all its rules. Here it is the model
+of the [quickstart](quickstart.html). `opal_setup()` chooses the engine.
+
+```{r}
+#| label: import
+old <- opaka_quickstart_inputs()
+imported <- opal_from_legacy(
+  old$data, calendar = list(first_year = 1949, dt = 1), old$parameters, old$map)
+
+fit_0.2.0 <- opal_setup(imported, engine = "0.2.0") |>
+  opal_obj() |>
+  opal_fit(newton_steps = 5)
+fit_new <- opal_setup(imported, engine = "event_walk") |>
+  opal_obj() |>
+  opal_fit(newton_steps = 5)
+```
+<!-- USABILITY-FIXES: drop newton_steps on the new engine only. -->
+
+```{r}
+#| label: same
+b0_of <- function(x) subset(opal_estimates(x), label == "B0")
+same <- data.frame(
+  engine = c("0.2.0", "event_walk"),
+  objective = c(fit_0.2.0$fit$opt$objective, fit_new$fit$opt$objective),
+  B0 = c(b0_of(fit_0.2.0)$estimate, b0_of(fit_new)$estimate),
+  se = c(b0_of(fit_0.2.0)$se, b0_of(fit_new)$se))
+knitr::kable(same, digits = 4,
+             col.names = c("Engine", "Objective", "B0 (t)", "SE of B0"))
+```
+
+```{r}
+#| include: false
+difference <- max(opal_compare(fit_0.2.0, fit_new, parameters = TRUE)$max_abs_par_diff)
+stopifnot(abs(diff(same$objective)) < 1e-6, difference < 1e-6)
+```
+
+The results are the same: no estimate differs by more than a millionth, on the scale on which
+the engine estimates it. If yours differ, please
+[tell us](https://github.com/N-DucharmeBarth-NOAA/opal/issues).
+
+Because the two fits are the same, the plots of the present engine also show the fit of the
+new one, which has no plots yet
+([#311](https://github.com/N-DucharmeBarth-NOAA/opal/issues/311)). These are the lengths of
+the research survey, the third fleet of the quickstart model:
+
+```{r}
+#| label: fig-lengths
+#| fig-cap: "Length compositions of the survey in the quickstart model: observed (points) and expected (line)."
+#| fig-height: 5
+plot_composition(fit_0.2.0, fishery = "fleet_3")
+```
+
+# New defaults give new results
+
+An imported model keeps the rules of opal 0.2.0. When you build the model again with
+`opal_config()`, it gets the new default rules, and the engine of 0.2.0 cannot follow all of
+them. So under the default rules the two engines are *not* the same model. The model of
+[A first assessment on the new engine](new-engine.html) shows how much that can matter:
+
+```{r}
+#| label: default-model
+#| code-fold: true
+#| code-summary: "The model of that article in one piece"
+fleet <- c("commercial", "noncommercial", "research")
+years <- 1949:2023
+dat <- opal_data(
+  catch = data.frame(
+    fleet = rep(fleet[1:2], each = length(years)), year = rep(years, 2),
+    value = c(opaka_data$catch_obs_ysf[, 1, 1:2]), units = "t"),
+  indices = with(opaka_data$cpue_data, data.frame(
+    index = c("cpue", "survey")[index], fleet = fleet[fishery],
+    year = year, month = month, value = value, sd_log = 0.1, units = "t")),
+  compositions = with(opaka_lf, data.frame(
+    fleet = fleet[fishery], type = "length", year = year, month = month,
+    bin_lower = bin, bin_upper = bin + 5, count = value)))
+bio <- biology(
+  natural_mortality = 0.135,
+  growth = c(L1 = 6, L2 = 67.5, k = 0.242, A1 = 0, A2 = 43), growth_cv = 0.085,
+  maturity = c(length_50 = 40.7, length_95 = 42),
+  length_weight = c(a = opaka_data$lw_a, b = opaka_data$lw_b),
+  steepness = 0.76, sigma_r = 0.52)
+cfg <- opal_config(dat, dt = 1, catch_method = "harvest_rate", biology = bio) |>
+  weights("length_composition", distribution = "multinomial") |>
+  vary("selectivity_length", "noncommercial", by = by_mirror("commercial")) |>
+  form("selectivity_length", "research", form = "double_normal")
+```
+
+```{r}
+#| label: default-fits
+default_0.2.0 <- opal_setup(cfg, engine = "0.2.0") |>
+  opal_obj() |>
+  opal_fit(newton_steps = 5)
+default_new <- opal_setup(cfg, engine = "event_walk") |>
+  opal_obj() |>
+  opal_fit(newton_steps = 5)
+```
+<!-- USABILITY-FIXES: drop newton_steps on the new engine only. -->
+
+```{r}
+#| label: rules
+#| echo: false
+# The middle row is calculated by data-raw/generate-new-engine-cache.R, because the rule is
+# not a setting.
+cache <- readRDS(system.file("extdata", "new_engine_cache.rds", package = "opal"))
+stopifnot("The model is no longer that of the article new-engine." = isTRUE(
+  all.equal(cache$estimate, unname(default_new$fit$opt$par), tolerance = 1e-5)))
+b0_new <- b0_of(default_new)$estimate
+b0_old <- b0_of(default_0.2.0)$estimate
+stopifnot(abs(cache$average_selectivity / b0_old - 1) < 0.001)
+knitr::kable(
+  data.frame(model = c("New engine", "New engine, one rule changed: average selectivity of an age",
+                       "Engine of 0.2.0"),
+             B0 = c(b0_new, cache$average_selectivity, b0_old)),
+  digits = 0, col.names = c("Model", "B0 (t)"))
+```
+
+B0 is `r sprintf("%.0f", 100 * (b0_new / b0_old - 1))`% higher on the new engine, and one rule
+explains it: how selectivity by length works within an age. Fish of one age differ in length,
+and a fishery takes more of the longer ones when they enter it. The new engine keeps this in
+the lengths and the weight of the catch. The engine of 0.2.0 gives all fish of an age their
+average selectivity. Expect a difference when you build a model again whose fleets select by
+length; its size depends on the stock.
+
+The reason for the new rule is what a selectivity by length means. It was compared with Stock
+Synthesis (SS3) at SS3's own estimates for two stocks: spawning biomass in the last year was
+29,065 t against SS3's 29,060 for South Atlantic albacore, and 511,454 t against 511,350 for
+Atlantic bigeye ([#425](https://github.com/N-DucharmeBarth-NOAA/opal/pull/425)).
+
+# Beside the SS3 model of these data
+
+The 'opakapaka data were simulated with an SS3 model, the operating model, and SS3 was then
+fitted to them, the estimation model. The package has the spawning biomass of both in
+`opaka_truth`. The model above is no copy of either: its biology is rounded, its
+selectivity is its own, and it starts unfished in 1949.
+
+```{r}
+#| label: fig-ss3
+#| fig-cap: "Spawning biomass of the model above on both engines, and of the two SS3 models."
+#| fig-height: 4
+#| code-fold: true
+#| code-summary: "The code of the figure"
+ss3 <- function(x) with(x$sprseries, SSB[match(years, Yr)])
+n <- seq_along(years)
+biomass <- data.frame(
+  year = years,
+  new = opal_report(default_new)$spawning_output[n],
+  old = opal_report(default_0.2.0)$spawning_biomass_y[n],
+  operating = ss3(opaka_truth$om), estimation = ss3(opaka_truth$em))
+labels <- c(operating = "SS3, operating model", estimation = "SS3, estimation model",
+            new = "opal, new engine", old = "opal, engine of 0.2.0")
+long <- data.frame(
+  year = years, model = factor(rep(labels, each = length(years)), levels = labels),
+  biomass = unlist(biomass[names(labels)]))
+ggplot(long, aes(year, biomass, colour = model, linetype = model)) +
+  geom_line(linewidth = 0.8) +
+  scale_colour_manual(NULL, values = c("black", "grey55", "#0181C3", "#D92208")) +
+  scale_linetype_manual(NULL, values = c(1, 2, 1, 2)) +
+  guides(colour = guide_legend(nrow = 2)) +
+  expand_limits(y = 0) +
+  labs(x = NULL, y = "Spawning biomass (t)")
+```
+
+```{r}
+#| label: ss3-ratio
+#| echo: false
+ratio <- function(a, b) mean(biomass[[a]] / biomass[[b]])
+outputs <- opal_update(default_new, outputs = default_new$config$outputs) |>
+  opal_derived("outputs") |>
+  subset(quantity == "spawning_biomass" & year %in% years)
+relative_se <- range(outputs$se / outputs$value)
+knitr::kable(
+  data.frame(model = labels[c("new", "old")],
+             operating = c(ratio("new", "operating"), ratio("old", "operating")),
+             estimation = c(ratio("new", "estimation"), ratio("old", "estimation"))),
+  digits = 2, row.names = FALSE,
+  col.names = c("Mean ratio of spawning biomass", "to the operating model",
+                "to the estimation model"))
+```
+
+All four have the same shape. In level, the engine of 0.2.0 is nearer to both SS3 models here.
+That does not decide between the rules. It is one simulated data set, the models differ in
+more than this rule, and the standard error of spawning biomass is
+`r sprintf("%.0f", 100 * relative_se[1])` to `r sprintf("%.0f", 100 * relative_se[2])`% on the
+new engine. We also have not checked that SS3 and opal define spawning biomass alike in these
+models.
+
+# How to move
+
+1. Import the model with `opal_from_legacy()` and fit it on both engines. The results should be
+   the same.
+2. Save your own data as the tables of `opal_data()` and build the model again with
+   `opal_config()`, as in [A first assessment on the new engine](new-engine.html).
+3. Compare it with the imported one, and look for the reason of every difference before you
+   go on. `opal_compare()` names the rules in which two fits differ.
+
+For projections, residuals, reference points and plots you still need the engine of 0.2.0. The
+[list of what does not work yet](new-engine.html#what-does-not-work-yet) is in the first article.

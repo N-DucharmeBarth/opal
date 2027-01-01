@@ -1,4 +1,5 @@
-# Writes inst/extdata/new_engine_cache.rds for the article "new-engine": MCMC draws of its model.
+# Writes inst/extdata/new_engine_cache.rds for the articles "new-engine" and
+# "moving-to-new-engine": MCMC draws and a changed rule for the model of both.
 #
 #   draws     the draws of opal_mcmc(seed = 42, chains = 4, num_warmup = 1000,
 #             num_samples = 500) after the warm-up, in six significant digits, with the
@@ -26,7 +27,9 @@ run_chunk <- function(label) {
   end <- start + which(article[-seq_len(start)] == "```")[1L] - 1L
   eval(parse(text = article[(start + 1L):end]), globalenv())
 }
-for (label in c("data", "biology", "config", "outputs", "changes")) run_chunk(label)
+for (label in c("data", "opal-data", "biology", "config", "changes", "fits", "keep")) {
+  run_chunk(label)
+}
 stopifnot(isTRUE(fit$validation$fit$passes))
 
 # One rule changed ------------------------------------------------------------------------

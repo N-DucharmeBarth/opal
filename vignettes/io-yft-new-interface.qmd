@@ -15,8 +15,9 @@ vignette: >
 ---
 
 ::: {.callout-note appearance="simple"}
-This article uses the engine of opal 0.2.0, which is the present default. The new engine is
-shown in [A first assessment on the new engine](new-engine.html).
+opal is getting a new engine, the code that calculates the model. This article uses the
+present one, that of opal 0.2.0, which is still the default. For the new one see
+[A first assessment on the new engine](new-engine.html).
 :::
 
 ```{r}
