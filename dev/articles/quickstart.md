@@ -187,10 +187,10 @@ fit$validation$fit
 #> 
 #> 
 #> $checked_at
-#> [1] "2026-12-31 19:40:10 UTC"
+#> [1] "2027-01-01 01:51:13 UTC"
 #> 
 #> $payload_id
-#> [1] "dd8e45df6895ed854c319394b5e1ae9c"
+#> [1] "b8fe6ea036564157f0b4cb177b3ba563"
 fit$fit$diagnostics$optimisation$newton[
   c("steps", "stopped", "max_gradient_before", "max_gradient_after")
 ]

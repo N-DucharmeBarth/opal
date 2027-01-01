@@ -284,14 +284,14 @@ zero deviations, or a fitted object's), so those phases are fixed-effect
 fits and their `objective` is the joint objective at the held random
 effects, not the Laplace marginal of the last phase. Put parameters that
 the random effects' distribution depends on (such as `log_sigma_r` for
-`rdev_y`) in the last phase with the random effects. In an earlier phase
-they would be estimated from the held deviations and whatever else uses
-them (in opal, the recruitment bias correction and fixed-effect
-deviations such as `init_rdev_a`), not from the variability of the
-random effects; with nothing else informing them they go to their lower
-bound. With random effects, `par` and `active` cover the fixed effects
-only, like `assessment$fit$opt$par`, and the last phase's gradient
-fields are those of the final point.
+`rdev_y`, on the new engine `rdev_est`) in the last phase with the
+random effects. In an earlier phase they would be estimated from the
+held deviations and whatever else uses them (in opal, the recruitment
+bias correction and fixed-effect deviations such as `init_rdev_a`), not
+from the variability of the random effects; with nothing else informing
+them they go to their lower bound. With random effects, `par` and
+`active` cover the fixed effects only, like `assessment$fit$opt$par`,
+and the last phase's gradient fields are those of the final point.
 
 Elapsed times in seconds are stored in
 `assessment$fit$diagnostics$optimisation$elapsed`: `build`, everything
@@ -462,10 +462,10 @@ assessment$validation$fit
 #> 
 #> 
 #> $checked_at
-#> [1] "2026-12-31 19:22:24 UTC"
+#> [1] "2027-01-01 01:33:48 UTC"
 #> 
 #> $payload_id
-#> [1] "9569ba63827c24de93dbc25896536b93"
+#> [1] "fcb23e08092055cbc3be66715c336cf9"
 #> 
 # }
 ```
