@@ -183,8 +183,8 @@ The first message is about recruitment. A fit that estimates a deviation for eve
 tends to put B0, the unfished spawning biomass, too high unless the deviations are
 adjusted for it. The function that does so does not work on the new engine yet
 ([#361](https://github.com/N-DucharmeBarth-NOAA/opal/issues/361)). MCMC does not have the
-problem, so [below](#does-the-sampler-agree-with-the-fit) we check the B0 of the fit
-against that of the sampler.
+problem, so [below](#do-the-penalised-mle-and-the-posterior-agree) we compare the B0 of this
+fit with that of the MCMC posterior.
 
 ## Three changes, each with a reason
 
@@ -421,8 +421,10 @@ lowest objective.
 
 # MCMC and its check
 
-MCMC draws from the posterior, so its uncertainty does not rest on a normal approximation
-around the fit. The call is short:
+So far we have the **penalised MLE** from `opal_fit()`: the one set of values with the best
+objective (likelihood, priors and penalties), with standard errors from a normal
+approximation. `opal_mcmc()` gives the **MCMC posterior** of the same model: many sets of
+values, called draws, in proportion to their probability. The call is short:
 
 ```{r}
 #| label: mcmc
@@ -487,7 +489,7 @@ The summary names the parameter or quantity that was sampled worst. Start there.
 Do not loosen the limits for a final run. While you explore,
 `check_args = list(min_ess = 100)` is fine.
 
-## Does the sampler agree with the fit?
+## Do the penalised MLE and the posterior agree?
 
 ```{r}
 #| label: posterior
@@ -504,25 +506,24 @@ b0_fit <- subset(estimates, label == "B0")
 stopifnot(abs(b0_post$q0.500 - b0_fit$estimate) < b0_fit$se / 2)
 ```
 
-The fit puts B0 at `r sprintf("%.0f", b0_fit$estimate)` t, with a standard error of
-`r sprintf("%.0f", b0_fit$se)`. The posterior has a median of
-`r sprintf("%.0f", b0_post$q0.500)` t and a standard deviation of
+The penalised MLE of B0 is `r sprintf("%.0f", b0_fit$estimate)` t, with a standard error of
+`r sprintf("%.0f", b0_fit$se)`. The posterior median is
+`r sprintf("%.0f", b0_post$q0.500)` t, with a standard deviation of
 `r sprintf("%.0f", b0_post$sd)`. The two differ by
 `r sprintf("%.1f", 100 * abs(b0_fit$estimate / b0_post$q0.500 - 1))`%, so here the missing
-adjustment of the recruitment deviations matters little. The sampler
-needs no such step: it averages over the deviations, for which the model as it is has the right
+adjustment of the recruitment deviations matters little. MCMC needs no such
+step: the draws average over the deviations, for which the model as it is has the right
 adjustment.
 
 # Stock status
 
-Only now, with fits, profile and sampler checked, do we look at the stock. Depletion is
-spawning biomass as a fraction of B0.
+Depletion is spawning biomass as a fraction of B0.
 
 ```{r}
 #| label: fig-status
 #| code-fold: true
 #| code-summary: "The code of the figure"
-#| fig-cap: "Spawning biomass and depletion at the start of each year, and at the end of the last. Blue: posterior median and 95% interval. Red: the fit, dashed with two standard errors either way. The two agree."
+#| fig-cap: "Spawning biomass and depletion at the start of each year, and at the end of the last. Blue: posterior median and 95% interval. Red: penalised MLE, dashed with two standard errors either way. The two agree."
 #| fig-height: 4.2
 panels <- c(spawning_biomass = "Spawning biomass (t)",
             static_depletion = "Depletion")
@@ -535,14 +536,15 @@ at_fit <- status(opal_derived(fit, "outputs"))
 at_fit$se[is.na(at_fit$se)] <- 0   # depletion is 1 before any catch
 
 ggplot(status(posterior$reports), aes(year)) +
-  geom_ribbon(aes(ymin = q0.025, ymax = q0.975, fill = "MCMC"), alpha = 0.25) +
-  geom_line(aes(y = q0.500, colour = "MCMC"), linewidth = 0.9) +
-  geom_line(aes(y = value, colour = "Fit"), at_fit) +
-  geom_line(aes(y = value - 2 * se, colour = "Fit"), at_fit, linetype = 2) +
-  geom_line(aes(y = value + 2 * se, colour = "Fit"), at_fit, linetype = 2) +
+  geom_ribbon(aes(ymin = q0.025, ymax = q0.975, fill = "MCMC posterior"), alpha = 0.25) +
+  geom_line(aes(y = q0.500, colour = "MCMC posterior"), linewidth = 0.9) +
+  geom_line(aes(y = value, colour = "Penalised MLE"), at_fit) +
+  geom_line(aes(y = value - 2 * se, colour = "Penalised MLE"), at_fit, linetype = 2) +
+  geom_line(aes(y = value + 2 * se, colour = "Penalised MLE"), at_fit, linetype = 2) +
   facet_wrap(~panel, scales = "free_y") +
-  scale_colour_manual(NULL, values = c(MCMC = "#0181C3", Fit = "#D92208")) +
-  scale_fill_manual(values = c(MCMC = "#0181C3"), guide = "none") +
+  scale_colour_manual(NULL, values = c("MCMC posterior" = "#0181C3",
+                                       "Penalised MLE" = "#D92208")) +
+  scale_fill_manual(values = c("MCMC posterior" = "#0181C3"), guide = "none") +
   expand_limits(y = 0) + labs(x = NULL, y = NULL)
 ```
 
@@ -558,7 +560,8 @@ of_fit <- last(at_fit)
 of_mcmc <- last(posterior$reports)
 knitr::kable(
   data.frame(
-    source = c("Fit", "MCMC", paste("Fit,", names(grid$models))),
+    source = c("Penalised MLE", "MCMC posterior",
+               paste("Penalised MLE,", names(grid$models))),
     depletion = c(of_fit$value, of_mcmc$q0.500, by_h),
     lower = c(of_fit$value - 2 * of_fit$se, of_mcmc$q0.025, NA, NA, NA),
     upper = c(of_fit$value + 2 * of_fit$se, of_mcmc$q0.975, NA, NA, NA)),
@@ -624,7 +627,9 @@ keep your scripts, and fit your models again with each new version.
 * **Move an older model.** See
   [Moving a model of opal 0.2.0 to the new engine](moving-to-new-engine.html).
 * **Recruitment deviations as random effects** work on the new engine too:
-  `parameter_values(cfg, "recruitment_deviation", random = TRUE)`.
+  `parameter_values(cfg, "recruitment_deviation", random = TRUE)`. The fit is then a maximum
+  likelihood fit with the deviations integrated out (Laplace approximation), not a penalised
+  one.
 
 Please tell us what you find, above all where a step was awkward or a message unclear,
 in the [issues of opal](https://github.com/N-DucharmeBarth-NOAA/opal/issues).
