@@ -32,8 +32,11 @@ It is for readers who know Stock Synthesis (SS3) or MULTIFAN-CL and a little R.
 ::: {.callout-warning}
 ## For trying out, not for management advice
 
-The new engine is part of a development version. Some functions do not work on it yet,
-and some defaults will change before opal 0.3.0. [The last section](#what-does-not-work-yet)
+The new engine is part of a development version. opal's plots of the fit to the data and
+its residuals do not work on it yet
+([#311](https://github.com/N-DucharmeBarth-NOAA/opal/issues/311),
+[#312](https://github.com/N-DucharmeBarth-NOAA/opal/issues/312)), nor do some other
+functions, and some defaults will change before opal 0.3.0. [The last section](#what-does-not-work-yet)
 lists both.
 :::
 
@@ -133,6 +136,15 @@ seen$origin <- "user"
 cfg$outputs <- rbind(cfg$outputs, seen)
 ```
 
+<!-- USABILITY-FIXES (branch tmp-usability-fixes): opal_fit() on the new engine takes its last
+Newton steps by itself and records them. When it does, in this file:
+1. drop `newton_steps` at every mark below on the new engine; keep it on the engine of 0.2.0;
+2. replace the sentence on `newton_steps` after this comment by: "When the optimiser stops
+   with a gradient above the limit of the check, opal_fit() takes a few Newton steps more.
+   The line 'Newton steps' in the print says so.", and show that line once, at `check`;
+3. drop the sentence on `newton_steps` at the profile;
+4. run data-raw/generate-new-engine-cache.R again, for the prints that are stored. -->
+
 # Fit and check
 
 ## A first fit, and what its message means
@@ -140,6 +152,8 @@ cfg$outputs <- rbind(cfg$outputs, seen)
 `opal_setup()` checks the configuration and prepares it for an engine, `opal_obj()` makes
 the model object, and `opal_fit()` estimates and checks. `newton_steps` lets a few exact
 Newton steps follow the optimiser, which brings the gradient close to zero.
+
+<!-- USABILITY-FIXES: drop newton_steps (new engine). -->
 
 ```{r}
 #| label: first-fit
@@ -164,6 +178,8 @@ engine yet.
 
 ## Three changes, each with a reason
 
+<!-- USABILITY-FIXES: drop newton_steps (new engine). -->
+
 ```{r}
 #| label: changes
 # 1. No extra scatter in the lengths: use the multinomial.
@@ -181,6 +197,8 @@ The first change is for both fleets with lengths, because one model has one dist
 for all length samples. Where only some fleets stop at the bound, you can instead fix their
 parameter there, as the message says. The second matters because a curve without data would be
 estimated from its prior alone. Whether the third is needed is a question to the data:
+
+<!-- USABILITY-FIXES: the shorter print of opal_compare() may replace this table. -->
 
 ```{r}
 #| label: compare-dome
@@ -281,6 +299,8 @@ subset(opal_parameter_names(fit), status == "estimated",
 of the [quickstart](quickstart.html), fitted on both engines. Its biology and selectivity
 are close to ours, but it also estimates deviations of the initial ages.
 
+<!-- USABILITY-FIXES: keep newton_steps here, one call serves both engines. -->
+
 ```{r}
 #| label: both-engines
 old <- opaka_quickstart_inputs()
@@ -363,7 +383,7 @@ knitr::kable(rules, digits = 0, col.names = c("Model", "B0 (t)"))
 B0 is `r sprintf("%.0f", 100 * (b0_new$estimate / b0_old$estimate - 1))`% higher on the new
 engine, and one rule explains it: how selectivity by length works within an age. Fish
 of one age differ in length, and a fishery takes more of the longer ones when they enter
-it. The new engine, like SS3, keeps this in the lengths and the weight of the catch. The
+it. The new engine keeps this in the lengths and the weight of the catch. The
 engine of 0.2.0 gives all fish of an age their average selectivity. Expect such a
 difference when you move a model whose fleets select by length.
 
@@ -372,6 +392,8 @@ difference when you move a model whose fleets select by length.
 A profile fixes one parameter at several values and fits all others again. By component
 of the objective, it shows which data determine the parameter, and which disagree.
 `newton_steps` again brings each fit close enough to its minimum to pass the checks.
+
+<!-- USABILITY-FIXES: drop newton_steps (new engine). -->
 
 ```{r}
 #| label: profile
@@ -423,6 +445,8 @@ result of its prior.
 
 Steepness is fixed in this model. How much does that matter? A scenario is a changed copy
 of the configuration:
+
+<!-- USABILITY-FIXES: drop newton_steps (new engine). -->
 
 ```{r}
 #| label: grid
