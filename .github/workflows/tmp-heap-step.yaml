@@ -1,0 +1,66 @@
+# Temporary: the proposal for the peak memory in the timing A/B. Never for a pull request.
+name: tmp-heap-step
+on:
+  push:
+    branches: [tmp-benchmark-heap-step]
+permissions:
+  contents: read
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  OPAL_BENCHMARK: "true"
+  OPAL_BENCHMARK_ROOT: ${{ github.workspace }}
+  OPAL_BENCHMARK_OUT: ${{ github.workspace }}/benchmark-out
+  OPAL_BENCHMARK_FULL_FITS: "false"
+  OPAL_BENCHMARK_TOL: "0.10"
+  OPAL_BENCHMARK_LAYER: timing-ab
+  OPAL_BENCHMARK_TIMING_PROFILE: smoke
+  OPAL_BENCHMARK_ROUNDS: "5"
+  OPAL_BENCHMARK_BASE_LIBRARY: ${{ github.workspace }}/../opal-base-lib
+  OPAL_BENCHMARK_HEAD_LIBRARY: ${{ github.workspace }}/../opal-head-lib
+jobs:
+  ab:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: old-1, base: 09672bb78cebed14a624516178118a156c790ae0, head: fa4c2822d6323f1eb003fe0297d691b0f4f5ad15, rise: none, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: old-2, base: 09672bb78cebed14a624516178118a156c790ae0, head: fa4c2822d6323f1eb003fe0297d691b0f4f5ad15, rise: none, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: old-3, base: 09672bb78cebed14a624516178118a156c790ae0, head: fa4c2822d6323f1eb003fe0297d691b0f4f5ad15, rise: none, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: new-1, base: ad188e19, head: a32a3eb2, rise: none, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: new-2, base: ad188e19, head: a32a3eb2, rise: none, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: new-3, base: ad188e19, head: a32a3eb2, rise: none, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: rise-r-1, base: ad188e19, head: ad188e19, rise: r, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: rise-r-2, base: ad188e19, head: ad188e19, rise: r, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: rise-r-3, base: ad188e19, head: ad188e19, rise: r, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: rise-native-1, base: ad188e19, head: ad188e19, rise: native, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: rise-native-2, base: ad188e19, head: ad188e19, rise: native, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: rise-native-3, base: ad188e19, head: ad188e19, rise: native, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: smoke, base: 09672bb7, head: fa4c2822, rise: none, cases: ''}
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-opal-env
+      - name: Install BASE and HEAD
+        run: |
+          git worktree add --detach ../base-src ${{ matrix.base }}
+          git worktree add --force --detach ../head-src ${{ matrix.head }}
+          mkdir -p "$OPAL_BENCHMARK_BASE_LIBRARY" "$OPAL_BENCHMARK_HEAD_LIBRARY" "$OPAL_BENCHMARK_OUT"
+          R CMD INSTALL --library="$OPAL_BENCHMARK_BASE_LIBRARY" ../base-src
+          R CMD INSTALL --library="$OPAL_BENCHMARK_HEAD_LIBRARY" ../head-src
+      - name: A/B
+        env:
+          TMP_RISE: ${{ matrix.rise }}
+          OPAL_BENCHMARK_CASES: ${{ matrix.cases }}
+        run: |
+          status=0; Rscript dev/run-benchmark-ab.R || status=$?
+          echo "AB-STATUS ${{ matrix.name }} $status"
+          lscpu | grep 'Model name'
+          grep -E 'version|peak_' benchmark-out/rounds.csv | sed 's/^/ROUND,/'
+          sed 's/^/RESULT,/' benchmark-out/results.csv

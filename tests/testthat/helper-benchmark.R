@@ -870,6 +870,13 @@ benchmark_child <- function(case = NULL, library = NULL, iterations = 20L, idle 
     return(list(hwm = hwm, metadata = benchmark_metadata(), load_mode = mode))
   }
   held <- benchmark_hold(hold)
+  # TEMPORARY, for a hosted check only: a real rise of 25 MB in HEAD.
+  rise <- if (identical(normalizePath(library), normalizePath(Sys.getenv("OPAL_BENCHMARK_HEAD_LIBRARY")))) {
+    Sys.getenv("TMP_RISE", "none")
+  } else "none"
+  risen <- switch(rise, none = NULL, r = lapply(1:100, function(i) rep(1, 32768)),
+    native = RTMB::MakeTape(function(x) { for (i in 1:45) x <- sin(x) * 1.01; sum(x) },
+                            rep(0.1, 12000)))
   run <- benchmark_operation(case)
   result <- NULL
   measured_run <- function() {
