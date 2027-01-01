@@ -62,11 +62,12 @@ and length samples, and a non-commercial one with catch only. A research survey 
 index and length samples for the last years.
 
 `opal_data()` takes three tables. With your own stock you would read them from files; the
-first rows of each are shown below. The code that fills them here only takes the bundled
-values apart.
+first rows of each are shown below.
 
 ```{r}
 #| label: data
+#| code-fold: true
+#| code-summary: "How the tables are filled from the bundled data"
 fleet <- c("commercial", "noncommercial", "research")
 years <- 1949:2023
 
@@ -139,14 +140,19 @@ cfg <- opal_config(dat, dt = 1, catch_method = "harvest_rate",
 ```
 
 `dt = 1` is a time step of one year. The configuration is a set of tables that you can
-read and edit. `summary()` shows what they mean. The [article on Indian Ocean
+read and edit, and `summary(cfg)` shows what they mean. The [article on Indian Ocean
 yellowfin](io-yft-new-interface.html) explains the tables and the functions that change
 them.
+
+<details>
+<summary>The summary of this configuration</summary>
 
 ```{r}
 #| label: config-summary
 summary(cfg)
 ```
+
+</details>
 
 <!-- USABILITY-FIXES (branch tmp-usability-fixes): opal_fit() on the new engine takes its last
 Newton steps by itself and records them. When it does, in this file:
@@ -271,7 +277,7 @@ the model describes the data. That needs a look at the fits.
 #| fig-cap: "Observed (grey points) and expected (line) indices. The indices are simulated without observation error."
 #| fig-height: 3.8
 #| code-fold: true
-#| code-summary: "How this figure is made until plot_cpue() works on the new engine"
+#| code-summary: "How this figure is made until plot_cpue() works on the new engine (run it: later steps need its outputs)"
 # Ask the fit for the biomass that each index sees. It is not fitted again.
 seen <- fit$config$outputs[c(1, 1), ]
 seen$quantity <- "vulnerable_biomass"
@@ -286,7 +292,8 @@ index_fit <- merge(
 # Catchability is relative to the mean of the biomass that the index sees.
 q <- subset(opal_estimates(fit), parameter == "catchability")
 index_fit$expected <- with(
-  index_fit, setNames(q$estimate, q$version)[index] * biomass / ave(biomass, index))
+  index_fit,
+  setNames(q$estimate, q$version)[index] * biomass / ave(biomass, index))
 
 ggplot(index_fit, aes(year)) +
   geom_point(aes(y = value), colour = "grey50", size = 2) +
@@ -313,7 +320,8 @@ length samples:
 ```{r}
 #| label: data-weights
 opal_data_weights(fit) |>
-  subset(nll != 0, c("component", "target", "n_obs", "nll", "share", "effective_n")) |>
+  subset(nll != 0, c("component", "target", "n_obs", "nll", "share",
+                     "effective_n")) |>
   knitr::kable(digits = c(0, 0, 0, 1, 3, 0), row.names = FALSE)
 ```
 
@@ -421,7 +429,8 @@ grid_table$B0 <- sapply(grid$models, function(x) {
 knitr::kable(
   grid_table[c("fit", "objective", "delta", "check_passed", "B0")],
   digits = c(0, 2, 2, 0, 0),
-  col.names = c("Scenario", "Objective", "Above the best", "Check passed", "B0 (t)"))
+  col.names = c("Scenario", "Objective", "Above the best", "Check passed",
+                "B0 (t)"))
 ```
 
 All three fit almost equally well: the objective differs by at most
@@ -491,7 +500,7 @@ The summary names the parameter or quantity that was sampled worst. Start there.
 |---|---|
 | Effective sample size too small, R-hat close to the limit | More draws: a larger `num_samples` |
 | R-hat well above the limit | A longer warm-up. If it stays, the chains may sit at different minima: fit from several starts with `opal_multistart()` |
-| Divergences | Smaller steps, `adapt_delta = 0.95`. If they stay, look at the named parameter: a weakly determined one needs a prior, or a fixed value |
+| Divergences | Smaller steps, `control = list(adapt_delta = 0.95)`. If they stay, look at the named parameter: a weakly determined one needs a prior, or a fixed value |
 | The same parameter again and again | Look at its estimate and standard error. Can the data inform it at all? |
 
 Do not loosen the limits for a final run. While you explore,
@@ -520,8 +529,9 @@ The fit puts B0 at `r sprintf("%.0f", b0_fit$estimate)` t, with a standard error
 `r sprintf("%.0f", b0_post$q0.500)` t and a standard deviation of
 `r sprintf("%.0f", b0_post$sd)`. The two differ by
 `r sprintf("%.1f", 100 * abs(b0_fit$estimate / b0_post$q0.500 - 1))`%, so here the missing
-adjustment of the recruitment deviations matters little. The sampler uses the
-model as it is, which is right for MCMC.
+adjustment of the recruitment deviations matters little. The sampler
+needs no such step: it averages over the deviations, for which the model as it is has the right
+adjustment.
 
 # Stock status
 
@@ -530,9 +540,12 @@ spawning biomass as a fraction of B0.
 
 ```{r}
 #| label: fig-status
+#| code-fold: true
+#| code-summary: "The code of the figure"
 #| fig-cap: "Spawning biomass and depletion at the start of each year, and at the end of the last. Blue: posterior median and 95% interval. Red: the fit, dashed with two standard errors either way. The two agree."
 #| fig-height: 4.2
-panels <- c(spawning_biomass = "Spawning biomass (t)", static_depletion = "Depletion")
+panels <- c(spawning_biomass = "Spawning biomass (t)",
+            static_depletion = "Depletion")
 status <- function(x) {
   x <- x[x$quantity %in% names(panels), ]
   x$panel <- factor(panels[x$quantity], levels = panels)
@@ -557,6 +570,8 @@ ggplot(status(posterior), aes(year)) +
 
 ```{r}
 #| label: status-table
+#| code-fold: true
+#| code-summary: "The code of the table"
 last <- function(x) x[x$quantity == "static_depletion" & x$year == 2024, ]
 by_h <- sapply(grid$models, function(x) {
   x <- opal_update(x, outputs = x$config$outputs)  # calculates the outputs

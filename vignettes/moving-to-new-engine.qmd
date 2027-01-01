@@ -162,7 +162,8 @@ the lengths and the weight of the catch. The engine of 0.2.0 gives all fish of a
 average selectivity. Expect a difference when you build a model again whose fleets select by
 length; its size depends on the stock.
 
-The reason for the new rule is what a selectivity by length means. It was compared with Stock
+The new rule is what a selectivity by length says: within an age the longer fish are caught
+more, as long as the curve rises. It was compared with Stock
 Synthesis (SS3) at SS3's own estimates for two stocks: spawning biomass in the last year was
 29,065 t against SS3's 29,060 for South Atlantic albacore, and 511,454 t against 511,350 for
 Atlantic bigeye ([#425](https://github.com/N-DucharmeBarth-NOAA/opal/pull/425)).
@@ -229,8 +230,8 @@ models.
 
 1. Import the model with `opal_from_legacy()` and fit it on both engines. The results should be
    the same.
-2. Save your own data as the tables of `opal_data()` and build the model again with
-   `opal_config()`, as in [A first assessment on the new engine](new-engine.html).
+2. Build the model again under the new rules. `imported$data` already has your data as
+   `opal_data()` tables, so start from `opal_config(imported$data, biology = ...)`, as in [A first assessment on the new engine](new-engine.html).
 3. Compare it with the imported one, and look for the reason of every difference before you
    go on. `opal_compare()` names the rules in which two fits differ.
 
