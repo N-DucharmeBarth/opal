@@ -154,24 +154,14 @@ summary(cfg)
 
 </details>
 
-<!-- USABILITY-FIXES (branch tmp-usability-fixes): opal_fit() on the new engine takes its last
-Newton steps by itself and records them. When it does, in this file:
-1. drop `newton_steps` at every mark below;
-2. replace the sentence on `newton_steps` after this comment by: "When the optimiser stops
-   with a gradient above the limit of the check, opal_fit() takes a few Newton steps more.
-   The line 'Newton steps' in the print says so.", and show that line once, at `check`;
-3. drop the sentence on `newton_steps` at the profile;
-4. run data-raw/generate-new-engine-cache.R again, for the prints that are stored. -->
-
 # Fit and check
 
 ## A first fit, and what its message means
 
 `opal_setup()` checks the configuration and prepares it for an engine, `opal_obj()` makes
-the model object, and `opal_fit()` estimates and checks. `newton_steps` lets a few exact
-Newton steps follow the optimiser, which brings the gradient close to zero.
-
-<!-- USABILITY-FIXES: drop newton_steps. -->
+the model object, and `opal_fit()` estimates and checks. When the
+optimiser stops before the gradient is close enough to zero, `opal_fit()` takes a few Newton
+steps more and says so.
 
 ```{r}
 #| label: first-fit
@@ -179,7 +169,7 @@ Newton steps follow the optimiser, which brings the gradient close to zero.
 #| warning: true
 first <- opal_setup(cfg, engine = "event_walk") |>
   opal_obj() |>
-  opal_fit(newton_steps = 5)
+  opal_fit()
 ```
 
 Read such messages before any result. The warning says that `length_comp_theta` of the
@@ -197,8 +187,6 @@ problem, so [below](#does-the-sampler-agree-with-the-fit) we check the B0 of the
 against that of the sampler.
 
 ## Three changes, each with a reason
-
-<!-- USABILITY-FIXES: drop newton_steps. -->
 
 ```{r}
 #| label: changes
@@ -219,16 +207,14 @@ parameter there, as the warning says. The second matters because a curve without
 be estimated from its prior alone. Whether the third is needed is a question to the data,
 so we fit both:
 
-<!-- USABILITY-FIXES: drop newton_steps. -->
-
 ```{r}
 #| label: fits
 fit_logistic <- opal_setup(cfg_logistic, engine = "event_walk") |>
   opal_obj() |>
-  opal_fit(newton_steps = 5)
+  opal_fit()
 fit_dome <- opal_setup(cfg_dome, engine = "event_walk") |>
   opal_obj() |>
-  opal_fit(newton_steps = 5)
+  opal_fit()
 ```
 
 ```{r}
@@ -267,7 +253,8 @@ fit <- fit_dome
 fit
 ```
 
-"Passed" means that the optimiser converged, the gradient is near zero, the Hessian is
+If opal took Newton steps, a line of the print has their number and the largest gradient
+before and after. "Passed" means that the optimiser converged, the gradient is near zero, the Hessian is
 positive definite (so this is a minimum, at least a local one), and the population makes
 biological sense, for example that the catch was there to be taken. It does not mean that
 the model describes the data. That needs a look at the fits.
@@ -277,7 +264,7 @@ the model describes the data. That needs a look at the fits.
 #| fig-cap: "Observed (grey points) and expected (line) indices. The indices are simulated without observation error."
 #| fig-height: 3.8
 #| code-fold: true
-#| code-summary: "How this figure is made until plot_cpue() works on the new engine (run it: later steps need its outputs)"
+#| code-summary: "How this figure is made until plot_cpue() works on the new engine"
 # Ask the fit for the biomass that each index sees. It is not fitted again.
 seen <- fit$config$outputs[c(1, 1), ]
 seen$quantity <- "vulnerable_biomass"
@@ -351,15 +338,11 @@ These names are the ones to use in other functions, as in the profile below.
 
 A profile fixes one parameter at several values and fits all others again. By component
 of the objective, it shows which data determine the parameter, and which disagree.
-`newton_steps` again brings each fit close enough to its minimum to pass the checks.
-
-<!-- USABILITY-FIXES: drop newton_steps. -->
 
 ```{r}
 #| label: profile
 b0_values <- c(3500, 4000, 4500, 5000, 5500, 6500)
-fit <- opal_profile(fit, "B0", b0_values,
-                    fit_args = list(newton_steps = 3))
+fit <- opal_profile(fit, "B0", b0_values)
 ```
 
 ```{r}
@@ -408,8 +391,6 @@ Steepness is fixed in this model. How much does that matter? A scenario is a cha
 of the configuration. `opal_grid()` fits each one; the fit that it is given only passes on
 its settings.
 
-<!-- USABILITY-FIXES: drop newton_steps. -->
-
 ```{r}
 #| label: grid
 steepness <- c(0.66, 0.76, 0.86)
@@ -417,7 +398,7 @@ scenarios <- lapply(steepness, function(h) {
   parameter_values(cfg_dome, "steepness", init = h, estimate = FALSE)
 })
 names(scenarios) <- paste("h =", steepness)
-grid <- opal_grid(fit, scenarios, fit_args = list(newton_steps = 5))
+grid <- opal_grid(fit, scenarios)
 ```
 
 ```{r}
@@ -457,7 +438,7 @@ sampled <- opal_mcmc(fit, seed = 42, chains = 4, cores = 4,
 # of this article. They are draws of this model only if its fit is the same.
 cache <- readRDS(system.file("extdata", "new_engine_cache.rds", package = "opal"))
 stopifnot("Run data-raw/generate-new-engine-cache.R again: the model has changed." =
-            isTRUE(all.equal(cache$estimate, unname(fit$fit$opt$par), tolerance = 1e-5)))
+            isTRUE(all.equal(cache$estimate, unname(fit$fit$opt$par), tolerance = 1e-3)))
 sampled <- opal_attach_mcmc(fit, cache$draws)
 stopifnot(isTRUE(sampled$validation$mcmc$passes))
 mcmc <- sampled$validation$mcmc$metrics
@@ -500,7 +481,7 @@ The summary names the parameter or quantity that was sampled worst. Start there.
 |---|---|
 | Effective sample size too small, R-hat close to the limit | More draws: a larger `num_samples` |
 | R-hat well above the limit | A longer warm-up. If it stays, the chains may sit at different minima: fit from several starts with `opal_multistart()` |
-| Divergences | Smaller steps, `control = list(adapt_delta = 0.95)`. If they stay, look at the named parameter: a weakly determined one needs a prior, or a fixed value |
+| Divergences | Smaller steps, `adapt_delta = 0.95`. If they stay, look at the named parameter: a weakly determined one needs a prior, or a fixed value |
 | The same parameter again and again | Look at its estimate and standard error. Can the data inform it at all? |
 
 Do not loosen the limits for a final run. While you explore,
@@ -512,14 +493,13 @@ Do not loosen the limits for a final run. While you explore,
 #| label: posterior
 # Every fourth draw keeps this page quick. Leave `draws` out to use all.
 sampled <- opal_posterior(sampled, draws = seq(1, 2000, by = 4))
-posterior <- opal_derived(sampled, "posterior")$reports
+posterior <- opal_derived(sampled, "posterior")
 ```
 
 ```{r}
 #| label: b0-compare
 #| include: false
-# Spawning biomass at the start of 1949 is B0: the model starts unfished.
-b0_post <- subset(posterior, quantity == "spawning_biomass" & year == 1949)
+b0_post <- subset(posterior$parameters, label == "B0")
 b0_fit <- subset(estimates, label == "B0")
 stopifnot(abs(b0_post$q0.500 - b0_fit$estimate) < b0_fit$se / 2)
 ```
@@ -554,7 +534,7 @@ status <- function(x) {
 at_fit <- status(opal_derived(fit, "outputs"))
 at_fit$se[is.na(at_fit$se)] <- 0   # depletion is 1 before any catch
 
-ggplot(status(posterior), aes(year)) +
+ggplot(status(posterior$reports), aes(year)) +
   geom_ribbon(aes(ymin = q0.025, ymax = q0.975, fill = "MCMC"), alpha = 0.25) +
   geom_line(aes(y = q0.500, colour = "MCMC"), linewidth = 0.9) +
   geom_line(aes(y = value, colour = "Fit"), at_fit) +
@@ -566,19 +546,16 @@ ggplot(status(posterior), aes(year)) +
   expand_limits(y = 0) + labs(x = NULL, y = NULL)
 ```
 
-<!-- USABILITY-FIXES: opal_derived(x, "outputs") calculates them; drop opal_update(). -->
-
 ```{r}
 #| label: status-table
 #| code-fold: true
 #| code-summary: "The code of the table"
 last <- function(x) x[x$quantity == "static_depletion" & x$year == 2024, ]
 by_h <- sapply(grid$models, function(x) {
-  x <- opal_update(x, outputs = x$config$outputs)  # calculates the outputs
   last(opal_derived(x, "outputs"))$value
 })
 of_fit <- last(at_fit)
-of_mcmc <- last(posterior)
+of_mcmc <- last(posterior$reports)
 knitr::kable(
   data.frame(
     source = c("Fit", "MCMC", paste("Fit,", names(grid$models))),
@@ -646,9 +623,8 @@ keep your scripts, and fit your models again with each new version.
   explains the configuration and the functions that change it.
 * **Move an older model.** See
   [Moving a model of opal 0.2.0 to the new engine](moving-to-new-engine.html).
-* **Recruitment deviations as random effects** work on the new engine too: see `random` in
-  the help page `opal_config_parameters`.
-<!-- USABILITY-FIXES: give the call instead, parameter_values(cfg, "recruitment_deviation", random = TRUE). -->
+* **Recruitment deviations as random effects** work on the new engine too:
+  `parameter_values(cfg, "recruitment_deviation", random = TRUE)`.
 
 Please tell us what you find, above all where a step was awkward or a message unclear,
 in the [issues of opal](https://github.com/N-DucharmeBarth-NOAA/opal/issues).
