@@ -27,9 +27,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: low-limit, base: ad188e19, head: 127db977, rise: none, cases: 'io_yft_fn,io_yft_gr', tol: '0.08', hard: no}
-          - {name: hard, base: ad188e19, head: 127db977, rise: none, cases: 'io_yft_fn,io_yft_gr', tol: '0.10', hard: yes}
-          - {name: hard-again, base: ad188e19, head: 127db977, rise: none, cases: 'io_yft_fn,io_yft_gr', tol: '0.10', hard: yes}
+          - {name: hard-1, base: 'ad188e19', head: '127db977', rise: none, cases: 'io_yft_fn,io_yft_gr', tol: '0.10', hard: 'yes'}
+          - {name: hard-2, base: 'ad188e19', head: '127db977', rise: none, cases: 'io_yft_fn,io_yft_gr', tol: '0.10', hard: 'yes'}
+          - {name: hard-3, base: 'ad188e19', head: '127db977', rise: none, cases: 'io_yft_fn,io_yft_gr', tol: '0.10', hard: 'yes'}
+          - {name: p452, base: 'ad188e19', head: '127db977', rise: none, cases: 'io_yft_fn,io_yft_gr', tol: '0.10', hard: ''}
+          - {name: p442, base: '09672bb7', head: 'fa4c2822', rise: none, cases: 'io_yft_fn,io_yft_gr', tol: '0.10', hard: ''}
+          - {name: next, base: '35bd2082ea9dc492e1ea0a37ea8ba0ed9c4eb49c', head: '41211c3b', rise: none, cases: 'io_yft_fn,io_yft_gr', tol: '0.10', hard: ''}
+          - {name: rise-r-1, base: 'ad188e19', head: 'ad188e19', rise: r, cases: 'io_yft_fn,io_yft_gr', tol: '0.10', hard: ''}
+          - {name: rise-r-2, base: 'ad188e19', head: 'ad188e19', rise: r, cases: 'io_yft_fn,io_yft_gr', tol: '0.10', hard: ''}
+          - {name: rise-native-1, base: 'ad188e19', head: 'ad188e19', rise: native, cases: 'io_yft_fn,io_yft_gr', tol: '0.10', hard: ''}
+          - {name: rise-native-2, base: 'ad188e19', head: 'ad188e19', rise: native, cases: 'io_yft_fn,io_yft_gr', tol: '0.10', hard: ''}
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
@@ -45,19 +52,19 @@ jobs:
           R CMD INSTALL --library="$OPAL_BENCHMARK_BASE_LIBRARY" ../base-src
           R CMD INSTALL --library="$OPAL_BENCHMARK_HEAD_LIBRARY" ../head-src
       - name: The harness that failed this pair, all fifteen amounts
-        if: matrix.hard
+        if: matrix.hard == 'yes'
         run: |
           git checkout -q e419a549 -- tests/testthat/helper-benchmark.R
           lscpu | grep 'Model name'
           Rscript -e '
             source("tests/testthat/helper-benchmark.R"); idle <- list()
-            for (case in c("io_yft_fn", "io_yft_gr")) for (mb in c(0, 0.25, 0.5, 1, 2, seq(0.1, 1.9, by = 0.2))) for (v in c("BASE", "HEAD")) {
+            for (case in c("io_yft_fn", "io_yft_gr")) for (mb in c(0, 0.25, 0.5, 1, 2, seq(0.15, 1.95, by = 0.2))) for (v in c("BASE", "HEAD")) {
               x <- run_benchmarks(case, Sys.getenv(paste0("OPAL_BENCHMARK_", v, "_LIBRARY")), 20L, idle[[v]], FALSE, mb)
               idle[[v]] <- attr(x, "benchmark_idle")
               cat(sprintf("HARD,%s,%s,%g,%.1f\n", case, v, mb, x$value[x$metric == "peak_rss_bytes"] / 1024^2))
             }'
       - name: A/B
-        if: ${{ !matrix.hard }}
+        if: matrix.hard != 'yes'
         env:
           TMP_RISE: ${{ matrix.rise }}
           OPAL_BENCHMARK_TOL: ${{ matrix.tol }}

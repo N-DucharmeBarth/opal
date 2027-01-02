@@ -353,7 +353,7 @@ benchmark_round_hold <- function(round) {
 # at each of these ten amounts, between those above, and the median of all its rounds decides.
 # There is no third step. Five levels are few: dev ad188e19 had low ones at all five amounts, and
 # equivalent code failed against it in 1 of 20 comparisons.
-benchmark_second_holds <- function() seq(0.1, 1.9, by = 0.2)
+benchmark_second_holds <- function() seq(0.15, 1.95, by = 0.2)
 
 # The cases that this is for: those gated on peak RSS alone (benchmark_memory_rule()).
 benchmark_has_second_step <- function(case) !benchmark_is_r_side(case)
