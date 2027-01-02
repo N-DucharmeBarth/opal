@@ -112,14 +112,18 @@ fit_engine <- function(x, inputs, start = x$parameters, map = x$map, n_jitter = 
       par <- nlminb(par, tape$fn, tape$gr, lower = bounds$lower, upper = bounds$upper,
                     control = c(control, rel.tol = tolerance))$par
     }
-    for (k in 1:10) {
-      gradient <- as.numeric(tape$gr(par))
-      if (max(abs(gradient)) < 1e-8) break
-      par <- par - solve(tape$he(par), gradient)
+    # Newton steps until they no longer move a parameter: with a very small SD of the indices the
+    # objective is so steep that its gradient cannot be made small, but the estimates still settle.
+    for (k in 1:20) {
+      hessian <- tape$he(par)
+      step <- solve(hessian, as.numeric(tape$gr(par)))
+      par <- par - step
+      if (max(abs(step)) < 1e-9) break
     }
     parameters <- tape$env$parList(par)
     walk <- getFromNamespace(".opal_engine", "opal")(parameters, inputs)
-    list(objective = tape$fn(par), gradient = max(abs(tape$gr(par))), parameters = parameters,
+    list(objective = tape$fn(par), gradient = max(abs(tape$gr(par))), step = max(abs(step)),
+         positive_hessian = all(eigen(hessian, TRUE, TRUE)$values > 0), par = par, parameters = parameters,
          B0 = exp(parameters$log_B0), spawning = as.numeric(walk$spawning_output)[1:75])
   }
   free <- if (is.null(map$par_sel)) seq_along(start$par_sel) else which(!is.na(map$par_sel))
@@ -129,6 +133,11 @@ fit_engine <- function(x, inputs, start = x$parameters, map = x$map, n_jitter = 
     start
   }))
   fits <- lapply(starts, function(s) tryCatch(suppressWarnings(once(s)), error = function(e) NULL))
-  fits <- Filter(function(f) !is.null(f) && is.finite(f$objective) && f$gradient < 1e-5, fits)
-  fits[[which.min(vapply(fits, `[[`, 0, "objective"))]]
+  fits <- Filter(function(f) !is.null(f) && is.finite(f$objective) && f$step < 1e-5 && f$positive_hessian,
+                 fits)
+  objectives <- vapply(fits, `[[`, 0, "objective")
+  best <- fits[[which.min(objectives)]]
+  # How many of the starts end there.
+  best$same <- sprintf("%d of %d", sum(objectives - min(objectives) < 1e-4), length(starts))
+  best
 }
