@@ -57,6 +57,8 @@ articles:
     navbar: ~
     contents:
       - quickstart
+      - new-engine
+      - moving-to-new-engine
       - opakapaka-fit-review
       - assessment-tools
       - phased-estimation
@@ -67,6 +69,7 @@ articles:
     contents:
       - io-yft-new-interface
       - io-yft-ss3-comparison
+      - opal-ss3-benchmark
 
 reference:
   - title: Assessment objects

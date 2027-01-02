@@ -1,0 +1,754 @@
+---
+title: "A first assessment on the new engine"
+format:
+  html:
+    toc: true
+    code-fold: false
+execute:
+  eval: true
+  warning: false
+  message: false
+vignette: >
+  %\VignetteIndexEntry{A first assessment on the new engine}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r}
+#| include: false
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 8, fig.height = 4.5)
+options(width = 90, knitr.kable.NA = "")
+```
+
+```{=html}
+<style>pre, pre code, pre code.sourceCode { white-space: pre-wrap !important; }</style>
+```
+
+opal is getting a new engine: new code for the population model and its fit to the data.
+It is the base on which seasons, sexes and areas will be built. This article fits one
+stock on it, from three tables of data to a checked posterior. You switch the new engine
+on in one place, `opal_setup(cfg, engine = "event_walk")`.
+
+The article is for readers who know stock assessment, for example with Stock Synthesis
+(SS3), and a little R. If you have a model in opal 0.2.0, read
+[Moving a model of opal 0.2.0 to the new engine](moving-to-new-engine.html) as well.
+
+::: {.callout-warning}
+## For trying out, not for management advice
+
+The new engine is part of a development version. Projections do not work on it yet, and
+some defaults will change before opal 0.3.0:
+[a section near the end](#what-does-not-work-yet) says which.
+:::
+
+```{r}
+#| label: setup
+library(opal)
+library(ggplot2)
+theme_set(theme_bw(base_size = 11) +
+            theme(panel.grid.minor = element_blank(), legend.position = "bottom"))
+```
+
+# The model
+
+## Data as plain tables
+
+The stock is 'opakapaka (*Pristipomoides filamentosus*), a Hawaiian snapper. It is small
+and bundled with opal. Two fisheries take catch, a commercial one with an abundance index
+and length samples, and a non-commercial one with catch only. A research survey has an
+index and length samples for the last years.
+
+`opal_data()` takes three tables. With your own stock you would read them from files; the
+first rows of each are shown below.
+
+```{r}
+#| label: data
+#| code-fold: true
+#| code-summary: "How the tables are filled from the bundled data"
+fleet <- c("commercial", "noncommercial", "research")
+years <- 1949:2023
+
+catch <- data.frame(
+  fleet = rep(fleet[1:2], each = length(years)), year = rep(years, 2),
+  value = c(opaka_data$catch_obs_ysf[, 1, 1:2]), units = "t")
+indices <- with(opaka_data$cpue_data, data.frame(
+  index = c("cpue", "survey")[index], fleet = fleet[fishery],
+  year = year, month = month, value = value,
+  sd_log = c(0.2, 0.15)[index], units = "t"))
+lengths <- with(opaka_lf, data.frame(
+  fleet = fleet[fishery], type = "length", year = year, month = month,
+  bin_lower = bin, bin_upper = bin + 5, count = value))
+```
+
+```{r}
+#| label: data-rows
+head(catch, 3)
+head(indices, 3)
+head(subset(lengths, count > 1), 3)
+```
+
+```{r}
+#| label: opal-data
+dat <- opal_data(catch = catch, indices = indices, compositions = lengths)
+```
+
+Years are calendar years, and fleets have names. A table with a problem, such as a fleet
+that is not known, stops here with a message that names the rows.
+
+```{r}
+#| label: fig-data
+#| fig-cap: "The data of the model."
+#| fig-height: 5
+plot(dat)
+```
+
+The data are simulated with an SS3 model. opal takes the catch as known; the lengths are random samples,
+and the indices have an error with the standard deviations given in `sd_log`. For how opal
+compares with that SS3 model see [opal benchmarked against SS3](opal-ss3-benchmark.html).
+
+## Biology and configuration
+
+`biology()` takes what these data cannot tell: natural mortality per year, growth,
+maturity, the length-weight relationship and steepness. All of it is fixed in this model.
+
+```{r}
+#| label: biology
+bio <- biology(
+  natural_mortality = 0.135,
+  # Mean length (cm) at ages A1 and A2, and the growth rate per year.
+  growth = c(L1 = 6, L2 = 67.5, k = 0.242, A1 = 0, A2 = 43),
+  growth_cv = 0.085,
+  maturity = c(length_50 = 40.7, length_95 = 42),
+  # Weight in kg from length in cm.
+  length_weight = c(a = opaka_data$lw_a, b = opaka_data$lw_b),
+  steepness = 0.76, sigma_r = 0.52)
+```
+
+The values are those of the SS3 model, some of them rounded. SS3 counts ages from 0, so the
+model gets `min_age = 0` below; by default opal's youngest age class is one time step old.
+
+`opal_config()` turns data and biology into a complete model. It chooses what you did not
+give, and says what it chose:
+
+```{r}
+#| label: config
+#| message: true
+cfg <- opal_config(dat, dt = 1, min_age = 0,
+                   catch_method = "harvest_rate", biology = bio)
+```
+
+`dt = 1` is a time step of one year. The configuration is a set of tables that you can
+read and edit, and `summary(cfg)` shows what they mean. The [article on Indian Ocean
+yellowfin](io-yft-new-interface.html) explains the tables and the functions that change
+them.
+
+<details>
+<summary>The summary of this configuration</summary>
+
+```{r}
+#| label: config-summary
+summary(cfg)
+```
+
+</details>
+
+# Fit and check
+
+## A first fit, and what its message means
+
+`opal_setup()` checks the configuration and prepares it for an engine, `opal_obj()` makes
+the model object, and `opal_fit()` estimates and checks. When the
+optimiser stops before the gradient is close enough to zero, `opal_fit()` takes a few Newton
+steps more and says so.
+
+```{r}
+#| label: first-fit
+#| message: true
+#| warning: true
+first <- opal_setup(cfg, engine = "event_walk") |>
+  opal_obj() |>
+  opal_fit()
+```
+
+Read such messages before any result. The warning says that `length_comp_theta` of the
+commercial fishery stopped at its upper bound. This parameter measures how much more the
+length samples scatter than random samples of fish would, and at its upper bound the
+answer is: hardly at all. That can happen with simulated data like these; real samples nearly
+always have some extra scatter, because fish caught together are alike. While an estimate
+sits at a bound, opal gives no standard errors.
+
+The second message lists what starts from opal's own values. The first is about recruitment. A fit that estimates a deviation for every year
+tends to put B0, the unfished spawning biomass, too high unless the deviations are
+adjusted for it. We do that [below](#the-bias-adjustment-of-recruitment), when the model is
+settled.
+
+## Three changes, each with a reason
+
+```{r}
+#| label: changes
+# 1. No extra scatter in the lengths: use the multinomial.
+cfg_logistic <- weights(cfg, "length_composition",
+                        distribution = "multinomial")
+# 2. The non-commercial fishery has no lengths: it mirrors the commercial one.
+cfg_logistic <- vary(cfg_logistic, "selectivity_length", "noncommercial",
+                     by = by_mirror("commercial"))
+# 3. The survey may miss large fish: allow a dome.
+cfg_dome <- form(cfg_logistic, "selectivity_length", "research",
+                 form = "double_normal")
+```
+
+```{r}
+#| include: false
+# The survey with a theta of its own: it stays far above the sizes of the samples.
+theta <- weights(cfg_dome, "length_composition", target = "research",
+                 distribution = "dirichlet_multinomial") |>
+  opal_setup(engine = "event_walk") |>
+  opal_obj() |>
+  opal_fit() |>
+  opal_estimates() |>
+  subset(label == "research:length_comp_theta")
+stopifnot(theta$estimate > 500, theta$se > theta$estimate / 2)
+```
+
+The first change follows the warning: without extra scatter, a sample of fish is multinomial.
+Each fleet can have its own distribution. We use this one for the survey as well, because its
+lengths show no sign of extra scatter either, once its selectivity is a dome: `length_comp_theta`
+is then `r format(round(theta$estimate, -1), big.mark = ",")` with a standard error of
+`r format(round(theta$se, -1), big.mark = ",")`. The second matters because a curve without
+data would be estimated from its prior alone. Whether the third is needed is a question to the
+data, so we fit both:
+
+```{r}
+#| label: fits
+fit_logistic <- opal_setup(cfg_logistic, engine = "event_walk") |>
+  opal_obj() |>
+  opal_fit()
+fit_dome <- opal_setup(cfg_dome, engine = "event_walk") |>
+  opal_obj() |>
+  opal_fit()
+```
+
+```{r}
+#| label: compare-dome
+terms <- opal_compare(logistic = fit_logistic, dome = fit_dome,
+                      what = "objective")
+terms[c("fit", "prior", "recruitment", "index", "length_composition")] |>
+  knitr::kable(digits = 1)
+```
+
+```{r}
+#| include: false
+comparison <- opal_compare(logistic = fit_logistic, dome = fit_dome)
+extra <- comparison$n_par[2] - comparison$n_par[1]
+gain <- unlist(terms[1, c("prior", "index", "length_composition")]) -
+  unlist(terms[2, c("prior", "index", "length_composition")])
+stopifnot(extra == 2, gain[["length_composition"]] > 20, gain[["index"]] > 2,
+          abs(gain[["prior"]]) < 2)
+```
+
+These are the terms of the objective, the negative log-likelihood with its priors and
+penalties; lower is better. With a dome, which has `r extra` more parameters, the lengths
+improve by `r sprintf("%.0f", gain["length_composition"])` and the indices by
+`r sprintf("%.0f", gain["index"])`. The priors differ between the two models, but by less
+than `r ceiling(abs(gain["prior"]))`. So we keep the dome:
+
+## The bias adjustment of recruitment
+
+`opal_bias_adjust()` fits the model again, with an adjustment for each year that follows
+from how well the data inform its deviation (Methot and Taylor 2011):
+
+```{r}
+#| label: adjust
+fit <- opal_bias_adjust(fit_dome)
+```
+
+```{r}
+#| include: false
+b0_of <- function(x) subset(opal_estimates(x), label == "B0")
+b0_first <- b0_of(fit_dome)
+b0_fit <- b0_of(fit)
+stopifnot(b0_fit$estimate < b0_first$estimate)
+```
+
+B0 goes from `r sprintf("%.0f", b0_first$estimate)` to `r sprintf("%.0f", b0_fit$estimate)` t.
+This is the penalised maximum likelihood fit that we use from here on.
+
+# Is it a good fit?
+
+## One page to start with
+
+```{r}
+#| label: fit-summary
+opal_fit_summary(fit)
+```
+
+```{r}
+#| include: false
+size_fit <- get_mean_size_fit(fit, by = "fleet")
+stopifnot(isTRUE(fit$validation$fit$passes))
+samples <- setNames(size_fit$samples, size_fit$fleet)
+variance <- setNames(size_fit$variance, size_fit$fleet)
+# The range that chance gives a variance of n standard normal values, 19 times in 20.
+by_chance <- function(n) sprintf("%.2f and %.2f", qchisq(0.025, n - 1) / (n - 1),
+                                 qchisq(0.975, n - 1) / (n - 1))
+inside <- function(v, n) v > qchisq(0.025, n - 1) / (n - 1) & v < qchisq(0.975, n - 1) / (n - 1)
+index_fit <- get_index_fit(fit)
+index_fit$z <- with(index_fit, log(observed / expected) / sd_log_total)
+index_variance <- with(index_fit, tapply(z, index, var))
+stopifnot(inside(variance, samples), inside(index_variance, table(index_fit$index)))
+```
+
+Read it from the top. "Passed" means that the optimiser converged, the gradient is near
+zero, the Hessian is positive definite (so this is a minimum, at least a local one), and the
+population makes biological sense, for example that the catch was there to be taken. It does
+not mean that the model describes the data. For that the page has a number for each data
+set, which is near 1 when the data scatter as much as the likelihood expects.
+
+How near depends on the number of observations. By chance alone a variance from
+`r samples[["commercial"]]` samples lies between `r by_chance(samples[["commercial"]])`
+nineteen times in twenty, one from `r samples[["research"]]` between
+`r by_chance(samples[["research"]])`. So `r sprintf("%.2f", variance[["research"]])` for the
+survey says little, and `r sprintf("%.2f", variance[["commercial"]])` for the commercial lengths
+is at the low end, as when the recruitment deviations follow them closely. Then look at the plots.
+
+## The fit to the data
+
+```{r}
+#| label: fig-index
+#| fig-cap: "Observed indices with the 95% interval of their likelihood, and the expected ones (line)."
+#| fig-height: 3.8
+plot_cpue(fit)
+```
+
+```{r}
+#| include: false
+cpue <- index_fit[index_fit$index == "cpue", ]
+outside <- sum(abs(cpue$z) > qnorm(0.975))
+longest_run <- function(z) max(rle(z > 0)$lengths)
+run <- longest_run(cpue$z)
+set.seed(1949)
+long_run <- quantile(replicate(10000, longest_run(rnorm(nrow(cpue)))), 0.95, names = FALSE)
+stopifnot(run <= long_run, outside <= qbinom(0.95, nrow(cpue), 0.05))
+```
+
+**Look for** long runs of points on one side of the line. Chance gives runs too: in
+`r nrow(cpue)` independent points the longest is at most `r long_run` nineteen times in
+twenty. Here it is `r run`. Single points outside are normal, about one in twenty; here
+`r outside` of `r nrow(cpue)`.
+
+```{r}
+#| label: fig-composition
+#| fig-cap: "Length compositions, all samples of a fleet added: observed (points) and expected (line)."
+#| fig-height: 3.8
+plot_composition(fit)
+```
+
+**Look for** sizes at which the line is off: the form of the selectivity is then the first
+suspect. A sum hides what changes over the years, which the next plot shows.
+
+```{r}
+#| label: fig-mean-size
+#| fig-cap: "Mean length of each sample with its 95% interval, and the expected mean length (line)."
+#| fig-height: 3.8
+plot_mean_size(fit)
+```
+
+```{r}
+#| include: false
+mean_fit <- subset(get_mean_size_fit(fit), fleet == "commercial")
+missed <- sum(abs(mean_fit$residual) > qnorm(0.975))
+stopifnot(missed < 0.05 * nrow(mean_fit))
+```
+
+**Look for** a trend that the line does not follow, and for intervals that miss it much more
+often than one in twenty: then the samples count for too much. Here `r missed` of the
+`r nrow(mean_fit)` commercial ones miss it, so if anything they count for too little.
+
+## Residuals
+
+One-step-ahead residuals are close to standard normal and independent if the model is right,
+for indices and lengths alike.
+
+```{r}
+#| label: residuals
+fit <- opal_osa(fit)
+opal_derived(fit, "osa")$summary[c("dataset", "n", "sdnr", "lower", "upper")] |>
+  knitr::kable(digits = 2)
+```
+
+```{r}
+#| label: fig-residuals
+#| fig-cap: "One-step-ahead residuals against the quantiles of a normal distribution."
+#| fig-height: 4.5
+plot_osa_residuals(fit, type = "qq")
+```
+
+```{r}
+#| include: false
+osa <- opal_derived(fit, "osa")
+covers <- with(osa$summary, lower < 1 & upper > 1)
+stopifnot(covers)
+left <- osa$residuals[osa$residuals$include, ]
+lengths_in <- left[left$type == "length", ]
+none <- sum(osa$residuals$type == "length") - nrow(lengths_in)
+above <- sum(lengths_in$residual > 3)
+worst <- left[which.max(abs(left$residual)), ]
+stopifnot(worst$type == "length", worst$residual > 5, worst$bin_upper <= 20)
+```
+
+**Look for** a standard deviation (`sdnr`) whose interval leaves out 1, and for points that
+leave the line. All four intervals hold 1; for the indices it is the number of the one page,
+now with its interval. `r none` bins of the lengths have no residual, such as the last one of
+each sample, which follows from the others.
+
+The upper tail of the commercial lengths bends away from the line, which the standard deviation
+does not show: `r above` of the `r format(nrow(lengths_in), big.mark = ",")` residuals of lengths
+are above 3, where a normal distribution has
+`r sprintf("%.0f", nrow(lengths_in) * pnorm(-3))`. These are bins where the model expects almost
+no fish and the sample has one or a few. The largest is `r sprintf("%.1f", worst$residual)`, for
+`r worst$fish` fish of `r worst$bin_lower` to `r worst$bin_upper` cm in the `r worst$fleet`
+sample of `r worst$year`. For a real stock, look up such a sample first: it can be a wrong
+entry, or small fish that the selectivity leaves out.
+
+## Recruitment
+
+```{r}
+#| label: fig-recruitment
+#| fig-cap: "Recruitment deviations with a linear trend (top), and the stock without fishing, with and without the deviations (bottom)."
+#| fig-height: 5.5
+plot_recruitment_trend(fit)
+```
+
+```{r}
+#| include: false
+recruitment <- get_recruitment_trend(fit)
+trend <- recruitment$trend
+unfished <- range(recruitment$unfished$value)
+stopifnot(trend$p > 0.1)
+```
+
+A model can hide a misfit in recruitment: if catchability grows, for instance, the
+deviations can rise to explain the index, and the fit still looks good. **Look for** a trend.
+The test finds none over these `r trend$n` years (p = `r sprintf("%.2f", trend$p)`), which does not prove
+that there is none: the points are estimates, many with wide intervals, and a line over the
+whole series misses a change in a part of it. So look at the points as well as at p.
+
+The lower panel has the stock as it would be without fishing. The deviations alone move it
+between `r sprintf("%.1f", unfished[1])` and `r sprintf("%.1f", unfished[2])` of B0. The more they
+do there, the more of the stock's history is recruitment and not catch.
+
+One more check needs the MCMC posterior and comes [below](#what-did-the-data-add-to-the-priors):
+what the data added to the priors.
+
+# What determines B0?
+
+A profile fixes one parameter at several values and fits all others again. By component
+of the objective, it shows which data determine the parameter, and which disagree.
+
+```{r}
+#| label: profile
+b0_values <- c(3500, 4000, 4500, 5000, 5500, 6500)
+fit <- opal_profile(fit, "B0", b0_values)
+```
+
+```{r}
+#| include: false
+profile <- opal_derived(fit, "profile")
+stopifnot(all(profile$table$passes))
+change <- xtabs(objective ~ value + component, profile$components)
+change <- sweep(change, 2, apply(change, 2, min))
+high <- change["6500", ]
+low <- change["3500", ]
+by_fleet <- xtabs(objective ~ value + target, profile$fleets,
+                  subset = component %in% c("index", "length_composition"))
+by_fleet <- apply(by_fleet, 2, function(x) max(x) - min(x))
+lowest <- apply(change[, c("index", "length_composition", "recruitment")], 2, which.min)
+stopifnot(diff(range(lowest)) <= 1, max(change[, "prior"]) < 0.5, names(which.max(high)) == "length_composition", names(which.max(low)) == "recruitment",
+          by_fleet["commercial"] > 20 * by_fleet["research"], by_fleet["cpue"] > 10 * by_fleet["survey"])
+```
+
+```{r}
+#| label: fig-components
+#| fig-cap: "Profile over B0 by component. Each line is the change from its own lowest value."
+plot_opal_profile(fit, type = "components")
+```
+
+A steep line means that the component has much to say. Towards a large B0 the lengths
+object most: they rise by `r sprintf("%.0f", high["length_composition"])` at 6,500 t,
+the indices by `r sprintf("%.0f", high["index"])`. Towards a small B0 the recruitment
+deviations rise most (`r sprintf("%.0f", low["recruitment"])` at 3,500 t): a small stock
+needs unusual recruitment to explain the data. The lowest points lie close together, so
+the data do not contradict each other here. In a real model they often do. Then
+find out why before you use the sum.
+
+```{r}
+#| label: fig-fleets
+#| fig-cap: "The same profile by fleet, index and prior. Each panel has its own axis."
+plot_opal_profile(fit, type = "fleets")
+```
+
+Within each component it is the commercial fishery that matters, with 75 years of data. The
+survey adds little. The priors change by less than
+`r ceiling(10 * max(change[, "prior"])) / 10`, so B0 is not a result of its prior.
+
+# A small grid over steepness
+
+Steepness is fixed in this model. How much does that matter? A scenario is a changed copy
+of the configuration. `opal_grid()` fits each one; the fit that it is given only passes on
+its settings.
+
+```{r}
+#| label: grid
+steepness <- c(0.66, 0.76, 0.86)
+scenarios <- lapply(steepness, function(h) {
+  parameter_values(fit$config, "steepness", init = h, estimate = FALSE)
+})
+names(scenarios) <- paste("h =", steepness)
+grid <- opal_grid(fit, scenarios)
+```
+
+```{r}
+#| label: grid-compare
+grid_table <- opal_compare(grid$models)
+grid_table$B0 <- sapply(grid$models, function(x) {
+  subset(opal_estimates(x), label == "B0")$estimate
+})
+knitr::kable(
+  grid_table[c("fit", "objective", "delta", "check_passed", "B0")],
+  digits = c(0, 2, 2, 0, 0),
+  col.names = c("Scenario", "Objective", "Above the best", "Check passed",
+                "B0 (t)"))
+```
+
+All three fit almost equally well: the objective differs by at most
+`r sprintf("%.1f", max(grid_table$delta))`. So these data cannot tell which steepness is
+right. An assessment would show such scenarios side by side, not pick the one with the
+lowest objective.
+
+# MCMC and its check
+
+So far we have the **penalised maximum likelihood fit** from `opal_fit()`: the one set of
+values with the best objective (likelihood, priors and penalties), with standard errors from a normal
+approximation. `opal_mcmc()` gives the **MCMC posterior** of the same model: many sets of
+values, called draws, in proportion to their probability. The bias adjustment is for
+the penalised fit only: `opal_mcmc()` samples the recruitment deviations with the full one. The
+call is short:
+
+```{r}
+#| label: mcmc
+#| eval: false
+sampled <- opal_mcmc(fit, seed = 42, chains = 4, cores = 4,
+                     num_warmup = 1000, num_samples = 500)
+```
+
+```{r}
+#| label: mcmc-cache
+#| include: false
+# Draws after the warm-up, by data-raw/generate-new-engine-cache.R, which runs the chunks
+# of this article. They are draws of this model only if its fit is the same.
+cache <- readRDS(system.file("extdata", "new_engine_cache.rds", package = "opal"))
+stopifnot("Run data-raw/generate-new-engine-cache.R again: the model has changed." =
+            isTRUE(all.equal(cache$estimate, unname(fit$fit$opt$par), tolerance = 1e-3)))
+sampled <- opal_attach_mcmc(fit, cache$draws)
+stopifnot(isTRUE(sampled$validation$mcmc$passes))
+mcmc <- sampled$validation$mcmc$metrics
+```
+
+It takes some minutes, so this page reads stored draws and checks them again. The
+check judges every parameter, and spawning biomass and depletion in every year. It shows
+how well these were sampled, not their values.
+
+```{r}
+#| label: mcmc-check
+sampled
+```
+
+* **R-hat** compares the chains with each other. Near 1 they agree; the limit is
+  `r formals(opal_check)$max_rhat`.
+* The **effective sample size** is the number of independent draws that the chains are
+  worth, because neighbouring draws are alike. The limit is
+  `r formals(opal_check)$min_ess`, for the middle
+  and for the tails of each distribution.
+* **Divergences** are steps where the sampler lost its way. Even a few can
+  mean that a part of the posterior was missed, so none are allowed.
+
+Report the three numbers with your results (Monnahan 2024, see the help of
+`opal_check()`).
+
+<details>
+<summary>When the check fails: what to try</summary>
+
+This is a run that was far too short, with two chains, each of 200 draws after a warm-up of 200:
+
+```{r}
+#| label: mcmc-short
+#| echo: false
+cat(grep("check:|^MCMC|^Smallest|^Largest R|^Div", cache$short, value = TRUE), sep = "\n")
+```
+
+The summary names the parameter or quantity that was sampled worst. Start there.
+
+| What you see | What to try |
+|---|---|
+| Effective sample size too small, R-hat close to the limit | More draws: a larger `num_samples` |
+| R-hat well above the limit | A longer warm-up. If it stays, the chains may sit at different minima: fit from several starts with `opal_multistart()` |
+| Divergences | Smaller steps, `adapt_delta = 0.95`. If they stay, look at the named parameter: a weakly determined one needs a prior, or a fixed value |
+| Iterations at the largest tree depth | Longer paths, `max_treedepth = 12`, and a longer warm-up |
+| The same parameter again and again | Look at its estimate and standard error. Can the data inform it at all? |
+
+Do not loosen the limits for a final run. While you explore,
+`check_args = list(min_ess = 100)` is fine.
+
+</details>
+
+## What did the data add to the priors?
+
+```{r}
+#| label: fig-prior-posterior
+#| fig-cap: "Posterior draws (bars) and priors (line)."
+#| fig-height: 4.5
+plot_prior_posterior(sampled)
+```
+
+**Look for** panels where bars and line look alike: there the data said little, and the
+result is the prior. Here that is the `plateau_fraction` of the survey, the width of the top of
+its selectivity curve. Such a parameter is a candidate for a fixed value.
+
+# Stock status
+
+Depletion is spawning biomass as a fraction of B0. `opal_posterior()` summarises the draws:
+
+```{r}
+#| label: posterior
+# Every fourth draw keeps this page quick. Leave `draws` out to use all.
+sampled <- opal_posterior(sampled, draws = seq(1, 2000, by = 4))
+posterior <- opal_derived(sampled, "posterior")
+```
+
+```{r}
+#| label: b0-compare
+#| include: false
+b0_post <- subset(posterior$parameters, label == "B0")
+stopifnot(abs(b0_post$q0.500 - c(b0_fit$estimate, b0_first$estimate)) < b0_fit$se / 2)
+```
+
+
+```{r}
+#| label: fig-status
+#| code-fold: true
+#| code-summary: "The code of the figure"
+#| fig-cap: "Spawning biomass and depletion at the start of each year, and at the end of the last. Blue: posterior median and 95% interval. Red: penalised maximum likelihood fit, dashed with two standard errors either way."
+#| fig-height: 4.2
+panels <- c(spawning_biomass = "Spawning biomass (t)",
+            static_depletion = "Depletion")
+status <- function(x) {
+  x <- x[x$quantity %in% names(panels), ]
+  x$panel <- factor(panels[x$quantity], levels = panels)
+  x
+}
+at_fit <- status(opal_derived(fit, "outputs"))
+at_fit$se[is.na(at_fit$se)] <- 0   # depletion is 1 before any catch
+
+ggplot(status(posterior$reports), aes(year)) +
+  geom_ribbon(aes(ymin = q0.025, ymax = q0.975, fill = "MCMC posterior"), alpha = 0.25) +
+  geom_line(aes(y = q0.500, colour = "MCMC posterior"), linewidth = 0.9) +
+  geom_line(aes(y = value, colour = "Penalised maximum likelihood"), at_fit) +
+  geom_line(aes(y = value - 2 * se, colour = "Penalised maximum likelihood"), at_fit, linetype = 2) +
+  geom_line(aes(y = value + 2 * se, colour = "Penalised maximum likelihood"), at_fit, linetype = 2) +
+  facet_wrap(~panel, scales = "free_y") +
+  scale_colour_manual(NULL, values = c("MCMC posterior" = "#0181C3",
+                                       "Penalised maximum likelihood" = "#D92208")) +
+  scale_fill_manual(values = c("MCMC posterior" = "#0181C3"), guide = "none") +
+  expand_limits(y = 0) + labs(x = NULL, y = NULL)
+```
+
+Here the two agree. B0 is `r sprintf("%.0f", b0_first$estimate)` t (standard error
+`r sprintf("%.0f", b0_first$se)`) in the penalised fit before the bias
+adjustment, the model that MCMC samples, and
+`r sprintf("%.0f", b0_fit$estimate)` t (`r sprintf("%.0f", b0_fit$se)`) after
+it. The posterior median is `r sprintf("%.0f", b0_post$q0.500)` t (standard deviation
+`r sprintf("%.0f", b0_post$sd)`). Large differences, in the value or in
+the spread, would be a reason to trust the normal approximation of the fit less.
+
+```{r}
+#| label: status-table
+#| code-fold: true
+#| code-summary: "The code of the table"
+last <- function(x) x[x$quantity == "static_depletion" & x$year == 2024, ]
+by_h <- sapply(grid$models, function(x) {
+  last(opal_derived(x, "outputs"))$value
+})
+of_fit <- last(at_fit)
+of_mcmc <- last(posterior$reports)
+knitr::kable(
+  data.frame(
+    source = c("Penalised maximum likelihood", "MCMC posterior",
+               paste("Penalised maximum likelihood,", names(grid$models))),
+    depletion = c(of_fit$value, of_mcmc$q0.500, by_h),
+    lower = c(of_fit$value - 2 * of_fit$se, of_mcmc$q0.025, NA, NA, NA),
+    upper = c(of_fit$value + 2 * of_fit$se, of_mcmc$q0.975, NA, NA, NA)),
+  digits = 2, row.names = FALSE,
+  col.names = c("Depletion at the end of 2023", "Estimate", "Lower", "Upper"))
+```
+
+The intervals cover the uncertainty *within* this model, given its fixed natural
+mortality, growth and steepness. The three values of steepness show a part of
+what they leave out.
+
+`opal_msy()` gives MSY for the mix of fleets of a period, by default the last year:
+
+```{r}
+#| label: msy
+opal_derived(opal_msy(fit), "msy")
+```
+
+```{r}
+#| include: false
+msy <- sapply(grid$models, function(x) opal_derived(opal_msy(x), "msy")$draws$msy)
+stopifnot(length(msy) == 3, msy[1] < msy[3])
+```
+
+MSY follows from steepness, which these data do not tell: it is `r sprintf("%.0f", msy[1])` t
+with a steepness of `r steepness[1]` and `r sprintf("%.0f", msy[3])` t with `r steepness[3]`. Do not
+read it as a result of these data.
+
+# What does not work yet
+
+```{r}
+#| include: false
+# The section says that projections stop. If they run, it needs new words.
+stops <- tryCatch({opal_project(fit); FALSE}, opal_engine_unsupported = function(e) TRUE,
+                  error = function(e) FALSE)
+stopifnot("Projections work on the new engine now: change the section." = stops)
+```
+
+Projections (`opal_project()` and the functions around it) do not work on the new engine yet
+([#310](https://github.com/N-DucharmeBarth-NOAA/opal/issues/310)). A function that does not
+support it stops and says so. Until then, `engine = "0.2.0"` runs most configurations, but
+under the default rules that is
+[not quite the same model](moving-to-new-engine.html#new-defaults-give-new-results).
+
+**What will change before 0.3.0.** When the new engine becomes the default one, two defaults
+change with it. Fish longer or shorter than the length bins will be counted in the last and first bin,
+and catchability will be given per tonne or fish and not relative to the mean of
+what the index sees. The names in `opal_report()` can still change too. So
+keep your scripts, and fit your models again with each new version.
+
+# Where next
+
+* **Save your work.** `opal_save(sampled, "first.rds")` keeps the fit with its residuals,
+  profile and draws, and `opal_read("first.rds")` brings it back in a new R session.
+* **Look for a better minimum.** `opal_multistart(fit, opal_jitter(fit, 10))` fits from several
+  starts. A lower objective means that the first fit was not the best one.
+* **Learn the tables.** The [article on Indian Ocean yellowfin](io-yft-new-interface.html)
+  explains the configuration and the functions that change it.
+* **See how opal compares with SS3.** [opal benchmarked against SS3](opal-ss3-benchmark.html) puts the same model into both.
+* **Move an older model.** See
+  [Moving a model of opal 0.2.0 to the new engine](moving-to-new-engine.html).
+* **Recruitment deviations as random effects** work on the new engine too:
+  `parameter_values(cfg, "recruitment_deviation", random = TRUE)`. The deviations are then
+  integrated out (Laplace approximation) and not penalised; the priors of the other parameters
+  stay.
+
+Please tell us what you find, above all where a step was awkward or a message unclear,
+in the [issues of opal](https://github.com/N-DucharmeBarth-NOAA/opal/issues).
