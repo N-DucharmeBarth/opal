@@ -176,7 +176,6 @@ side <- function(below) {
   round(stats::approx(sqrt(pmax(h$worse, 0)), h$B0, sqrt(2))$y, -2)
 }
 range_B0 <- c(side(TRUE), side(FALSE))
-range_ratio <- sprintf("%.2f", stats::approx(held$B0, held$spawning, range_B0)$y)
 range_B0 <- format(range_B0, big.mark = ",")
 harvest <- rowSums(opaka_data$catch_obs_ysf[, 1, 1:2]) / ss3$spawning
 ```
@@ -200,10 +199,9 @@ questions apart:
   a test model is within `r percent(min(ratio(stored$calculation[, "both"])))` of SS3 in
   every year.
 * **The fit:** opal's estimate is `r percent(mean_ratio(fit_spawning), 0)` above that of SS3.
-  Two things explain it: the time of the catch within the year, and the standard error of the
-  indices, which SS3 took as almost exact. Neither alone removes the difference. With both as
-  in SS3, the estimate of opal's engine, changed for this test, is within
-  `r percent(mean_ratio(stored_fit("within_75", 1e-4)), 0)`.
+  Two things explain it together: opal takes the catch at the start of the year, and SS3 was
+  told that its indices are almost exact. With both as in SS3, a test version of opal's engine
+  is within `r percent(mean_ratio(stored_fit("within_75", 1e-4)), 0)` of SS3.
 
 All of this is for opal's new engine, `opal_setup(engine = "event_walk")`.
 
@@ -211,8 +209,7 @@ All of this is for opal's new engine, `opal_setup(engine = "event_walk")`.
 
 We give opal what the SS3 model has: growth, natural mortality, maturity, selectivity at
 length and catch, and also its numbers at age in 1949 and its recruits in every year. What
-is left to compare is how each program takes the fish from one year to the next. The
-stock-recruitment curve and the likelihood play no part in this section.
+is left to compare is how each program takes the fish from one year to the next.
 
 `opal_config()` needs two choices that SS3 makes differently. Both can be made today:
 
@@ -267,9 +264,8 @@ In @tbl-calculation, rows three and four each change one thing in the second row
   deaths, which leaves more fish; but it takes smaller fish, and so more of them, for the same
   weight. Change only the time of the catch, and the difference turns round:
   `r percent(mean_ratio(calculation[, "catch"]))` below SS3. Change only the sizes, and it
-  grows to `r percent(mean_ratio(calculation[, "sizes"]))`. Only both together remove it.
-* **Continuous fishing mortality hardly matters here.** One catch in the middle of the year
-  gives the same stock.
+  grows to `r percent(mean_ratio(calculation[, "sizes"]))`. Only both together remove it
+  (continuous fishing mortality changes nothing more).
 * **The default choices look as good as the matched ones, by luck.** The wide bins raise
   spawning biomass, and the separate means lower it. Do not count on it for another stock.
 
@@ -298,15 +294,14 @@ ggplot(shown, aes(year, ratio, colour = model, linetype = model)) +
 
 Two stages of opal's [design](https://github.com/N-DucharmeBarth-NOAA/opal/blob/dev/dev/DESIGN.md)
 concern this table. Stage 6 takes catch and observations at their time within the year, with
-the sizes of the fish at that time: the row
-"test model: both". Stage 10 adds continuous fishing
-mortality: the last row. They are plans, without a date here. They close the difference of the
-calculation. They do not make two fits with different assumptions agree.
+the sizes of the fish at that time: the row "test model: both". Stage 10 adds continuous fishing
+mortality: the last row. They are plans, without a date here.
 
 ## The fit
 
-Now both programs estimate the stock from the catch, two indices and length compositions. In
-opal we leave free what the SS3 model estimated: unfished spawning biomass, recruitment,
+Now both programs estimate the stock from the catch, two indices and length compositions. The
+indices are those that the SS3 model was given. They have no observation error, and SS3 took
+them with a standard error of 0.0001; for opal we chose 0.1, as one might for real data. In opal we leave free what the SS3 model estimated: unfished spawning biomass, recruitment,
 catchability and selectivity. The recruitment bias adjustment is that of SS3. The fit passes
 `opal_check()`, and `r sum(stored$starts$objective - min(stored$starts$objective) < 1e-4)` of
 `r nrow(stored$starts)` different starting points end at it.
@@ -325,50 +320,40 @@ catchability and selectivity. The recruitment bias adjustment is that of SS3. Th
 fit <- opal_fit(to_fit(matched$cfg), newton_steps = 5L)
 ```
 
-Because the data are simulated, we also know the stock that made them. We call its
-spawning biomass the truth; it is that of the simulation, and of nothing else.
-
 ```{r}
 #| label: tbl-fit
 #| echo: false
-#| tbl-cap: "Mean ratio of estimated spawning biomass to the SS3 estimate, and to the truth, 1949 to 2023. The opal rows are fitted on this page. The test rows are fits with opal's engine changed for this comparison: catch, sizes and the commercial index in the middle of the year. opal cannot do this yet."
-fits <- list("**opal**, standard error of the indices 0.1" = fit_spawning,
-             "**opal**, 0.0001 as in SS3" = exact_spawning,
-             "test: middle of the year, 0.1" = stored_fit("within_75", 0.1),
-             "test: middle of the year, 0.0001" = stored_fit("within_75", 1e-4),
-             "test: the same, with the 100 years of data of SS3" = stored_fit("within_100", 1e-4),
-             "**SS3**" = ss3$spawning)
-knitr::kable(data.frame(Fit = names(fits),
-  a = sprintf("%.2f", vapply(fits, mean_ratio, 0)),
-  b = sprintf("%.2f", vapply(fits, over_truth, 0))),
-  col.names = c("Fit", "Over the SS3 estimate", "Over the truth"), row.names = FALSE,
-  align = "lrr")
+#| tbl-cap: "Mean ratio of estimated spawning biomass to the SS3 estimate, 1949 to 2023, by the standard error given to the indices. First row: opal, fitted on this page. Second row: fits with opal's engine changed for this comparison, which opal cannot do yet. In brackets: not a steady result, see the text."
+cell <- function(x) sprintf("%.2f", mean_ratio(x))
+knitr::kable(data.frame(
+  time = c("**opal:** at the start of the year", "test: in the middle of the year, as SS3"),
+  a = c(cell(fit_spawning), cell(stored_fit("within_75", 0.1))),
+  b = c(sprintf("(%s)", cell(exact_spawning)), cell(stored_fit("within_75", 1e-4)))),
+  col.names = c("Catch and sizes", "Standard error 0.1", "0.0001, as SS3"), align = "lrr")
+timing <- function(sd) {
+  round(100 * (mean_ratio(stored_fit("today_75", sd)) - mean_ratio(stored_fit("within_75", sd))))
+}
+length_fit <- function(x) opal_report(x)$objective_terms[["length_composition"]]
 ```
 
-@tbl-fit answers why the two estimates differ.
-
 * **With the time of the year and the standard error of SS3, the estimates agree**, to
-  `r percent(mean_ratio(stored_fit("within_75", 1e-4)), 0)`. Of the
-  `r percent(mean_ratio(fit_spawning), 0)`, about one point is left.
-* **The two cannot be counted separately.** To change only the time of the year removes about
-  `r round(100 * (mean_ratio(fit_spawning) - mean_ratio(stored_fit("within_75", 0.1))))` points.
-  To change only the standard error makes the difference larger. Indices taken as exact have to
-  be followed exactly, and with the catch at the start of the year that goes at the cost of
-  everything else: the objective is `r round(exact$fit$opt$objective - stored$fits$objective[stored$fits$model == "within_75" & stored$fits$sd == 1e-4])`
-  worse than with the catch in the middle.
-* **The years of data hardly matter here.** SS3 had data to 2048, 25 years more than opal.
-  Fitted to all of them, the estimate for 1949 to 2023 changes by less than one point.
+  `r percent(mean_ratio(stored_fit("within_75", 1e-4)), 0)` (@tbl-fit). The
+  years of data then hardly matter: with all those of SS3, to 2048, the estimate for 1949 to
+  2023 changes by less than one point.
+* **The tighter the indices, the more the time of the catch matters.** It makes
+  `r timing(0.1)` points at a standard error of 0.1, `r timing(0.005)` at 0.005 and
+  `r timing(0.002)` at 0.002. So neither of the two has a fixed share.
+* **At 0.0001, opal's model is under strain.** With the catch at the start of the year it
+  cannot follow the indices so closely and fit the lengths as well: their part of the objective
+  is `r round(length_fit(exact) - length_fit(fit))` worse than at 0.1. Its estimate is
+  `r percent(mean_ratio(exact_spawning), 0)` above SS3, but
+  `r percent(mean_ratio(stored_fit("today_100", 1e-4)), 0)` below with 25 more years of data,
+  and from the usual starting values the fit does not pass `opal_check()`. Do not take either
+  number as a result.
 
-The planned work changes the first of the two: it is a matter of how the stock is calculated.
-The standard error is not: it is what you tell the model about your data, and you can give opal
-any value.
-
-With a standard error of 0.1, these data fix the scale of the stock only loosely. We held
-unfished spawning biomass at a range of values and estimated everything else again. From about
-`r range_B0[1]` to `r range_B0[2]` t, the objective is worse by 2 or less (the best is
-`r format(round(best_B0), big.mark = ",")` t, and SS3 has `r format(round(ss3$B0), big.mark = ",")` t),
-while spawning biomass goes from `r range_ratio[1]` to `r range_ratio[2]` times the SS3
-estimate. So a few points between two fits mean little.
+One point is within what these data can tell: at a standard error of 0.1, with unfished spawning
+biomass anywhere from about `r range_B0[1]` to `r range_B0[2]` t, the objective is worse by 2 or
+less. The planned work changes the time of the catch; the standard error is for you to choose.
 
 ```{r}
 #| label: fig-fit
@@ -385,9 +370,10 @@ ggplot(shown, aes(year, value, colour = series)) +
 ```
 
 Both estimates follow the same ups and downs (@fig-fit); they differ in scale. opal is
-`r percent(over_truth(fit_spawning), 0)` above the truth here and SS3
-`r percent(over_truth(ss3$spawning), 0)` below it. With one data set, and two models that were
-told different things, this does not rank the programs.
+`r percent(over_truth(fit_spawning), 0)` above the stock of the simulation and SS3
+`r percent(over_truth(ss3$spawning), 0)` below it. With the settings of SS3 the test model is
+`r percent(over_truth(stored_fit("within_75", 1e-4)), 0)` below, as SS3 is: here the
+side comes from the settings, not from the program.
 
 ## Comparing your own model
 
@@ -399,24 +385,24 @@ The names in brackets are where `r4ss::SS_output()` keeps the numbers of SS3.
 2. **Use the length bins of the SS3 population** (`lbinspop`), not those of the data: the
    argument `length_bins` of `opal_config()`.
 3. **Give the weight of mature fish at length**, and compare spawning biomass per recruit
-   (`SSB_unfished` over `Recr_unfished` in `derived_quants`).
+   (`SSB_unfished` over `Recr_unfished` in `derived_quants`; in older versions `SSB_Virgin`
+   over `Recr_Virgin`).
 4. **Put the SS3 numbers in before you fit anything**, as in the code above: numbers at age at
    the start of the first year (`natage`, the rows with `B` in `Beg/Mid`) and recruits
    (`recruit$pred_recr`). A difference that you find here is one of the calculation. Expect a
    few percent until opal has catch within the year.
 5. **Then make the assumptions the same:** standard errors of the indices, sample sizes of the
    compositions, recruitment bias adjustment (`breakpoints_for_bias_adjustment_ramp`), years of
-   data, and what is fixed. Until opal has catch within the year, do not expect it to follow an
-   index with a very small standard error.
+   data, and what is fixed. As long as opal takes the catch at the start of the year, do
+   not expect it to agree with SS3 on an index with a standard error well below 0.01.
 6. **Fit from several starting points** (`opal_multistart()`), and compare only the best fits.
    The bundled [Opakapaka example](opakapaka-fit-review.html) has two minima.
 
 ## What this does not show
 
 * **It is one simulated stock**, with one fishing history and annual steps.
-* **SS3 made the data, with its own rules.** That a model with the same rules fits them well
-  is no evidence about a real stock, and says nothing on which program is nearer the truth
-  for one.
+* **SS3 made the data, with its own rules.** So this says nothing on which program is
+  nearer the truth for a real stock.
 * **Other parts of the two programs are not compared here**: the stock-recruitment curve, the
   likelihood functions, several areas or sexes.
 
@@ -425,11 +411,11 @@ For a larger case, with quarterly steps and many fleets, see the
 
 ## How this page was made
 
-It was rendered with opal `r packageVersion("opal")`. The version in the title is the one that
-the results were made for. The page is built with a later opal only as long as its numbers
-agree with them; then the version is named at the top. The SS3 runs are from the
+It was rendered with opal `r packageVersion("opal")`. The title names the version that
+the results were made for. With a later opal the page is built only while the numbers agree.
+The SS3 runs are from the
 [Opaka_simulation](https://github.com/noaa-pifsc/Opaka_simulation) project, changed to have no
-growth platoons; their spawning biomass is in `opaka_truth`. The indices are those that the SS3
-model was given, without observation error, and not those of `opaka_data`. The test model, the
+growth platoons; their spawning biomass is in `opaka_truth`. The indices are not
+those of `opaka_data`. The test model, the
 fits with changed timing and the script that stores their results are in
 [dev/ss3-benchmark](https://github.com/N-DucharmeBarth-NOAA/opal/tree/dev/dev/ss3-benchmark).
