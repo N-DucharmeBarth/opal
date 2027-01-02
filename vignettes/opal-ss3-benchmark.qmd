@@ -1,0 +1,434 @@
+---
+title: "opal benchmarked against SS3: v0.2.9003"
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+execute:
+  eval: true
+  warning: false
+  message: false
+vignette: >
+  %\VignetteIndexEntry{opal benchmarked against SS3: v0.2.9003}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r}
+#| include: false
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 8, fig.height = 4.2)
+```
+
+```{r}
+#| label: setup
+#| include: false
+library(opal)
+library(ggplot2)
+theme_set(theme_bw(base_size = 12) + theme(legend.position = "bottom", panel.grid.minor = element_blank()))
+# Made by dev/ss3-benchmark/make-results.R: numbers from the report of Stock Synthesis, a test model
+# with its choices, and fits with changed timing. What opal does is calculated on this page.
+stored <- readRDS(system.file("extdata", "opaka_ss3_benchmark.rds", package = "opal"))
+ss3 <- stored$ss3
+```
+
+```{r}
+#| label: data
+#| include: false
+fleets <- c("commercial", "noncommercial", "survey")
+years <- 1949:2023
+ss3_index <- subset(opaka_truth$em$cpue, Yr %in% years)
+catch <- data.frame(fleet = rep(fleets[1:2], each = 75), year = years,
+                    value = c(opaka_data$catch_obs_ysf[, 1, 1:2]), units = "t")
+index <- data.frame(index = paste0(fleets[ss3_index$Fleet], "_index"), fleet = fleets[ss3_index$Fleet],
+                    year = ss3_index$Yr, month = ifelse(ss3_index$Fleet == 1, 7, 1),
+                    value = ss3_index$Obs, sd_log = 0.1, units = "t")
+lengths <- data.frame(fleet = fleets[opaka_lf$fishery], type = "length", year = opaka_lf$year,
+                      month = opaka_lf$month, bin_lower = opaka_lf$bin,
+                      bin_upper = opaka_lf$bin + 5, count = opaka_lf$value)
+observations <- opal_data(catch = catch, indices = index, compositions = lengths)
+```
+
+```{r}
+#| label: model
+#| include: false
+# The model on length bins of `width` cm. `at_length = TRUE` gives the weight of the mature fish
+# at length, FALSE maturity at length, which opal multiplies by weight at age.
+opaka_model <- function(width, at_length) {
+  bins <- if (width == 5) c(start = 5, width = 5, count = 17) else c(start = 0, width = 1, count = 95)
+  length <- bins[["start"]] + (seq_len(bins[["count"]]) - 0.5) * width
+  mature <- 1 / (1 + exp(-2.26 * (length - 40.7)))
+  stock <- list(
+    natural_mortality = 0.135, steepness = 0.76, sigma_r = 0.52, n_age = 44,
+    growth = c(L1 = 6, L2 = 67.498, k = 0.242, A1 = 0, A2 = 43), growth_cv = 0.085,
+    length_weight = c(a = 1.75e-5, b = 2.99))
+  stock <- c(stock, if (at_length) {
+    list(spawning_potential = data.frame(length = length, value = mature * 1.75e-5 * length^2.99))
+  } else list(maturity = data.frame(length = length, value = mature)))
+  cfg <- opal_config(observations, dt = 1, min_age = 0, catch_method = "harvest_rate",
+                     biology = do.call(biology, stock), length_bins = bins)
+  cfg <- weights(cfg, "length_composition", distribution = "multinomial")
+  cfg <- form(cfg, "selectivity_length", "survey", form = "double_normal")
+  # The estimates of Stock Synthesis.
+  cfg <- parameter_values(cfg, "B0", init = ss3$B0)
+  cfg <- parameter_values(cfg, "selectivity", version = "commercial", index = 1:2, init = c(36.0793, 3.96382))
+  cfg <- parameter_values(cfg, "selectivity", version = "noncommercial", index = 1:2, init = c(40, 11))
+  parameter_values(cfg, "recruitment_bias_adjustment", init = 0)
+}
+```
+
+```{r}
+#| label: put-in
+#| include: false
+# opal's spawning output with the numbers of 1949 and the recruits of each year of Stock Synthesis.
+# Both go in as deviations, found by repetition: a recruit changes the spawning that follows.
+with_ss3_numbers <- function(cfg) {
+  initial <- numeric(44)
+  recruitment <- numeric(75)
+  repeat {
+    cfg <- initial_state(cfg, deviations = initial)
+    cfg <- parameter_values(cfg, "recruitment_deviation", init = recruitment)
+    object <- opal_obj(opal_setup(cfg, engine = "event_walk"))
+    report <- opal_report(object)
+    numbers <- report$numbers[, , 1]
+    more <- list(log(ss3$numbers_1949 / numbers[1, ]), log(ss3$recruits / numbers[-1, 1]))
+    if (max(abs(unlist(more))) < 1e-5) break
+    initial <- initial + more[[1]]
+    recruitment <- recruitment + more[[2]]
+  }
+  list(cfg = cfg, spawning = report$spawning_output[1:75])
+}
+```
+
+```{r}
+#| label: to-fit
+#| include: false
+# The same model with what Stock Synthesis estimated left free.
+to_fit <- function(cfg, sd_log = 0.1) {
+  cfg <- initial_state(cfg, initial_f = c(commercial = 0.0119122, noncommercial = 0),
+                       deviations = cfg$parameters$init[cfg$parameters$parameter == "initial_deviation"])
+  free <- function(cfg, parameter, ...) parameter_values(cfg, parameter, estimate = TRUE, ...)
+  cfg <- free(free(cfg, "initial_deviation"), "recruitment_deviation")
+  cfg <- parameter_values(cfg, "selectivity", version = "noncommercial", index = 1:2, estimate = FALSE)
+  cfg <- parameter_values(cfg, "selectivity", version = "survey", index = 1:6, estimate = FALSE,
+                          init = c(20.5573, 0.2578793, 0.7030703, 6.60026, 1.233946e-4, 0.1790503))
+  free(cfg, "selectivity", version = "survey", index = c(1, 4, 6))
+}
+```
+
+```{r}
+#| label: calculate
+#| include: false
+defaults <- with_ss3_numbers(opaka_model(width = 5, at_length = FALSE))
+matched <- with_ss3_numbers(opaka_model(width = 1, at_length = TRUE))
+fitted <- opal_fit(opal_obj(opal_setup(to_fit(matched$cfg), engine = "event_walk")), newton_steps = 5L)
+stopifnot(fitted$validation$fit$passes)
+fitted_spawning <- opal_report(fitted)$spawning_output[1:75]
+
+ratio <- function(x) x / ss3$spawning
+mean_ratio <- function(x) mean(ratio(x))
+# The version in the title is the one that these numbers were first made with. If opal gives
+# others, the stored results, the text and the title have to be made again.
+stopifnot(max(abs(matched$spawning / stored$calculation[, "opal"] - 1)) < 2e-3,
+          max(abs(fitted_spawning / stored$fits$today$spawning - 1)) < 1e-3)
+
+percent <- function(x, digits = 1) sprintf(paste0("%.", digits, "f%%"), 100 * abs(x - 1))
+truth <- with(opaka_truth$om$sprseries, SSB[match(years, Yr)])
+over_truth <- function(x) mean(x / truth)
+# Where the objective is 2 above its best, by interpolation between the values of B0 held.
+held <- stored$held
+best <- stored$fits$today
+side <- function(below) {
+  h <- rbind(held[c("B0", "worse")], data.frame(B0 = best$B0, worse = 0))
+  h <- h[if (below) h$B0 <= best$B0 else h$B0 >= best$B0, ]
+  round(stats::approx(sqrt(h$worse), h$B0, sqrt(2))$y, -2)
+}
+range_B0 <- c(side(TRUE), side(FALSE))
+range_ratio <- sprintf("%.2f", stats::approx(held$B0, held$spawning, range_B0)$y)
+range_B0 <- format(range_B0, big.mark = ",")
+```
+
+Does opal give the same answer as Stock Synthesis (SS3)? This page compares the
+two on one simulated stock, the 'opakapaka data that come with opal. It keeps two
+questions apart:
+
+* **The calculation:** with the same numbers put in, does the same stock come out?
+* **The fit:** with the same data, do both estimate the same stock?
+
+## In short
+
+* **The calculation:** opal's spawning biomass is `r percent(mean_ratio(matched$spawning))`
+  above that of SS3 on average, and `r percent(max(ratio(matched$spawning)))` at most. We
+  know where all of it comes from: opal takes the year's catch at its start, and with the
+  sizes that the fish have then.
+* **Planned work removes that difference.** With catch and sizes in the middle of the year,
+  a test model is within `r percent(min(ratio(stored$calculation[, "both"])))` of SS3 in
+  every year.
+* **The fit:** opal's estimate is `r percent(mean_ratio(fitted_spawning), 0)` above that of
+  SS3. Most of this is *not* the calculation: the two models were told different things
+  about the data.
+
+All of this is for opal's new engine, `opal_setup(engine = "event_walk")`.
+
+## The calculation
+
+We give opal what the SS3 model has: growth, natural mortality, maturity, selectivity at
+length and catch, and also its numbers at age in 1949 and its recruits in every year. What
+is left to compare is how each program takes the fish from one year to the next. The
+stock-recruitment curve and the likelihood play no part in this section.
+
+`opal_config()` needs two choices that SS3 makes differently. Both can be made today:
+
+* **Length bins of 1 cm**, as in this SS3 model. By default opal takes the bins of the data,
+  5 cm here.
+* **The weight of the mature fish at length** (`biology(spawning_potential = )`). If you give
+  maturity at length, opal multiplies the mean maturity of an age by its mean weight. SS3
+  averages their product, which is larger at the ages where fish mature, because the mature
+  ones are the heavier ones.
+
+```{r}
+#| label: code-model
+#| echo: true
+#| eval: false
+#| code-summary: "Show code: the model, and how the numbers of SS3 go in"
+fleets <- c("commercial", "noncommercial", "survey")
+years <- 1949:2023
+ss3_index <- subset(opaka_truth$em$cpue, Yr %in% years)
+catch <- data.frame(fleet = rep(fleets[1:2], each = 75), year = years,
+                    value = c(opaka_data$catch_obs_ysf[, 1, 1:2]), units = "t")
+index <- data.frame(index = paste0(fleets[ss3_index$Fleet], "_index"), fleet = fleets[ss3_index$Fleet],
+                    year = ss3_index$Yr, month = ifelse(ss3_index$Fleet == 1, 7, 1),
+                    value = ss3_index$Obs, sd_log = 0.1, units = "t")
+lengths <- data.frame(fleet = fleets[opaka_lf$fishery], type = "length", year = opaka_lf$year,
+                      month = opaka_lf$month, bin_lower = opaka_lf$bin,
+                      bin_upper = opaka_lf$bin + 5, count = opaka_lf$value)
+observations <- opal_data(catch = catch, indices = index, compositions = lengths)
+
+# The model on length bins of `width` cm. `at_length = TRUE` gives the weight of the mature fish
+# at length, FALSE maturity at length, which opal multiplies by weight at age.
+opaka_model <- function(width, at_length) {
+  bins <- if (width == 5) c(start = 5, width = 5, count = 17) else c(start = 0, width = 1, count = 95)
+  length <- bins[["start"]] + (seq_len(bins[["count"]]) - 0.5) * width
+  mature <- 1 / (1 + exp(-2.26 * (length - 40.7)))
+  stock <- list(
+    natural_mortality = 0.135, steepness = 0.76, sigma_r = 0.52, n_age = 44,
+    growth = c(L1 = 6, L2 = 67.498, k = 0.242, A1 = 0, A2 = 43), growth_cv = 0.085,
+    length_weight = c(a = 1.75e-5, b = 2.99))
+  stock <- c(stock, if (at_length) {
+    list(spawning_potential = data.frame(length = length, value = mature * 1.75e-5 * length^2.99))
+  } else list(maturity = data.frame(length = length, value = mature)))
+  cfg <- opal_config(observations, dt = 1, min_age = 0, catch_method = "harvest_rate",
+                     biology = do.call(biology, stock), length_bins = bins)
+  cfg <- weights(cfg, "length_composition", distribution = "multinomial")
+  cfg <- form(cfg, "selectivity_length", "survey", form = "double_normal")
+  # The estimates of Stock Synthesis.
+  cfg <- parameter_values(cfg, "B0", init = ss3$B0)
+  cfg <- parameter_values(cfg, "selectivity", version = "commercial", index = 1:2, init = c(36.0793, 3.96382))
+  cfg <- parameter_values(cfg, "selectivity", version = "noncommercial", index = 1:2, init = c(40, 11))
+  parameter_values(cfg, "recruitment_bias_adjustment", init = 0)
+}
+
+# opal's spawning output with the numbers of 1949 and the recruits of each year of Stock Synthesis.
+# Both go in as deviations, found by repetition: a recruit changes the spawning that follows.
+with_ss3_numbers <- function(cfg) {
+  initial <- numeric(44)
+  recruitment <- numeric(75)
+  repeat {
+    cfg <- initial_state(cfg, deviations = initial)
+    cfg <- parameter_values(cfg, "recruitment_deviation", init = recruitment)
+    object <- opal_obj(opal_setup(cfg, engine = "event_walk"))
+    report <- opal_report(object)
+    numbers <- report$numbers[, , 1]
+    more <- list(log(ss3$numbers_1949 / numbers[1, ]), log(ss3$recruits / numbers[-1, 1]))
+    if (max(abs(unlist(more))) < 1e-5) break
+    initial <- initial + more[[1]]
+    recruitment <- recruitment + more[[2]]
+  }
+  list(cfg = cfg, spawning = report$spawning_output[1:75])
+}
+
+matched <- with_ss3_numbers(opaka_model(width = 1, at_length = TRUE))
+```
+
+```{r}
+#| label: tbl-calculation
+#| echo: false
+#| tbl-cap: "Spawning biomass over that of SS3, 1949 to 2023, with the numbers of SS3 put in. The first two rows are opal, calculated on this page. The others are a test model with the choices of SS3, which is not part of opal."
+calculation <- stored$calculation
+rows <- list(
+  "**opal**, with its default choices" = defaults$spawning,
+  "**opal**, 1 cm bins and mature weight at length" = matched$spawning,
+  "catch in the middle of the year" = calculation[, "catch"],
+  "sizes of the middle of the year" = calculation[, "sizes"],
+  "both" = calculation[, "both"],
+  "both, and continuous fishing mortality: SS3's choices" = calculation[, "ss3"])
+knitr::kable(data.frame(
+  Model = names(rows),
+  Mean = sprintf("%.3f", vapply(rows, mean_ratio, 0)),
+  Lowest = sprintf("%.3f", vapply(rows, function(x) min(ratio(x)), 0)),
+  Highest = sprintf("%.3f", vapply(rows, function(x) max(ratio(x)), 0))),
+  row.names = FALSE, align = "lrrr")
+```
+
+In @tbl-calculation, rows three and four each change one thing in the second row.
+
+* **Catch and sizes work against each other.** opal takes the catch before the year's natural
+  deaths, which leaves more fish; but it takes smaller fish, and so more of them, for the same
+  weight. Change only the sizes, and the difference grows to
+  `r percent(mean_ratio(calculation[, "sizes"]))`. Change only the time of the catch, and it
+  turns round: `r percent(mean_ratio(calculation[, "catch"]))` below SS3. Only both together
+  remove it.
+* **Continuous fishing mortality hardly matters here.** One catch in the middle of the year
+  gives the same stock.
+* **The default choices look as good as the matched ones, by luck.** The wide bins raise
+  spawning biomass, and the separate means lower it. Do not count on it for another stock.
+
+@fig-calculation shows the difference by year. It is largest around 1990, when the catch was
+largest relative to the stock. So expect more than `r percent(mean_ratio(matched$spawning))`
+for a stock that is fished harder.
+
+```{r}
+#| label: fig-calculation
+#| echo: false
+#| fig-cap: "Spawning biomass over that of SS3, with the numbers of SS3 put in. opal is calculated on this page; the other lines are the test model."
+lines <- c("opal today", "only the catch in the middle of the year", "only the sizes of the middle", "both: planned")
+shown <- data.frame(year = rep(years, 4), model = factor(rep(lines, each = 75), lines),
+                    ratio = c(ratio(matched$spawning), ratio(calculation[, "catch"]),
+                              ratio(calculation[, "sizes"]), ratio(calculation[, "both"])))
+ggplot(shown, aes(year, ratio, colour = model, linetype = model)) +
+  geom_line(linewidth = 0.9) +
+  scale_colour_manual(values = c("#0072B2", "#999999", "#E69F00", "#009E73"), name = NULL) +
+  scale_linetype_manual(values = c("solid", "dashed", "dotted", "solid"), name = NULL) +
+  guides(colour = guide_legend(nrow = 2), linetype = guide_legend(nrow = 2)) +
+  labs(x = NULL, y = "Spawning biomass / SS3")
+```
+
+### What is planned
+
+Two stages of opal's [design](https://github.com/N-DucharmeBarth-NOAA/opal/blob/dev/dev/DESIGN.md)
+concern this table. Stage 6 takes catch and observations at their time within the year, with
+the sizes of the fish at that time: the row "both". Stage 10 adds continuous fishing
+mortality: the last row. They are plans, without a date here. They close the difference of the
+calculation. They do not make two fits with different assumptions agree.
+
+## The fit
+
+Now both programs estimate the stock from the catch, two indices and length compositions. In
+opal we leave free what the SS3 model estimated: unfished spawning biomass, recruitment,
+catchability and selectivity. The fit passes `opal_check()`, and
+`r sum(stored$starts$objective - min(stored$starts$objective) < 1e-4)` of
+`r nrow(stored$starts)` different starting points end at it.
+
+```{r}
+#| label: code-fit
+#| echo: true
+#| eval: false
+#| code-summary: "Show code: the fit"
+# The same model with what Stock Synthesis estimated left free.
+to_fit <- function(cfg, sd_log = 0.1) {
+  cfg <- initial_state(cfg, initial_f = c(commercial = 0.0119122, noncommercial = 0),
+                       deviations = cfg$parameters$init[cfg$parameters$parameter == "initial_deviation"])
+  free <- function(cfg, parameter, ...) parameter_values(cfg, parameter, estimate = TRUE, ...)
+  cfg <- free(free(cfg, "initial_deviation"), "recruitment_deviation")
+  cfg <- parameter_values(cfg, "selectivity", version = "noncommercial", index = 1:2, estimate = FALSE)
+  cfg <- parameter_values(cfg, "selectivity", version = "survey", index = 1:6, estimate = FALSE,
+                          init = c(20.5573, 0.2578793, 0.7030703, 6.60026, 1.233946e-4, 0.1790503))
+  free(cfg, "selectivity", version = "survey", index = c(1, 4, 6))
+}
+
+fitted <- opal_fit(opal_obj(opal_setup(to_fit(matched$cfg), engine = "event_walk")),
+                   newton_steps = 5L)
+```
+
+Because the data are simulated, we also know the stock that made them. We call its
+spawning biomass the truth; it is that of the simulation, and of nothing else.
+
+```{r}
+#| label: tbl-fit
+#| echo: false
+#| tbl-cap: "Mean ratio of estimated spawning biomass to that of the SS3 estimate, and to the truth, 1949 to 2023. The first row is calculated on this page. The next two are fits with opal's engine changed for this comparison; opal cannot do this yet."
+fits <- list("**opal**" = fitted_spawning,
+             "with catch, sizes and the commercial index in the middle of the year" = stored$fits$within$spawning,
+             "the same, and indices taken as almost exact (SD 0.005)" = stored$fits$exact$spawning,
+             "**SS3**" = ss3$spawning)
+knitr::kable(data.frame(Fit = names(fits),
+  a = sprintf("%.2f", vapply(fits, mean_ratio, 0)),
+  b = sprintf("%.2f", vapply(fits, over_truth, 0))),
+  col.names = c("Fit", "Over the SS3 estimate", "Over the truth"), row.names = FALSE, align = "lrr")
+```
+
+Of the `r percent(mean_ratio(fitted_spawning), 0)` between the two estimates in @tbl-fit:
+
+* **The calculation** accounts for about
+  `r round(100 * (mean_ratio(fitted_spawning) - mean_ratio(stored$fits$within$spawning)))`
+  points. This is the part that the planned work removes.
+* **The assumed error of the indices** accounts for about
+  `r round(100 * (mean_ratio(stored$fits$within$spawning) - mean_ratio(stored$fits$exact$spawning)))`
+  points. The SS3 model was told that its indices are almost exact (standard error 0.0001);
+  opal was told 0.1. No change of opal removes this, and none should.
+* **About `r round(100 * (mean_ratio(stored$fits$exact$spawning) - 1))` points are left, which we
+  have not separated.** The largest known difference is the data: the SS3 model was fitted to
+  100 years, to 2048, and opal to the first 75.
+
+These data fix the scale of the stock only loosely. We held unfished spawning biomass at a
+range of values and estimated everything else again. Anywhere from about `r range_B0[1]` to
+`r range_B0[2]` t, the fit is worse by 2 units of log-likelihood or less (the best is
+`r format(round(best$B0), big.mark = ",")` t), while spawning biomass goes from
+`r range_ratio[1]` to `r range_ratio[2]` times the SS3 estimate. So a few points between two
+fits mean little. The whole `r percent(mean_ratio(fitted_spawning), 0)` is more than that, and
+needs the reasons above.
+
+```{r}
+#| label: fig-fit
+#| echo: false
+#| fig-cap: "Spawning biomass at the start of each year: the stock of the simulation, the SS3 estimate, and the opal estimate of this page."
+names <- c("Truth of the simulation", "SS3 estimate", "opal estimate")
+shown <- data.frame(year = rep(years, 3), series = factor(rep(names, each = 75), names),
+                    value = c(truth, ss3$spawning, fitted_spawning))
+ggplot(shown, aes(year, value, colour = series)) +
+  geom_line(linewidth = 0.9) +
+  scale_colour_manual(values = c("black", "#D55E00", "#0072B2"), name = NULL) +
+  scale_y_continuous(limits = c(0, NA), labels = scales::comma) +
+  labs(x = NULL, y = "Spawning biomass (t)")
+```
+
+Both estimates follow the same ups and downs (@fig-fit); they differ in scale. opal is
+`r percent(over_truth(fitted_spawning), 0)` above the truth here and SS3
+`r percent(over_truth(ss3$spawning), 0)` below it. With one data set, and two models that were
+told different things, this does not rank the programs.
+
+## Comparing your own model
+
+1. **Compare length at age first**, at the start of the year. opal counts the first class as
+   age `min_age`; an offset of one year is easy to miss and changes everything after it.
+2. **Use the length bins of the SS3 population**, not those of the data (`length_bins` of
+   `opal_config()`).
+3. **Give the weight of mature fish at length**, and compare spawning biomass per recruit.
+4. **Put the SS3 numbers in before you fit anything**, as above. A difference that you find
+   here is one of the calculation; one that appears only after fitting is not.
+5. **Then make the assumptions the same:** years of data, standard errors of the indices,
+   sample sizes of the compositions, recruitment bias adjustment, and what is fixed.
+6. **Fit from several starting points** (`opal_multistart()`), and compare only the best fits.
+   The bundled [Opakapaka example](opakapaka-fit-review.html) has two minima.
+
+## What this does not show
+
+* **It is one simulated stock**, with one fishing history and annual steps.
+* **SS3 made the data, with its own rules.** That a model with the same rules fits them well
+  is no evidence about a real stock, and says nothing on which program is nearer the truth
+  for one.
+* **Other parts of the two programs are not compared here**: the stock-recruitment curve, the
+  likelihood functions, several areas or sexes.
+
+For a larger case, with quarterly steps and many fleets, see the
+[comparison for Indian Ocean yellowfin tuna](io-yft-ss3-comparison.html).
+
+## How this page was made
+
+It was rendered with opal `r packageVersion("opal")`. The version in the title is the one
+that the results are for; if a later opal gives other numbers, this page is not built until
+they, and the title, are made again. The SS3 runs are from the
+[Opaka_simulation](https://github.com/noaa-pifsc/Opaka_simulation) project, changed to have no
+growth platoons; their spawning biomass is in `opaka_truth`. The indices are those that the SS3
+model was given, without observation error, and not those of `opaka_data`. The test model, the
+fits with changed timing and the script that stores their results are in
+[dev/ss3-benchmark](https://github.com/N-DucharmeBarth-NOAA/opal/tree/dev/dev/ss3-benchmark).

@@ -768,6 +768,9 @@ ggplot(sel_df, aes(x = real_age, y = selectivity)) +
 
 # Cross-platform comparison
 
+A short comparison with SS3 on the new engine, which separates the calculation from the
+fit, is in [opal benchmarked against SS3](../../vignettes/opal-ss3-benchmark.qmd).
+
 ## Estimated spawning biomass
 
 The figure below compares opal's estimated spawning biomass trajectory
