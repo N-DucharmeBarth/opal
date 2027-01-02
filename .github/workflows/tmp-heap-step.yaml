@@ -27,10 +27,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: levels-0, base: ad188e19, head: a32a3eb2, from: 0, to: 0.9375}
-          - {name: levels-1, base: ad188e19, head: a32a3eb2, from: 1, to: 1.9375}
-          - {name: levels-2, base: ad188e19, head: a32a3eb2, from: 2, to: 2.9375}
-          - {name: levels-3, base: ad188e19, head: a32a3eb2, from: 3, to: 3.9375}
+          - {name: gate-now-1, base: ad188e19, head: 127db977, mode: now, from: 0, to: 0}
+          - {name: gate-now-2, base: ad188e19, head: 127db977, mode: now, from: 0, to: 0}
+          - {name: gate-new, base: ad188e19, head: 127db977, mode: new, from: 0, to: 0}
+          - {name: levels-0, base: ad188e19, head: 127db977, mode: levels, from: 0, to: 0.9375}
+          - {name: levels-1, base: ad188e19, head: 127db977, mode: levels, from: 1, to: 1.9375}
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
@@ -45,13 +46,30 @@ jobs:
           mkdir -p "$OPAL_BENCHMARK_BASE_LIBRARY" "$OPAL_BENCHMARK_HEAD_LIBRARY" "$OPAL_BENCHMARK_OUT"
           R CMD INSTALL --library="$OPAL_BENCHMARK_BASE_LIBRARY" ../base-src
           R CMD INSTALL --library="$OPAL_BENCHMARK_HEAD_LIBRARY" ../head-src
+      - name: A/B
+        if: matrix.mode != 'levels'
+        env:
+          OPAL_BENCHMARK_CASES: io_yft_fn,io_yft_gr
+        run: |
+          lscpu | grep 'Model name'
+          if [ ${{ matrix.mode }} = now ]; then cd ../head-src; export OPAL_BENCHMARK_ROOT=$PWD; fi
+          status=0; Rscript dev/run-benchmark-ab.R || status=$?
+          echo "AB-STATUS ${{ matrix.name }} $status"
+          grep -E 'peak_' "$OPAL_BENCHMARK_OUT/rounds.csv" | sed 's/^/ROUND,/'
+          sed 's/^/RESULT,/' "$OPAL_BENCHMARK_OUT/results.csv"
+      - name: Live heap
+        if: matrix.mode == 'new'
+        run: |
+          for e in 0 0.25 0.5 1 2; do for l in "$OPAL_BENCHMARK_BASE_LIBRARY" "$OPAL_BENCHMARK_HEAD_LIBRARY"; do for n in 0 100000; do
+            Rscript tmp-rss/heap-step.R . "$l" io_yft_gr $e $n none 2>/dev/null | sed 's/^/HEAP,/'; done; done; done
       - name: Levels
+        if: matrix.mode == 'levels'
         run: |
           lscpu | grep 'Model name'
           Rscript -e '
             source("tests/testthat/helper-benchmark.R"); idle <- list()
             for (mb in seq(${{ matrix.from }}, ${{ matrix.to }}, by = 0.0625)) for (v in c("BASE", "HEAD")) {
-              x <- run_benchmarks("io_yft_fn", Sys.getenv(paste0("OPAL_BENCHMARK_", v, "_LIBRARY")), 20L, idle[[v]], FALSE, mb)
+              x <- run_benchmarks("io_yft_gr", Sys.getenv(paste0("OPAL_BENCHMARK_", v, "_LIBRARY")), 20L, idle[[v]], FALSE, mb)
               idle[[v]] <- attr(x, "benchmark_idle")
               cat(sprintf("LEVEL,%s,%g,%.1f\n", v, mb, x$value[x$metric == "peak_rss_bytes"] / 1024^2))
             }'
