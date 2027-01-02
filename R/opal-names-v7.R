@@ -96,15 +96,35 @@
     out[k, c("slot", "kind", "mu", "s")] <- sel[c("slot", "kind", "mu", "s")]
   }
   k <- which(rows$quantity == "recruitment_deviation")
-  step <- cfg$calendar[match(rows$index[k], cfg$calendar$step), , drop = FALSE]
+  steps <- cfg$calendar
+  step <- steps[match(rows$index[k], .opal_deviation_index(cfg, steps$step)), , drop = FALSE]
   out$year[k] <- as.integer(step$year)
-  out$step_in_year[k] <- as.integer(step$step_in_year)
+  # A deviation of a whole year is of no step.
+  whole <- .opal_deviations_by_year(cfg)
+  if (!whole) out$step_in_year[k] <- as.integer(step$step_in_year)
   k <- which(rows$parameter %in% c("initial_deviation", "growth_k_multiplier"))
   dt <- .opal_setting(cfg, "dt")
-  out$age[k] <- (.opal_whole_steps(.opal_setting(cfg, "min_age") / dt) + rows$index[k] - 1) * dt
+  out$age[k] <- (.opal_first_age(cfg) + rows$index[k] - 1) * dt
   out$unit <- .opal_row_units(out, cfg)
-  out$label <- .opal_row_labels(out, per_year = max(cfg$calendar$step_in_year))
+  per_year <- max(cfg$calendar$step_in_year)
+  out$label <- .opal_row_labels(out, per_year)
+  k <- which(rows$quantity == "recruitment_deviation")
+  if (whole) out$also[k] <- .opal_year_step_labels(out[k, , drop = FALSE], per_year)
   out
+}
+
+# Whether one deviation is that of several steps, those of a model year.
+.opal_deviations_by_year <- function(cfg) {
+  identical(cfg$recruitment$deviations[1L], "per_year") && max(cfg$calendar$step_in_year) > 1L
+}
+
+# The names that the steps of each year have in a model with a deviation per step, "; " between
+# them, as in the column `also` of .opal_engine_elements().
+.opal_year_step_labels <- function(elements, per_year) {
+  vapply(seq_len(nrow(elements)), function(i) {
+    paste0(elements$parameter[i],
+           .opal_step_suffix(elements$year[i], seq_len(per_year), per_year), collapse = "; ")
+  }, "")
 }
 
 # The unit of each element.
@@ -114,7 +134,11 @@
                    .opal_biomass_unit_name(.opal_setting(cfg, "mass_units"),
                                            .opal_setting(cfg, "count_units"))
                  })
+  uncentred <- .opal_catchability_unit(cfg) == "uncentred"
   vapply(seq_len(nrow(elements)), function(i) {
+    if (uncentred && elements$quantity[i] %in% "catchability") {
+      return(.opal_uncentred_unit(cfg, elements$version[i]))
+    }
     kind <- elements$kind[i]
     if (is.na(kind)) return(.opal_parameter_unit(elements$parameter[i], record))
     if (.opal_sel_kinds[[kind]]$unit) .opal_sel_unit(cfg, elements$quantity[i]) else NA_character_
@@ -158,8 +182,9 @@
   if (!inherits(cfg, "opal_config")) {
     .opal_abort(argument, sprintf("%s(): `cfg` must be an opal_config object.", fn))
   }
-  given <- .opal_identity_config(cfg)
-  own <- .opal_identity_config(fit[["config"]])
+  # One of format 2 is the same configuration as what opal_setup() makes of it.
+  given <- .opal_identity_config(.opal_migrate_config(cfg, inform = FALSE))
+  own <- .opal_identity_config(.opal_migrate_config(fit[["config"]], inform = FALSE))
   if (identical(.opal_obj_hash_kept(given), .opal_obj_hash_kept(own))) return(invisible())
   tables <- union(names(own), names(given))
   differ <- tables[!vapply(tables, function(name) {

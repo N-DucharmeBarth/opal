@@ -526,3 +526,40 @@ test_that("a fixed parameter is answered with a grid, whose call works", {
                                         class = "opal_profile_parameter"))
   expect_no_match(text, "opal_grid")
 })
+
+test_that("the parts add up also with the uncentred catchability and hyperstability", {
+  cfg <- s301_quiet(setting(plots_profile()$config, "catchability_unit", "uncentred"))
+  k <- cfg$parameters$parameter == "index_hyperstability"
+  cfg$parameters$init[k] <- 0.7
+  fit <- s301_attach(cfg)
+  terms <- .opal_profile_terms(fit)
+  sums <- tapply(terms$fleets$objective, terms$fleets$component, sum)
+  expect_equal(as.vector(sums), as.vector(terms$terms[names(sums)]), tolerance = 1e-10)
+  expect_equal(sum(terms$terms), fit$fit$opt$objective, tolerance = 1e-10)
+  expect_gt(abs(sums[["index"]] - .opal_profile_terms(s301_attach(plots_profile()$config))$terms[["index"]]),
+            1)
+})
+
+test_that("a panel of one term that does not change has no line, and the plot says so", {
+  # The one prior is on a fixed parameter.
+  cfg <- setting(s301_config(estimate = c("B0", "recruitment_deviation"), rec_lambda = 1,
+                             preset = "legacy"), "prior_mapped_only", FALSE)
+  x <- s301_quiet(opal_profile(s301_fit(s301_lognormal(cfg, "steepness", 0.75, 0.1)), "B0",
+                               c(600, 700, 900)))
+  prior <- opal_derived(x, "profile")$fleets
+  prior <- prior[prior$component == "prior", ]
+  expect_identical(unique(prior$target), "steepness")
+  expect_lt(diff(range(prior$objective)), 1e-12)
+  p <- plot_opal_profile(x, type = "fleets", component = "prior")
+  expect_false(any(vapply(p$layers, function(l) inherits(l$geom, c("GeomLine", "GeomPoint")), NA)))
+  expect_identical(p$labels$subtitle, "Nothing changes between the values that were fitted.")
+  expect_identical(p$labels$x, "B0")
+  file <- withr::local_tempfile(fileext = ".png")
+  expect_silent(ggplot2::ggsave(file, p, width = 5, height = 4, dpi = 50))
+  # Beside a panel that changes it is not there.
+  expect_identical(unique(plot_opal_profile(x, type = "fleets")$data$line), "cpue")
+  # With one value nothing is known to change, so the term is shown.
+  one <- s301_quiet(opal_profile(x, "B0", 700, name = "one"))
+  expect_identical(unique(plot_opal_profile(one, "one", type = "fleets", component = "prior")$data$line),
+                   "steepness")
+})

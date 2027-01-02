@@ -99,7 +99,8 @@ as always.
 When a fit was set up with \code{engine = "event_walk"} (see \code{\link[=opal_setup]{opal_setup()}}), the
 table has the \code{engine} of each fit, and the printed table names the engine,
 the rules and the forms of the curves in which the fits differ (attribute
-\code{rules}; \code{"(unknown)"} for the selectivities of a fit that does not name
+\code{rules}; for two fits of the 0.2.0 engine only the rule for the CV of length
+outside the reference ages, in which they can differ; \code{"(unknown)"} for the selectivities of a fit that does not name
 them).
 
 \code{delta} is then:
@@ -112,7 +113,8 @@ have another distribution, if one of the two models has such fish and
 leaves them out;
 \item given with a note where the observations are the same, but the weights
 (\code{lambda}, input sample sizes and their caps and variance adjustments, SDs
-of an index), the priors, the number of deviations, the rule of the penalty
+of an index), the priors, the number of deviations that their density
+counts (under the default preset not the fixed ones), the rule of the penalty
 on catch that is not there, the catches, a fixed \code{sigma_r} or the bias
 adjustments are others. It is then not only a difference in fit;
 \item given without a note where none of these differ. A difference in the model
@@ -159,9 +161,9 @@ Other assessment workflow:
 \code{\link[=opal_catchability]{opal_catchability()}},
 \code{\link[=opal_check]{opal_check()}},
 \code{\link[=opal_derived]{opal_derived()}},
-\code{\link[=opal_estimates]{opal_estimates()}},
 \code{\link[=opal_example_inputs]{opal_example_inputs()}},
 \code{\link[=opal_fit]{opal_fit()}},
+\code{\link[=opal_fit_summary]{opal_fit_summary()}},
 \code{\link[=opal_from_fit]{opal_from_fit()}},
 \code{\link{opal_io}},
 \code{\link[=opal_jitter]{opal_jitter()}},
@@ -176,6 +178,8 @@ Other assessment workflow:
 \code{\link[=opal_project]{opal_project()}},
 \code{\link[=opal_report]{opal_report()}},
 \code{\link[=opal_tune_sigma_r]{opal_tune_sigma_r()}},
-\code{\link[=opal_update]{opal_update()}}
+\code{\link[=opal_update]{opal_update()}},
+\code{\link[=print.opal_estimates]{print.opal_estimates()}},
+\code{\link{stock_tables}}
 }
 \concept{assessment workflow}

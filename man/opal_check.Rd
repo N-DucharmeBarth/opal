@@ -30,7 +30,10 @@ recommended for results that advice is based on (Vehtari et al. 2021;
 Monnahan 2024). A smaller one, such as 100, is fine while you explore a
 model, not for its final run.}
 
-\item{stop_on_failure}{Stop rather than warn when a check fails.}
+\item{stop_on_failure}{Stop rather than warn when a check fails. The error, of
+class \code{opal_check_failed}, has the object with its results, such as new
+draws: \code{rlang::last_error()$object}, or in a script
+\code{tryCatch(..., opal_check_failed = function(e) e$object)}.}
 
 \item{penalty_tolerance, catch_tolerance}{Biological thresholds as in \code{\link[=opal_diagnose]{opal_diagnose()}}.}
 }
@@ -184,9 +187,9 @@ Other assessment workflow:
 \code{\link[=opal_catchability]{opal_catchability()}},
 \code{\link[=opal_compare]{opal_compare()}},
 \code{\link[=opal_derived]{opal_derived()}},
-\code{\link[=opal_estimates]{opal_estimates()}},
 \code{\link[=opal_example_inputs]{opal_example_inputs()}},
 \code{\link[=opal_fit]{opal_fit()}},
+\code{\link[=opal_fit_summary]{opal_fit_summary()}},
 \code{\link[=opal_from_fit]{opal_from_fit()}},
 \code{\link{opal_io}},
 \code{\link[=opal_jitter]{opal_jitter()}},
@@ -201,6 +204,8 @@ Other assessment workflow:
 \code{\link[=opal_project]{opal_project()}},
 \code{\link[=opal_report]{opal_report()}},
 \code{\link[=opal_tune_sigma_r]{opal_tune_sigma_r()}},
-\code{\link[=opal_update]{opal_update()}}
+\code{\link[=opal_update]{opal_update()}},
+\code{\link[=print.opal_estimates]{print.opal_estimates()}},
+\code{\link{stock_tables}}
 }
 \concept{assessment workflow}

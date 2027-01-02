@@ -69,6 +69,8 @@
   biology_grid_months = list(type = "int", write = TRUE),
   n_age = list(type = "int", write = FALSE),
   min_age = list(type = "dbl", write = TRUE),
+  # Only in an import whose growth has other ages: .opal_first_growth_age().
+  growth_first_age = list(type = "dbl", write = FALSE),
   length_units = list(type = "chr", write = TRUE, global = TRUE, dimension = "length"),
   mass_units = list(type = "chr", write = TRUE, global = TRUE, dimension = "mass"),
   count_units = list(type = "chr", write = TRUE, global = TRUE, dimension = "count"),
@@ -87,6 +89,9 @@
   # .opal_length_grid_tails().
   length_grid_tails = list(type = "chr", write = FALSE, global = TRUE,
                            options = c("renormalise", "accumulate")),
+  # Written too; a configuration of format 2 has none (R/config-catchability.R).
+  catchability_unit = list(type = "chr", write = FALSE, global = TRUE,
+                           options = c("centred", "uncentred")),
   initial_state = list(type = "chr", write = TRUE,
                        options = c("equilibrium", "equilibrium_catch", "solve_initial_f",
                                    "depletion", "spin_up")),
@@ -97,9 +102,12 @@
 # 2026-12-30), because the 0.2.0 engine cannot run it.
 .opal_preset_length_grid_tails <- c(default = "renormalise", legacy = "renormalise")
 
-# That of the preset of `cfg`, or NULL for a preset that does not exist.
-.opal_length_grid_tails_of_preset <- function(cfg) {
-  as.list(.opal_preset_length_grid_tails)[[.opal_setting(cfg, "preset", "")]]
+# The value of `length_grid_tails` or `catchability_unit` that the preset of `cfg` writes, or
+# NULL for a preset that does not exist.
+.opal_setting_of_preset <- function(cfg, name) {
+  values <- switch(name, length_grid_tails = .opal_preset_length_grid_tails,
+                   catchability_unit = .opal_preset_catchability_unit)
+  as.list(values)[[.opal_setting(cfg, "preset", "")]]
 }
 
 # How a configuration treats fish beyond its length grid. One without the setting was written
@@ -109,8 +117,9 @@
 # The configuration format this package writes and reads (CONFIG-SPEC section
 # 5.2, reservation R1): a new table, a new column or a change of what a key
 # means increments it. opal_setup() (#243) rejects a configuration of a
-# newer format; stage 4 upgrades older ones.
-.opal_config_format <- 2L
+# newer format and of format 1, and reads one of format 2 as format 3, in which
+# catchability has a unit (#302, .opal_migrate_config()).
+.opal_config_format <- 3L
 
 # The stage that adds each catch method (CONFIG-SPEC section 9.5).
 .opal_catch_method_stage <- c(pope = "6 (Pope's approximation with data-driven pulses)",
@@ -192,6 +201,28 @@
 #' these tables and of `cfg$timing` says who wrote it in `origin`
 #' (`"default"`, `"preset"`, `"data"` or `"user"`).
 #'
+#' **First age class.** Age class `k` has the age `min_age + (k - 1) * dt` years.
+#' With `min_age = 0` the recruits are fish of age 0, as in Stock Synthesis. All
+#' ages of a model follow it: the reference ages of growth, `growth_t50`,
+#' `growth_age_offset` and the K multipliers, vectors at age, selectivity at age,
+#' and the ages that tables and plots show. A model with `min_age = 0` equals one
+#' with `min_age = dt` whose ages are all one step higher, except for two formulas of
+#' Stock Synthesis that read the age of the oldest class itself:
+#' `growth_plus_group = "ss3_approximation"` and, slightly, double normal
+#' selectivity at age.
+#' Below the first reference age the growth curve goes on, so a fish of age 0 can
+#' differ from that of Stock Synthesis, which grows it in a straight line from the
+#' first length bin, and `biology()` stops when its mean length is not above 0.
+#' `min_age = 0` needs the new engine (`opal_setup(cfg, engine = "event_walk")`):
+#' that of opal 0.2.0 counts the ages of growth from one step. A model imported by
+#' [opal_from_legacy()] keeps its growth, counted from one step.
+#'
+#' **CV of length.** With growth variability `"cv"`, fish younger than the first
+#' reference age have its CV and those of the second and older that of the second,
+#' as in Stock Synthesis. The legacy preset continues the straight line between
+#' the two, as opal 0.2.0 does, and [opal_setup()] warns where that gives an SD not
+#' above 0.
+#'
 #' **Length bins.** The model's length bins are uniform, set by the settings
 #' `length_bin_start`, `length_bin_width` and `length_bin_count` (in
 #' `length_units`). By default they come from the length compositions (with
@@ -216,10 +247,49 @@
 #' fish counted in it from beyond. The two hardly differ when the bins cover the
 #' fish. Change it with `setting(cfg, "length_grid_tails", "accumulate")`;
 #' the starting value of B0 that `opal_config()` has already written stays as it
-#' is, while a default fecundity at age, which is fixed, follows the setting,
-#' unless growth or the length-weight relationship was changed since.
+#' is.
 #' When the new engine becomes the default one, the default preset will change to
 #' `"accumulate"`; the legacy preset keeps `"renormalise"`.
+#'
+#' **The unit of catchability.** The setting `catchability_unit` says what the
+#' `catchability` rows of `cfg$parameters` are, with their bounds and priors.
+#' `"centred"`, the value of both presets, is relative to the mean of the
+#' predictions of the index, as in opal 0.2.0. `"uncentred"` is the usual
+#' catchability: the prediction is that value times the vulnerable stock, in
+#' biomass (`mass_units` x `count_units`) for an index in weight, else in
+#' numbers (`count_units`). So with the default units a value of 0.002 for an
+#' index in numbers is 0.002 index units for every 1000 vulnerable fish. With
+#' `index_creep` it is the catchability at the first row of the index, which the
+#' creep then raises row by row. With `index_hyperstability` other than 1 the
+#' catchability changes with the stock, and the value is that of the unfished
+#' stock: the index per tonne (or per 1000 fish) when the stock is unfished. So
+#' estimated hyperstability, stock and predictions are those of `"centred"`, but
+#' for the prior; a value that is fixed or shared by several indices ties
+#' them at the unfished stock (with the selectivity and weight of the first
+#' observation of each index that is used). It needs the new engine
+#' (`opal_setup(cfg, engine = "event_walk")`). With one estimated value for
+#' each index, both give the same penalised fit but for the prior on it and for bounds
+#' that are reached. They are different models
+#' * with random effects (`random` in `cfg$parameters`, as random recruitment
+#'   deviations), because the mean of the predictions depends on the effects that
+#'   are integrated out, so B0 and the other estimates differ. In simulations of a small model
+#'   `"centred"` had the smaller errors of B0. MCMC without a prior on
+#'   catchability gives the same posterior in both. Catchability can be
+#'   integrated out too, with `TRUE` in the column `random` of all its rows; without
+#'   a prior on it both units then give the same fit. Its bounds are not used
+#'   then, every index needs observations, and the objective cannot be compared with
+#'   that of a fit that estimates it outside the integral. A later version of opal will
+#'   do this by default for `"uncentred"` in models with random effects, with a
+#'   setting to switch it off;
+#' * when a value is fixed, or used by several indices: only
+#'   `"uncentred"` then says something about the size of the stock.
+#'
+#' So change it when
+#' catchability is known, when indices share it or when a prior on it is meant.
+#' `cfg <- setting(cfg, "catchability_unit", "uncentred")` converts the
+#' rows; an edit of `cfg$settings` does not. When the new engine becomes the
+#' default one, the default preset will change to `"uncentred"`; the legacy
+#' preset, and every configuration already written, keeps `"centred"`.
 #'
 #' **Defaults from the data.** Each fleet's selectivity starts from its
 #' compositions (the mode and the lengths where the pooled composition is
@@ -266,6 +336,8 @@
 #' @param length_bins The model's length bins, `c(start = , width = , count =
 #'   )` in the model's length units (`"cm"`); `NULL` derives them from the
 #'   length compositions.
+#' @param min_age Age in years of the first age class, the one that recruits
+#'   enter: 0, or one step (`dt`, the default, `NULL`). See First age class.
 #' @return An `opal_config` object: a list of `data`, `calendar`, `settings`,
 #'   `partitions`, `partition_groups`, `timing`, `versions`, `version_map`,
 #'   `recruitment`, `spawning`, `parameters`, `likelihood`, `outputs` and
@@ -290,7 +362,7 @@
 opal_config <- function(data, dt = NULL, catch_method = NULL,
                         preset = c("default", "legacy"), biology = NULL,
                         year_start_month = 1L, first_year = NULL, last_year = NULL,
-                        length_bins = NULL) {
+                        length_bins = NULL, min_age = NULL) {
   if (inherits(data, "opal_config")) {
     if (nargs() > 1L) {
       .opal_abort("config_argument",
@@ -315,6 +387,7 @@ opal_config <- function(data, dt = NULL, catch_method = NULL,
     dt <- 1
   }
   dt <- .opal_config_dt(dt)
+  min_age <- .opal_config_min_age(min_age, dt)
   catch_method <- .opal_config_catch_method(catch_method, preset)
   year_start_month <- .opal_config_whole(year_start_month, "year_start_month", 1L, 12L)
   years <- .opal_config_years(data, dt, year_start_month, first_year, last_year)
@@ -330,11 +403,13 @@ opal_config <- function(data, dt = NULL, catch_method = NULL,
     year_start_month = year_start_month, first_year = years[1], last_year = years[2],
     first_catch_step = 1L, catch_method = catch_method,
     catch_newton_steps = 3L, f_cap = 2, catch_penalty_cv = 0.05, catch_spread_warning = 1 / 6,
-    biology_timing = "auto", biology_grid_months = 1L, min_age = dt,
+    biology_timing = "auto", biology_grid_months = 1L, min_age = min_age,
     length_units = "cm", mass_units = "kg", count_units = "1000s",
     composition_require_aligned = FALSE, growth_plus_group = "none",
     initial_state = "equilibrium", prior_mapped_only = FALSE,
-    length_grid_tails = .opal_preset_length_grid_tails[[preset]])
+    length_grid_tails = .opal_preset_length_grid_tails[[preset]],
+    # .opal_config_defaults() writes that of the preset.
+    catchability_unit = "centred")
   structure_tables <- .opal_structure_tables(data, preset, length_bins, values$length_units,
                                              years, dt, year_start_month)
   values <- c(values, structure_tables$settings)
@@ -386,6 +461,17 @@ opal_config <- function(data, dt = NULL, catch_method = NULL,
       paste(format(dt), collapse = ", ")))
   }
   1 / per_year
+}
+
+# The age of the first age class in years: 0 or one step, as `dt` holds it.
+.opal_config_min_age <- function(min_age, dt) {
+  if (is.null(min_age)) return(dt)
+  ok <- is.numeric(min_age) && length(min_age) == 1L && is.finite(min_age)
+  if (ok && min_age == 0) return(0)
+  if (ok && abs(min_age - dt) <= 1e-8) return(dt)
+  .opal_abort("config_min_age", sprintf(
+    "opal_config(): `min_age`, the age of the first age class in years, must be 0 or one step (%s).",
+    format(dt)))
 }
 
 .opal_config_catch_method <- function(catch_method, preset) {
@@ -964,6 +1050,14 @@ print.opal_config <- function(x, ...) {
     cat(sprintf("Length bins: %s-%s %s by %s (%d)\n", format(start),
                 format(start + n_bin * width), setting("length_units"), format(width), n_bin))
   }
+  n_age <- setting("n_age")
+  if (!is.null(n_age)) {
+    oldest <- setting("min_age") + (n_age - 1) * dt
+    cat(sprintf("Ages: %s to %s years (%s)\n", format(setting("min_age"), digits = 4),
+                format(oldest, digits = 4), count(n_age, "class", "classes")))
+  }
+  fecundity <- .opal_fecundity_text(x)
+  if (!is.null(fecundity)) cat(sprintf("Fecundity: %s\n", fecundity))
   fleets <- x$data$fleets
   cat(sprintf("Data: %s, %s, %s, %s\n", count(nrow(fleets), "fleet"),
               count(nrow(x$data$catch), "catch row"),

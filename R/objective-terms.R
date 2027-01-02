@@ -46,6 +46,8 @@
 # The rows of a table that are part of the objective: not those with a weight (lambda) of 0.
 .opal_counted <- function(d) if (is.null(d$lambda)) d else d[d$lambda != 0, , drop = FALSE]
 
+# `n`: how many deviations the density counts, an element once for each time (R33, R36). A fixed one
+# leaves the density of the default preset, so then two objectives differ by more than the fit.
 .opal_deviation_data <- function(n, lambda) {
   data.frame(lambda = lambda, deviations = n)[n > 0L, , drop = FALSE]
 }
@@ -65,8 +67,11 @@
   p <- inputs$priors
   i <- inputs$index_records
   r <- inputs$composition_records
-  # Counted by the configuration's name: a stored fit can have another name of the engine.
-  parameter <- unlist(lapply(.opal_names_context_v7(fit)$elements, `[[`, "parameter"))
+  counted <- function(name) {
+    # A stored fit can have another name of the engine.
+    terms <- inputs$deviation_terms
+    sum(terms$count[.opal_vector_name(terms$parameter) == name])
+  }
   # A sample's step is in `timing`; by its events it has none where the fleet has no catch.
   timing <- fit[["config"]]$timing
   timing <- timing[timing$process == "composition", , drop = FALSE]
@@ -86,9 +91,9 @@
                           distribution = p$distribution, par1 = p$par1, par2 = p$par2),
        penalty = data.frame(lambda = o$lambda_penalty, reads = o$penalty_reads,
                             width = o$catch_penalty_eps),
-       recruitment = .opal_deviation_data(sum(parameter == "recruitment_deviation"),
+       recruitment = .opal_deviation_data(counted("rdev_est"),
                                           o$lambda_recruitment),
-       initial_recruitment = .opal_deviation_data(sum(parameter == "initial_deviation"),
+       initial_recruitment = .opal_deviation_data(counted("init_rdev_a"),
                                                   o$lambda_initial_recruitment),
        index = cbind(.opal_event_place(i$index, i$event, inputs), lambda = i$lambda,
                      value = exp(inputs$index_obs[i$obs]), sd_log = i$sd_log),
@@ -101,7 +106,11 @@
   if (!length(parameter)) return(character())
   e <- .opal_fit_elements(fit, .opal_names_context(fit, .opal_sel_fit_context(fit)))
   at <- match(.opal_key(parameter, place), .opal_key(e$block, sequence(rle(e$block)$lengths)))
-  ifelse(is.na(e$parameter), NA_character_, .opal_element_key(e))[at]
+  key <- .opal_element_key(e)
+  # The prior of an uncentred catchability is on another quantity than that of the centred one.
+  k <- which(e$parameter == "catchability" & !is.na(e$unit))
+  key[k] <- .opal_key(key[k], e$unit[k])
+  ifelse(is.na(e$parameter), NA_character_, key)[at]
 }
 
 # .opal_data_place() of the new engine's `event` numbers.

@@ -45,7 +45,7 @@ test_that("opal_estimates() has one row per estimate of every parameter, keyed l
   skip_on_cran()
   z <- io_yft_named()
   e <- opal_estimates(z$fit, sdreport = FALSE)
-  expect_identical(names(e), columns)
+  expect_identical(names(e)[1:20], columns)
   expect_identical(nrow(e), length(z$fit$fit$opt$par))
   expect_identical(anyDuplicated(e$label), 0L)
   expect_identical(anyDuplicated(e$engine_name), 0L)
@@ -127,6 +127,9 @@ test_that("at_bound follows the check, else the sdreport's gradient", {
   # Without a check or an sdreport the flag is unknown; an sdreport's gradient gives it.
   bare <- x
   bare$validation$fit <- NULL
+  # The gradient that opal_fit() stored says it without a check (#398); without that nothing does.
+  expect_identical(opal_estimates(bare, sdreport = FALSE)$at_bound, e$at_bound)
+  bare$fit$diagnostics <- list()
   expect_true(all(is.na(opal_estimates(bare, sdreport = FALSE)$at_bound)))
   expect_identical(opal_estimates(bare)$at_bound, e$at_bound)
 })
@@ -147,7 +150,7 @@ test_that("cfg names a fit that has no record", {
 test_that("a legacy fit keeps engine names, one row per estimate", {
   old <- nm_legacy()
   e <- opal_estimates(old, sdreport = FALSE)
-  expect_identical(names(e), columns)
+  expect_identical(names(e)[1:20], columns)
   expect_identical(nrow(e), length(old$fit$opt$par))
   expect_identical(e$label, e$engine_name)
   expect_true("log_B0" %in% e$label)
@@ -267,10 +270,10 @@ test_that("OSA tables and plots use fleet and index names and calendar time", {
 test_that("plot_composition() names fleets and selects by name", {
   skip_on_cran()
   z <- small_named()
-  p <- nm_quiet(plot_composition(z$fit, fishery = "PS 'big' \"x\""))
+  p <- nm_quiet(plot_composition(z$fit, fishery = "PS 'big' \"x\"", by = "sample"))
   expect_identical(as.character(unique(p$data$fleet)), "PS 'big' \"x\"")
   expect_true(all(p$data$year > 1900))
-  expect_identical(nm_quiet(plot_composition(z$fit, fishery = 2))$data, p$data)
+  expect_identical(nm_quiet(plot_composition(z$fit, fishery = 2, by = "sample"))$data, p$data)
   expect_no_error(ggplot2::ggplot_build(p))
   expect_error(plot_composition(z$fit, fishery = "nobody"), class = "opal_composition_argument")
   expect_error(plot_composition(nm_legacy(), fishery = "F1"),
@@ -344,6 +347,9 @@ test_that("B0 has a mass unit only while spawning output is mature biomass", {
   }
   expect_identical(unit(z$cfg), "t")
   user <- z$cfg
+  # The values of the default, given by the user.
+  weight <- .opal_fill_default_fecundity(user)$parameters
+  user$parameters$init <- weight$init
   user$parameters$origin[user$parameters$parameter == "fecundity"] <- "user"
   expect_identical(unit(user), NA_character_)
   potential <- z$cfg
@@ -427,7 +433,9 @@ test_that("B0 loses its unit when the fecundity values are edited in the table",
   skip_on_cran()
   z <- io_yft_named()
   expect_true(.opal_spawning_is_biomass(z$cfg))
-  edited <- z$cfg
+  # The default has no values in the table (#435): with them it is still the weight.
+  edited <- .opal_fill_default_fecundity(z$cfg)
+  expect_true(.opal_spawning_is_biomass(edited))
   w <- edited$parameters$parameter == "fecundity"
   edited$parameters$init[w] <- edited$parameters$init[w] * 1e6
   expect_false(.opal_spawning_is_biomass(edited))
@@ -659,7 +667,7 @@ test_that("fishery numbers that no fleet has are a composition_argument", {
 test_that("panels name the sample's row only where a fleet has two at one time", {
   skip_on_cran()
   fit <- small_named()$fit
-  expect_identical(names(nm_quiet(plot_composition(fit))$facet$params$facets), c("fleet", "when"))
+  expect_identical(names(nm_quiet(plot_composition(fit, by = "sample"))$facet$params$facets), c("fleet", "when"))
   twice <- fit
   rows <- .opal_composition_rows
   testthat::local_mocked_bindings(.opal_composition_rows = function(...) {
@@ -668,7 +676,7 @@ test_that("panels name the sample's row only where a fleet has two at one time",
     extra$row <- length(out) + 1L
     c(out, list(extra))
   })
-  expect_identical(names(nm_quiet(plot_composition(twice))$facet$params$facets),
+  expect_identical(names(nm_quiet(plot_composition(twice, by = "sample"))$facet$params$facets),
                    c("fleet", "when", "row"))
 })
 

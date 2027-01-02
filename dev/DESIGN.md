@@ -337,11 +337,13 @@ Mappings are data, built in R before the model is taped.
   step, per year or per event. A deviation is indexed by its spawning step.
   The bias adjustment of each event is computed from the map, and is 0 for a
   deviation fixed at 0 (section 5.6). *(Proposed, #361)* The deviations are a
-  linear map (`rdev = r0 + M z`) of a shorter or equal vector of estimated
-  deviations, with M built in R and a density on z. Per step, M is the
-  identity; per year and per event it is an indicator matrix. A fixed deviation
-  is a zero row with its value in r0, and tied deviations share a column. The full bias adjustment is then
-  `b = diag(M M')`, in recruits `exp(rdev - 0.5 b sigma_R^2)`: 1 for every
+  linear map (`rdev = M z`) of a shorter or equal vector of deviations, with M
+  built in R and a density on z. Per step, M is the identity; per year and per
+  event it is an indicator matrix. Tied deviations share a column. *(Proposed,
+  #361)* A fixed deviation keeps its column, so that its value stands in one
+  place, the parameter list; under the default preset it is not in the density.
+  The full bias adjustment is then `b = diag(M M')`, in recruits `exp(rdev -
+  0.5 b sigma_R^2)`: 1 for every
   estimated row of the choices above. A fixed deviation follows section 5.6.
   Smooth bases would be further choices of M, for which b need not be 1. In a
   state-space model whose random effects are the numbers at age (section 11)
@@ -1057,7 +1059,7 @@ match SS3's hybrid F.
 | A recruitment deviation fixed at 0 has no bias adjustment; one fixed at another value keeps the adjustment it came with (#359, #361, 2026-12-22) | Fixing a deviation at its own estimate must not change recruitment. With a full adjustment set to 0 it would rise by 20% at sigma_R = 0.6 |
 | Under the default preset the prior of a value shared by several elements counts once (#296, #300, 2026-12-22) | It is one estimated parameter. 0.2.0 counts the prior once per element: on IO yellowfin a prior with SD 2 on a selectivity value shared by 3 or 4 fleets acts as SD 1.15 or 1.0. The legacy preset keeps that for imported models |
 | Under the default preset the penalty for infeasible catch reads the largest harvest rate at age, summed over fleets, as the cap does (#296, #351, 2026-12-22) | 0.2.0 adds the fleets' rates, also when they catch different ages, so it charges catch that can be taken: on WCPO bigeye, lowering log B0 by 0.05 gives a penalty of 109 although no age loses more than 49% of its fish. The penalty, not the data, could then set the lower limit of B0 in a profile or a posterior. The legacy preset keeps the sum. The default penalty also covers catch that is lost because a fleet's selectivity finds almost no fish, which the harvest rate at age does not show (#351, 2026-12-24). The scale of the penalty is open (section 11) |
-| Under the default preset the default prior on the uncentred catchability is lognormal with an SD of 5 instead of 1.5; #302 tests it on real models with several indices before it is final; the legacy preset is unchanged (#302, 2026-12-22) | A prior on the uncentred q is also a prior on B0, and every index adds one. With SD 1.5 it moved B0 by 0.13% on Opakapaka and 0.27% on IO yellowfin, and more where data say little. It stays proper, for MCMC without bounds (#365) |
+| Under the default preset the default prior on the uncentred catchability is lognormal with an SD of 5 instead of 1.5; final after a trial on five models with 1 to 7 indices; the legacy preset is unchanged (#302, 2026-12-22 and 2026-12-31) | A prior on the uncentred q is also a prior on B0, and every index adds one. With SD 1.5 it moved B0 by 0.13% on Opakapaka and 0.27% on IO yellowfin, and more where data say little. It stays proper, for MCMC without bounds (#365) |
 | Age-based selectivity uses the names `a50` and `a95_minus_a50` in summaries, fit outputs and as input, beside `l50` and `l95_minus_l50` for lengths; the length names stay accepted as input (#348, 2026-12-22) | What opal shows is what a user can type. Before, the setup summary showed `A50` while outputs and input used `l50` |
 | Under the default preset a fixed recruitment deviation is left out of the penalty, and tied ones count once (#296, #361, 2026-12-22) | Counting a deviation that was not estimated pulls an estimated sigma_R down |
 | One estimated value can be shared by several selectivity versions (`share`; #296, 2026-12-22) | IO yellowfin uses it; merging the versions would drop prior terms |
@@ -1082,6 +1084,8 @@ match SS3's hybrid F.
 | Selectivity at length is by default one curve per fishery for all partitions in its area. A user can ask for different curves for any grouping of the partitions, not only by sex, and opal then says so (#301, 2026-12-28) | A gear selects by size; sexes and morphs then differ at age because they grow differently. Where that is not enough (behaviour, availability) the user decides, visibly |
 | Selectivity at age may differ between partitions, by fishery (#301, 2026-12-28) | An age has another size in each partition, so one curve at age has no such reason to be shared |
 | Fish of an age beyond the length grid count in its first and last bin under the default preset (`length_grid_tails = "accumulate"`); the legacy preset rescales the lengths of each age to the grid (`"renormalise"`), as 0.2.0. The default preset changes together with the default engine, because the 0.2.0 engine has the second rule only (#304, 2026-12-30) | No fish is moved to lengths it does not have, and a model converted from SS3 has SS3's matrix. On a grid that is long enough it hardly matters: spawning biomass changes by at most 0.08% in the bundled models and 0.5% in the North Pacific swordfish case study. On one that ends too low it does less harm: with `io_yft` cut at 150 cm the last year's spawning biomass is 33% too high, not 76%; with Opakapaka cut at 70 cm 2% too low, not 15% too high |
+| Hyperstability of an index is relative to the unfished stock when catchability is uncentred (#302, 2026-12-31) | q then means the same for every exponent and unit of numbers, so that its prior and bounds do not pull an estimated exponent. The estimated results do not change |
+| *(proposed)* A stored configuration keeps its model when its format changes: one of format 2 gets `catchability_unit = "centred"` under both presets, and the user changes the unit with `setting()` (#302, 2026-12-31) | Converting the default preset would move its objective through the prior on catchability, which is then also one on the size of the stock |
 
 ## 10. Out of scope
 

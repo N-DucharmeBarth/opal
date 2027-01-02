@@ -40,6 +40,9 @@ A new fitted \code{opal_obj} with \code{sigma_r} fixed; \code{fit} is not modifi
 Posterior draws and derived results are dropped, as they belong to the old
 model. As in every \code{opal_obj}, \code{x$parameters} holds the values from which the last
 refit started, and \code{x$fit$parameters} the estimates.
+A phase that only freed \code{sigma_r} is gone. On the new engine the configuration of
+the result has the phases too, but not those that \code{\link[=opal_update]{opal_update()}} gave the object:
+the object keeps these.
 \code{x$fit$diagnostics$sigma_r_tuning} records \code{method}; \code{outcome}
 (\code{"settled"}); \code{sigma_r}; \code{approximate_se}, the standard error of \code{log(sigma_r)}
 from the refits beside the answer; \code{se_log_sigma_r}, for \code{"ss3"} the one with \code{b}
@@ -47,7 +50,8 @@ fixed as in Stock Synthesis (\code{NA} when there is none, and for \code{"update
 \code{se_note}, why \code{"ss3"} has none;
 \code{n_deviations}, how many estimated ones count; \code{sum_b}, the sum of the
 adjustments that count; \code{bias_adj_y} and \code{init_bias_adj_a},
-those of the last refit; \code{path}, a table with one row per refit of the search
+those of the last refit (on the new engine the tables \code{recruitment} and \code{initial}, as
+in \code{\link[=methot_taylor_ramp]{methot_taylor_ramp()}}); \code{path}, a table with one row per refit of the search
 (\code{sigma_r}; the \code{implied} value; the \code{distance} to the answer in \code{log(sigma_r)};
 and \code{b_change}, the largest change of the bias adjustment); \code{probe}, the same for
 the two values about 5\% below and above the answer; \code{several}, whether there may
@@ -137,6 +141,11 @@ or ages sharing one deviation. A fit that has not converged is accepted,
 because one that estimates \code{sigma_r} often has not; every refit has to
 converge.
 
+\strong{On the new engine} (\code{opal_setup(engine = "event_walk")}) a deviation that several
+steps or ages share counts once, in the sums and in the number of deviations. With a
+weight on the deviations the squares and \code{b} are multiplied by it. Only a prior on the
+deviations, and a weight under the legacy preset, are refused.
+
 \strong{When there is no estimate} the function stops with an error that says why,
 and returns nothing. All these errors have the class
 \code{opal_tune_sigma_r_no_estimate}, and the refits so far in the element \code{path}
@@ -182,10 +191,12 @@ yellowfin ones (88\% with \code{sigma_r} fixed at the truth).
 \code{"update"} does not use it, and says so. The bounds of \code{sigma_r} in the model
 are not used; \code{limits} are.
 
-\strong{Keeping the result in a configuration.} To build the tuned model from the
+\strong{Keeping the result in a configuration.} On the new engine the result has a
+configuration of its own, \code{tuned$config}, with \code{sigma_r} fixed at the answer and the
+adjustment in its rows. With the engine of opal 0.2.0, to build the tuned model from the
 configuration \code{cfg} of \code{fit}:
 
-\if{html}{\out{<div class="sourceCode">}}\preformatted{cfg <- init_from(cfg, tuned)
+\if{html}{\out{<div class="sourceCode">}}\preformatted{cfg <- init_from(cfg, tuned, fixed = "replace")
 cfg <- parameter_values(cfg, "sigma_r", estimate = FALSE)
 cfg <- parameter_values(cfg, "recruitment_bias_adjustment",
                         init = tuned$data$bias_adj_y)
@@ -230,9 +241,9 @@ Other assessment workflow:
 \code{\link[=opal_check]{opal_check()}},
 \code{\link[=opal_compare]{opal_compare()}},
 \code{\link[=opal_derived]{opal_derived()}},
-\code{\link[=opal_estimates]{opal_estimates()}},
 \code{\link[=opal_example_inputs]{opal_example_inputs()}},
 \code{\link[=opal_fit]{opal_fit()}},
+\code{\link[=opal_fit_summary]{opal_fit_summary()}},
 \code{\link[=opal_from_fit]{opal_from_fit()}},
 \code{\link{opal_io}},
 \code{\link[=opal_jitter]{opal_jitter()}},
@@ -246,6 +257,8 @@ Other assessment workflow:
 \code{\link[=opal_posterior]{opal_posterior()}},
 \code{\link[=opal_project]{opal_project()}},
 \code{\link[=opal_report]{opal_report()}},
-\code{\link[=opal_update]{opal_update()}}
+\code{\link[=opal_update]{opal_update()}},
+\code{\link[=print.opal_estimates]{print.opal_estimates()}},
+\code{\link{stock_tables}}
 }
 \concept{assessment workflow}

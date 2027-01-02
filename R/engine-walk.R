@@ -22,6 +22,7 @@
 # start of step k; from step 2 on, before its recruits settle, which matters only where the
 # youngest class spawns), `vulnerable` by index record, `compositions` by accumulator (numbers at
 # age, before selectivity for a fleet with a curve in `selectivity_at_length`: R58),
+# under `catchability_unit` "uncentred" `vulnerable_unfished`, also by index record,
 # `penalty` (the total, with `initial_penalty`), the numbers after the last step
 # (`numbers_end`, `numbers_unfished_end`), the curves, and the stock-recruit values.
 # `keep_outputs = TRUE` adds `records`, what the rows of the table `outputs` need beside these
@@ -43,6 +44,9 @@
   if (keep_outputs) walk$records$unfished_equilibrium <- .opal_unfished_equilibrium(
     initial, curves$biology[[.opal_engine_first_biology(inputs$events)]])
   walk$penalty <- walk$penalty + initial$penalty
+  if (identical(inputs$options$catchability_unit, "uncentred")) {
+    walk$vulnerable_unfished <- .opal_vulnerable_unfished(initial, inputs, curves)
+  }
   c(walk, list(initial_penalty = initial$penalty, numbers_end = end$numbers,
                numbers_unfished_end = end$numbers_unfished), curves,
     # B0, alpha and beta only when the form returns them (R15).
@@ -146,18 +150,35 @@
   initial$stock_recruit$R0 * colSums(initial$unfished_per_recruit * biology$spawning_potential)
 }
 
+# What each index would see of the unfished equilibrium at the start of step 1, by index record: one
+# number for an index, with the selectivity and weight of its first record (R37). With one for each
+# record, a change of selectivity would change what hyperstability is relative to.
+.opal_vulnerable_unfished <- function(initial, inputs, curves) {
+  "c" <- ADoverload("c")
+  r <- inputs$index_records
+  if (!nrow(r)) return(numeric())
+  N <- initial$stock_recruit$R0 * initial$unfished_per_recruit
+  first <- which(!duplicated(r$index))
+  biology <- inputs$events$biology[match(r$event[first], inputs$events$event)]
+  seen <- lapply(seq_along(first), function(i) {
+    k <- first[i]
+    at_age <- if (r$in_weight[k]) curves$selected_weight else curves$selectivity
+    sum(N * at_age[[biology[i]]][[r$selectivity[k]]]) + 1e-6
+  })
+  do.call(c, seen)[match(r$index, r$index[first])]
+}
+
 # Walk ---------------------------------------------------------------------------------
 
-# exp(rdev - b sigma_r^2 / 2) for each row of `settlement`, with rdev = r0 + M z (R33). Rows
-# of settlement may share a deviation.
+# exp(rdev - b sigma_r^2 / 2) for each row of `settlement`, with rdev = M z (R33). Rows of
+# settlement may share a deviation; one without an entry of M is 0.
 .opal_recruitment_multiplier <- function(parameters, inputs) {
   "c" <- ADoverload("c")
   s <- inputs$settlement
-  r0 <- inputs$deviation_map$r0
   m <- inputs$deviation_map$entries
   z <- m$weight * parameters$rdev_est[m$column]
-  Mz <- lapply(split(seq_len(nrow(m)), factor(m$row, seq_along(r0))), function(k) sum(z[k]))
-  rdev <- r0 + do.call(c, unname(Mz))
+  rows <- factor(m$row, seq_len(max(s$deviation)))
+  rdev <- do.call(c, unname(lapply(split(seq_len(nrow(m)), rows), function(k) sum(z[k]))))
   exp(rdev[s$deviation] - s$bias_adjustment * 0.5 * exp(parameters$log_sigma_r)^2)
 }
 

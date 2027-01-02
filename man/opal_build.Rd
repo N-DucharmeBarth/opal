@@ -83,7 +83,8 @@ implies an SD of \code{sigma_r / sqrt(lambda)} for \code{rdev_y}, but the draws 
 their likelihoods without the \code{cpue}, \code{lf} and \code{wf} lambdas. Penalties
 (\code{lp_penalty}) do not affect the draws either.
 \item A prior in \code{data$priors} on a random deviation block makes \code{simulate()}
-fail.
+fail. The new engine draws from both densities together where the prior is
+normal, and other random effects from their normal or lognormal prior.
 \item Random deviations that share a map level are drawn separately, not as one
 value.
 \item A model built directly with \code{RTMB::MakeADFun()} does not know which
@@ -108,9 +109,9 @@ Other assessment workflow:
 \code{\link[=opal_check]{opal_check()}},
 \code{\link[=opal_compare]{opal_compare()}},
 \code{\link[=opal_derived]{opal_derived()}},
-\code{\link[=opal_estimates]{opal_estimates()}},
 \code{\link[=opal_example_inputs]{opal_example_inputs()}},
 \code{\link[=opal_fit]{opal_fit()}},
+\code{\link[=opal_fit_summary]{opal_fit_summary()}},
 \code{\link[=opal_from_fit]{opal_from_fit()}},
 \code{\link{opal_io}},
 \code{\link[=opal_jitter]{opal_jitter()}},
@@ -125,6 +126,8 @@ Other assessment workflow:
 \code{\link[=opal_project]{opal_project()}},
 \code{\link[=opal_report]{opal_report()}},
 \code{\link[=opal_tune_sigma_r]{opal_tune_sigma_r()}},
-\code{\link[=opal_update]{opal_update()}}
+\code{\link[=opal_update]{opal_update()}},
+\code{\link[=print.opal_estimates]{print.opal_estimates()}},
+\code{\link{stock_tables}}
 }
 \concept{assessment workflow}

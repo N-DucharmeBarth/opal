@@ -86,7 +86,7 @@
     # Only what holds names of the engine: a fleet or a label of the user keeps its own.
     k <- intersect(c("parameters", "map", "random", "bounds", "phases", "build", "fit"), names(x))
     x[k] <- present(unclass(x)[k])
-    k <- intersect(c("priors", "version_values"), names(x$engine_inputs))
+    k <- intersect(c("priors", "version_values", "deviation_terms"), names(x$engine_inputs))
     x$engine_inputs[k] <- present(x$engine_inputs[k])
     # What a point of a profile holds; its labels are the user's.
     if (!is.null(x[["pinned"]])) {
@@ -263,6 +263,7 @@ validate_opal_obj <- function(x, results = FALSE) {
     # An object of a later contract can have other elements: then that is the cause.
     if (.opal_is_v7(x)) .opal_obj_same_contract(x)
     .opal_refuse_saved_file(x)
+    if (inherits(x, c("opal_config", "opal_setup"))) .opal_stop_before_object(NULL, x)
     stop("Invalid or unsupported opal_obj schema.", call. = FALSE)
   }
   for (name in c(content, "makeadfun_args", "configuration", "fit", "derived",
@@ -545,13 +546,18 @@ opal_obj <- function(data, parameters = NULL, map = NULL, random = character(),
 }
 
 # Stops the function `fn`, which was given a configuration or the value of opal_setup(), with the
-# calls that make of it what `fn` takes. Nothing is built silently: the messages of these steps
+# calls that make of it what `fn` takes: NULL for one that takes an object. Nothing is built silently: the messages of these steps
 # are for the user.
 .opal_stop_before_object <- function(fn, x) {
   cfg <- inherits(x, "opal_config")
   given <- if (cfg) "a configuration" else "the value of opal_setup()"
   engine <- if (cfg && length(.opal_adapter_limits(x))) ", engine = \"event_walk\"" else ""
   call <- if (cfg) sprintf("opal_setup(cfg%s)", engine) else "setup"
+  if (is.null(fn)) {
+    .opal_abort("object_steps", sprintf(
+      "This is %s, not an object of opal_obj(). Make one first: x <- opal_obj(%s), with `%s` what you gave.",
+      given, call, if (cfg) "cfg" else "setup"))
+  }
   if (fn != "opal_obj") call <- sprintf("opal_obj(%s)", call)
   .opal_abort("object_steps", sprintf(
     "%s(): this is %s, not %s. Run %s(%s), with `%s` what you gave.", fn, given,
@@ -1391,7 +1397,8 @@ opal_build <- function(x, silent = TRUE) .opal_build(x, silent)
 #'   their likelihoods without the `cpue`, `lf` and `wf` lambdas. Penalties
 #'   (`lp_penalty`) do not affect the draws either.
 #' * A prior in `data$priors` on a random deviation block makes `simulate()`
-#'   fail.
+#'   fail. The new engine draws from both densities together where the prior is
+#'   normal, and other random effects from their normal or lognormal prior.
 #' * Random deviations that share a map level are drawn separately, not as one
 #'   value.
 #' * A model built directly with `RTMB::MakeADFun()` does not know which
@@ -1479,7 +1486,13 @@ opal_report <- function(x) {
   if (!is.finite(largest)) return(" The gradient is not finite.")
   newton <- x$fit$diagnostics$optimisation$newton
   tried <- !is.null(newton)
-  paste0(" The largest gradient is ", format(signif(largest, 2)), ", above ", limit, ".",
+  paste0(" The largest gradient is ",
+         .opal_format_apart(largest, record$settings$gradient_tolerance, 2L), ", above ", limit, ".",
+         if (.opal_at_limit(x$fit$opt)) {
+           paste(" The optimiser stopped at its limit of iterations or evaluations. Go on with",
+                 "x <- opal_fit(x), with `x` this fit, or allow more with control = list(iter.max = ,",
+                 "eval.max = ).")
+         },
          if (tried && !.opal_obj_has_random(x)) {
            sprintf(" Newton steps were tried (%d taken; %s).", newton$steps,
                    .opal_newton_stop_reason(newton$stopped))
@@ -1527,11 +1540,11 @@ opal_report <- function(x) {
   x$validation$fit$metrics$max_gradient_kkt
 }
 
-# The Newton steps that opal took by itself (.opal_optimise_last_steps()), or NULL.
+# The Newton steps of a fit of the new engine, which opal took by itself or the user asked for, or NULL.
 .opal_summary_newton <- function(x) {
   newton <- x$fit$diagnostics$optimisation$newton
-  if (!is.list(newton) || !isTRUE(newton$automatic)) return(NULL)
-  list(steps = newton$steps, before = newton$max_gradient_kkt_before,
+  if (!is.list(newton) || is.null(newton$automatic)) return(NULL)
+  list(steps = newton$steps, by = if (newton$automatic) "opal" else "user", before = newton$max_gradient_kkt_before,
        after = newton$max_gradient_kkt_after, stopped = .opal_newton_stop_reason(newton$stopped))
 }
 
@@ -1541,10 +1554,11 @@ opal_report <- function(x) {
 #' @return `summary()` returns a compact list (stage, scientific version,
 #'   number of parameters, objective, `checks`, `mcmc`, `at_bounds`,
 #'   `at_bounds_labelled`, `failed_on`, `max_gradient`, `newton`, `attempts`,
-#'   `metadata` and `phases`;
-#'   for the new engine also `forms`, a table of the form of each curve). `newton` has the Newton steps that [opal_fit()] took by
-#'   itself, and the gradient before and after; `NULL` without any. The number of
-#'   parameters is that of the estimated fixed effects; it is `NA` only for an object whose parameters or map
+#'   `metadata` and `phases`; for the new engine also `forms`, a table of the form of
+#'   each curve). `newton` has the Newton steps of a fit of the new
+#'   engine, who asked for them (`by`, `"opal"` or `"user"`) and the largest gradient
+#'   before and after; `NULL` without any. The number of parameters is that of the
+#'   estimated fixed effects; it is `NA` only for an object whose parameters or map
 #'   [opal_build()] has yet to make. `max_gradient` is the largest gradient that a
 #'   current fit check found, without the parameters at a bound.
 #'   `failed_on` names every reason a failed, current fit check has stored (an
@@ -1617,8 +1631,12 @@ print.summary.opal_obj <- function(x, ...) {
     cat("Largest gradient:", format(signif(x$max_gradient, 2)), "\n")
   }
   if (!is.null(x$newton)) {
-    cat("Newton steps: ", x$newton$steps, if (x$newton$steps) ", taken by opal; " else
-      paste0(" (opal tried: ", x$newton$stopped, "); "), "largest gradient ",
+    asked <- x$newton$by == "user"
+    cat("Newton steps: ", x$newton$steps, if (x$newton$steps) {
+      if (asked) ", as asked; " else ", taken by opal; "
+    } else {
+      paste0(if (asked) ", as asked (" else " (opal tried: ", x$newton$stopped, "); ")
+    }, "largest gradient ",
       format(signif(x$newton$before, 2)), " before, ", format(signif(x$newton$after, 2)),
       " after\n", sep = "")
   }

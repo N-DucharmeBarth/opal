@@ -117,18 +117,25 @@
 }
 
 # The checksums of opal_model() that have the objective and report of this
-# version, and its gradient up to rounding: `earlier` is that of opal 0.1.5 to
-# 0.2.3, whose recruitment priors came after the dynamics. That order matters
-# only for simulate() (#356). They count only while opal_model() is the one they
+# version, and its gradient up to rounding. `earlier`: that of opal 0.1.5 to
+# 0.2.3, whose recruitment priors came after the dynamics (that order matters
+# only for simulate(), #356), and `_356`, that of opal 0.2.4 and later until the
+# CV of length could be held outside the reference ages (`growth_cv_hold`, #360),
+# which no data of theirs ask for. `_360`, that from then until the function that it calls for
+# selectivity had another name (#311): nothing else differs. They count only while opal_model() is the one they
 # were compared with (`current`), so a later change of it must be compared anew.
 # Each has two values, because .opal_text_checksum() writes the text with the
 # system's line ends: LF, and CRLF as on Windows. The CRLF values were calculated
 # on Linux from the same text with CRLF line ends, not tried on Windows.
 .opal_equivalent_signatures <- list(
-  current = c(lf = "edd474ef83b700dd17ebdd15d6a3bcfc",
-              crlf = "4b96f17387d3a12be2fff771344c4d7f"),
+  current = c(lf = "2d7a1479f65a3586c9696c40893810a7",
+              crlf = "4d51bfa80c35ae3ac68444a3aa76c0c7"),
   earlier = c(lf = "2474a488ded56f0666bc51793ce127fb",
-              crlf = "aa398708a97d185c3bed357074a7b8bc"))
+              crlf = "aa398708a97d185c3bed357074a7b8bc",
+              lf_356 = "edd474ef83b700dd17ebdd15d6a3bcfc",
+              crlf_356 = "4b96f17387d3a12be2fff771344c4d7f",
+              lf_360 = "83632012ce4d7964b0454fa646c14c7b",
+              crlf_360 = "79545b8248019824946eb1066d322234"))
 
 .opal_signature_matches <- function(saved, current) {
   identical(saved, current) ||
@@ -529,7 +536,17 @@
 #' parameters held at a bound. A message (class `opal_fit_newton_steps`) says so,
 #' and [summary.opal_obj()] shows it; the record then has `automatic = TRUE`. It
 #' does not depend on `check`. `newton_steps = 0` switches it off. On the engine of
-#' opal 0.2.0 the default takes none.
+#' opal 0.2.0 the default takes none. There are none either when `nlminb()` stopped at
+#' its limit of iterations or evaluations: that fit is not finished, so go on with
+#' `opal_fit(fit)`. The record is that of the last call: a fit that is fitted again and
+#' needs no more steps has none.
+#'
+#' **Time of the steps.** Each step needs the Hessian: well under a second for a small
+#' model, 4 seconds for Indian Ocean yellowfin (310 parameters) and about 25 for the
+#' bundled bigeye model (294). For a long profile, a grid or many starts of such a
+#' model, `fit_args = list(newton_steps = 0)` (`newton_steps = 0` in
+#' [opal_multistart()]) saves that time. The message gives the time of the steps when
+#' it was above 5 seconds.
 #'
 #' `verbose` reports progress through [message()], so [suppressMessages()]
 #' silences it. At `1`, one line per `nlminb()` pass (objective, convergence

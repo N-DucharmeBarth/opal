@@ -198,12 +198,16 @@ opal_profile <- function(x, parameter, values, element = 1L, fit_args = list(), 
 .opal_inform_profile <- function(result, name, random, newton = NULL) {
   table <- result$table
   steep <- which(!table$passes & table$max_gradient_kkt > 1e-3)
+  at_limit <- vapply(result$fits[steep], function(fit) .opal_at_limit(fit$fit$opt), NA)
   if (length(steep)) {
     .opal_inform("profile_gradient", sprintf(paste(
       "opal_profile(): %d of %d values did not pass: their largest gradient, up to %s, is above",
       "0.001.%s"), length(steep), nrow(table),
-      format(signif(max(table$max_gradient_kkt[steep]), 2)),
-      if (random) "" else if (identical(as.numeric(newton), 0)) {
+      .opal_format_apart(max(table$max_gradient_kkt[steep]), 1e-3, 2L),
+      if (any(at_limit)) {
+        paste(" The optimiser stopped at its limit of iterations or evaluations: allow more with",
+              "fit_args = list(control = list(iter.max = , eval.max = )).")
+      } else if (random) "" else if (identical(as.numeric(newton), 0)) {
         " Run it again without newton_steps = 0."
       } else " Newton steps did not bring it down."))
   }
@@ -259,7 +263,7 @@ opal_profile <- function(x, parameter, values, element = 1L, fit_args = list(), 
   e <- .opal_fit_elements(x, ctx)
   estimated <- !is.na(e$position) & !e$random
   held <- x[["pinned"]]$at
-  k <- if (readable) match(label, e$label) else .opal_profile_element_row(label, element, e, problem)
+  k <- if (readable) .opal_rows_labelled(label, e)[1L] else .opal_profile_element_row(label, element, e, problem)
   if (is.na(k)) {
     problem(.opal_no_readable_text(label, e, held, element = element, profile = TRUE))
   }
@@ -280,7 +284,14 @@ opal_profile <- function(x, parameter, values, element = 1L, fit_args = list(), 
       # A grid of a point would not know what the point holds.
       if (!NROW(at) && is.null(held)) .opal_grid_instead(x, e[k, ], ctx$dt))
   }
-  # The one that was named first: it is the name in all texts.
+  # The one that was named first: it is the name in all texts. For a step of a year with one
+  # deviation it is that of the year.
+  if (readable && !label %in% e$label) {
+    .opal_inform("profile_shared", sprintf(paste(
+      "opal_profile(): '%s' has the deviation of the whole year, '%s', so all steps of the year",
+      "are held."), label, e$label[k]))
+    label <- e$label[k]
+  }
   same <- c(k, setdiff(which(e$block == e$block[k] & e$position %in% e$position[k]), k))
   if (length(same) > 1L) {
     .opal_inform("profile_shared", sprintf(
@@ -544,10 +555,11 @@ opal_grid <- function(x, scenarios, directory = NULL, resume = TRUE, fit_args = 
         reused <- TRUE
       } else {
         if (!is.null(path) && !writable) .opal_grid_not_writable(directory)
-        candidate <- .opal_say_once(if (v7 && !length(candidate$bounds$lower)) {
+        said$fits <- (said$fits %||% 0L) + 1L
+        candidate <- .opal_count_steps(.opal_say_once(if (v7 && !length(candidate$bounds$lower)) {
           # Nothing to optimise: of `fit_args` only those of the check have a meaning.
           .opal_attach_start(candidate, check_args = fit_args$check_args %||% list())
-        } else do.call(opal_fit, c(list(candidate, check = TRUE), fit_args)), said)
+        } else do.call(opal_fit, c(list(candidate, check = TRUE), fit_args)), said), said)
         if (!is.null(path)) {
           .opal_grid_write(list(key = key, model = candidate,
                                 payload_id = .opal_obj_hash(candidate)), path, label)
@@ -564,6 +576,7 @@ opal_grid <- function(x, scenarios, directory = NULL, resume = TRUE, fit_args = 
     })
     rows[[i]] <- attempt
   }
+  .opal_inform_steps("opal_grid", said, said$fits)
   # On the new engine each model has its configuration, so the scenarios are not stored again.
   structure(list(models = models, summary = do.call(rbind, rows),
     settings = c(if (!v7) list(scenarios = scenarios),
@@ -781,6 +794,13 @@ opal_grid_mcmc <- function(grid, ...) {
         "and is not sampled."), label))
       next
     }
+    if (inherits(sampled, "opal_check_failed") && any_sampled) {
+      # With stop_on_failure: its draws are kept as those of the others, with the check that failed.
+      .opal_warn("grid_mcmc_failed", sprintf(paste(
+        "opal_grid_mcmc(): the draws of scenario '%s' failed their check. They are kept:",
+        "see summary(grid$models[[\"%s\"]])."), label, label))
+      sampled <- sampled$object
+    }
     if (inherits(sampled, "error")) {
       # Nothing is lost yet: a wrong argument, say, is the same for every member.
       if (!any_sampled) stop(sampled)
@@ -809,24 +829,10 @@ opal_grid_mcmc <- function(grid, ...) {
 opal_grid_draws <- function(grid, n_per_model, seed = 123L) {
   if (!inherits(grid, "opal_grid") || !length(grid$models)) stop("Supply a non-empty opal_grid.")
   if (length(n_per_model) != 1 || !is.finite(n_per_model) || n_per_model < 1 || n_per_model != floor(n_per_model)) stop("Supply a positive integer draw count.")
+  .opal_grid_check_draws(grid$models)
   .opal_with_seed(seed, {
     out <- lapply(seq_along(grid$models), function(i) {
       x <- grid$models[[i]]
-      member <- sprintf("scenario '%s'", names(grid$models)[i])
-      if (is.null(x) ||
-          !identical(.opal_name_member(summary(x)$checks$mcmc, member), "passed")) {
-        stop("Every grid member requires a current passing posterior check; '",
-             names(grid$models)[i], "' has none.", call. = FALSE)
-      }
-      # Checked here, which can take minutes for each member, that would be lost: the grid is not
-      # returned.
-      if (is.null(x$validation$mcmc$metrics$quantities)) {
-        .opal_abort("grid_draws_check", sprintf(paste(
-          "opal_grid_draws(): the draws of scenario '%s' were checked by an earlier version of",
-          "opal, with other limits and without spawning biomass and depletion. Check them again:",
-          "grid$models <- lapply(grid$models, opal_check, scope = \"mcmc\")"),
-          names(grid$models)[i]))
-      }
       ids <- .opal_posterior_context(x)$ids
       count <- rep(n_per_model %/% x$mcmc$chains, x$mcmc$chains)
       if (n_per_model %% x$mcmc$chains) count[seq_len(n_per_model %% x$mcmc$chains)] <- count[seq_len(n_per_model %% x$mcmc$chains)] + 1L
@@ -839,4 +845,30 @@ opal_grid_draws <- function(grid, n_per_model, seed = 123L) {
     })
     do.call(rbind, out)
   })
+}
+
+# Before any draw is taken: every member has to have draws that passed their check. Only then whether a
+# check is of an earlier version, so that the call to check them again runs.
+.opal_grid_check_draws <- function(models) {
+  for (name in names(models)) {
+    x <- models[[name]]
+    check <- if (!is.null(x)) {
+      .opal_name_member(summary(x)$checks$mcmc, sprintf("scenario '%s'", name))
+    }
+    if (identical(check, "passed")) next
+    stop("Every grid member requires a current passing posterior check; ",
+         if (identical(check, "failed")) {
+           sprintf("that of '%s' failed: see summary(grid$models[[\"%s\"]]).", name, name)
+         } else sprintf("'%s' has none.", name), call. = FALSE)
+  }
+  old <- vapply(models, function(x) is.null(x$validation$mcmc$metrics$quantities), NA)
+  # Checked here, which can take minutes for each member, that would be lost: the grid is not
+  # returned.
+  if (any(old)) {
+    .opal_abort("grid_draws_check", sprintf(paste(
+      "opal_grid_draws(): the draws of scenario %s were checked by an earlier version of opal, with",
+      "other limits and without spawning biomass and depletion. Check them again:",
+      "grid$models <- lapply(grid$models, opal_check, scope = \"mcmc\")"),
+      .opal_enumerate(names(models)[old], quote = TRUE)))
+  }
 }

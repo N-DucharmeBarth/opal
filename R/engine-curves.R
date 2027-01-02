@@ -34,7 +34,7 @@
   L1 <- exp(par$log_L1)
   L2 <- exp(par$log_L2)
   multiplier_ages <- if (length(par$log_k_mult)) {
-    .opal_k_multiplier_ages(options$index$log_k_mult, options$first_age)
+    .opal_k_multiplier_ages(options$index$log_k_mult, x[1])
   }
   list(length = .growth_vb(length(x), par$A1, par$A2, L1, L2, par$log_k, min_age = x[1],
                            log_k_mult = par$log_k_mult, k_mult_ages = multiplier_ages,
@@ -61,16 +61,22 @@
 }
 
 # Growth variability: the SD of length at age, `x` being the mean length at age. The CV,
-# or the SD, is linear in the mean length between the reference lengths.
+# or the SD, is linear in the mean length between the reference ages and constant outside
+# them, except for the CV when `options$cv_outside` is "line".
 .opal_growth_sd_cv <- function(x, par, options) {
   L <- options$reference_length
-  get_sd_at_age(x, L[[1]], L[[2]], par$log_CV1, par$log_CV2)
+  class <- if (options$cv_outside == "held") .opal_reference_classes(options)
+  get_sd_at_age(x, L[[1]], L[[2]], par$log_CV1, par$log_CV2, A1 = class[[1]], A2 = class[[2]])
 }
 
-# Outside the reference ages the SD is constant. get_sd_at_age() counts age classes from 1.
+# The reference ages as get_sd_at_age() takes them: it counts age classes from 1.
+.opal_reference_classes <- function(options) {
+  lapply(options$reference_age, function(age) age - options$age[1] + 1)
+}
+
 .opal_growth_sd_sd <- function(x, par, options) {
   L <- options$reference_length
-  class <- lapply(options$reference_age, function(age) age - options$age[1] + 1)
+  class <- .opal_reference_classes(options)
   get_sd_at_age(x, L[[1]], L[[2]], sd_model = "sd", log_SD1 = par$log_SD1,
                 log_SD2 = par$log_SD2, A1 = class[[1]], A2 = class[[2]])
 }
@@ -192,7 +198,7 @@
   o <- inputs$options
   once(paste("growth", row$growth), .opal_engine_curve(
     row$growth, o$first_growth_age + seq_len(o$n_age) - 1, parameters, inputs,
-    list(first_age = o$first_age, plus_group = o$growth_plus_group)))
+    list(plus_group = o$growth_plus_group)))
 }
 
 # Mean length and SD at age of a biology row.
@@ -201,7 +207,8 @@
   age <- o$first_growth_age + seq_len(o$n_age) - 1
   g <- .opal_engine_growth_curve(row, parameters, inputs, once)
   sd <- .opal_engine_curve(row$growth_variability, g$length, parameters, inputs, list(
-    age = age, reference_age = g$reference_age, reference_length = g$reference_length))
+    age = age, reference_age = g$reference_age, reference_length = g$reference_length,
+    cv_outside = o$growth_cv_outside))
   list(length = g$length, sd = sd)
 }
 
@@ -449,8 +456,10 @@
 # and of `selectivity`, both [age, partition]: `selectivity`, and `selected_weight`,
 # selectivity times weight, where a catch or an index in weight uses it. By number of
 # `selectivity`, `selectivity_at_length` (R58). Rows with the same growth share one key, and a
-# curve that several rows use is made once (R15). `with_maturity` adds maturity to `biology`.
-.opal_engine_curves <- function(parameters, inputs, with_maturity = FALSE) {
+# curve that several rows use is made once (R15). `with_maturity` adds maturity to `biology`. `uses`:
+# the numbers that go together, for a table of curves that the walk has no use for.
+.opal_engine_curves <- function(parameters, inputs, with_maturity = FALSE,
+                                uses = .opal_engine_selectivity_uses(inputs)) {
   once <- .opal_once()
   n_partition <- nrow(inputs$partitions)
   rows <- inputs$biology
@@ -476,7 +485,6 @@
                                                            growth_of, growth)
   }
 
-  uses <- .opal_engine_selectivity_uses(inputs)
   at_length <- vector("list", max(0L, uses$selectivity))
   for (number in unique(uses$selectivity)) {
     at_length[number] <- list(.opal_engine_curves_at_length(number, parameters, inputs, once))

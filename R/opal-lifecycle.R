@@ -352,6 +352,8 @@ opal_attach_fit <- function(x, opt, check = TRUE, check_args = list(),
                            verbose = 0L, start = NULL) {
   validate_opal_obj(x)
   verbose <- .opal_optimise_check_args(x, n_passes, check, newton_steps, verbose)
+  # It decides about the last steps, also of a fit that is not checked.
+  if (is.null(newton_steps) && .opal_is_v7(x)) .opal_last_steps_limit(check_args)
   started <- proc.time()[["elapsed"]]
   if (!is.null(control)) x <- opal_update(x, control = control)
   .opal_check_estimates_any(x, "opal_fit")
@@ -394,7 +396,9 @@ opal_attach_fit <- function(x, opt, check = TRUE, check_args = list(),
   }
   polished <- if (is.null(newton_steps)) {
     .opal_optimise_last_steps(x, object, run$opt, check_args, verbose)
-  } else .opal_optimise_polish(object, run$opt, x$bounds, newton_steps, verbose)
+  } else {
+    .opal_optimise_asked_steps(x, object, run$opt, newton_steps, verbose)
+  }
   # Up to here: building, the passes and the polish; not attaching or checking.
   elapsed <- list(build = build, passes = run$elapsed,
                   total = proc.time()[["elapsed"]] - started)
@@ -486,7 +490,10 @@ opal_attach_fit <- function(x, opt, check = TRUE, check_args = list(),
 # `supplied` FALSE for the default start (which is not recorded).
 .opal_optimise_start <- function(x, object, start = NULL) {
   supplied <- .opal_fit_start(start, object, x$bounds)
-  if (is.null(supplied)) return(list(label = NULL, par = object$par, supplied = FALSE))
+  # A fitted object goes on from its optimum, which the new fit replaces.
+  if (is.null(supplied)) {
+    return(list(label = NULL, par = object$par, supplied = FALSE, refit = !is.null(x$fit$opt)))
+  }
   c(supplied, list(supplied = TRUE))
 }
 
@@ -584,45 +591,90 @@ opal_attach_fit <- function(x, opt, check = TRUE, check_args = list(),
 .opal_optimise_last_steps <- function(x, object, opt, check_args, verbose) {
   none <- list(opt = opt, newton = NULL)
   if (!.opal_is_v7(x) || length(object$env$random)) return(none)
-  limit <- check_args$gradient_tolerance %||% formals(opal_check)$gradient_tolerance
-  largest <- function(par) {
-    .opal_kkt_gradient(par, object$gr(par), x$bounds$lower, x$bounds$upper)$max_gradient_kkt
-  }
-  before <- largest(opt$par)
+  # That fit is not finished, and the check fails all the same.
+  if (.opal_at_limit(opt)) return(none)
+  limit <- .opal_last_steps_limit(check_args)
+  before <- .opal_largest_gradient(x, object, opt$par)
   # One that is not finite has no step.
   if (!isTRUE(before > limit)) return(none)
   out <- .opal_optimise_polish(object, opt, x$bounds, 5L, verbose)
-  after <- if (out$newton$steps) largest(out$opt$par) else before
+  after <- if (out$newton$steps) .opal_largest_gradient(x, object, out$opt$par) else before
   out$newton <- c(out$newton, list(automatic = TRUE, max_gradient_kkt_before = before,
                                    max_gradient_kkt_after = after))
-  .opal_inform("fit_newton_steps", sprintf(paste(
+  said <- .opal_condition("fit_newton_steps", sprintf(paste(
     "opal_fit(): the optimiser stopped with a largest gradient of %s, above %s, so opal %s.",
-    "newton_steps = 0 switches this off."), format(signif(before, 2)), format(limit),
+    "newton_steps = 0 switches this off."), .opal_format_apart(before, limit, 2L), format(limit),
     if (out$newton$steps) {
-      sprintf("took %d Newton step%s: now %s", out$newton$steps,
-              if (out$newton$steps == 1L) "" else "s", format(signif(after, 2)))
+      sprintf("took %d Newton step%s%s: now %s", out$newton$steps,
+              if (out$newton$steps == 1L) "" else "s",
+              if (out$newton$elapsed > 5) paste(" in", .opal_format_seconds(out$newton$elapsed)) else "",
+              format(signif(after, 2)))
     } else {
       sprintf("tried a Newton step, which was not possible (%s)",
               .opal_newton_stop_reason(out$newton$stopped))
-    }))
+    }), "message")
+  said$steps <- out$newton$steps
+  message(said)
   out
+}
+
+# The limit of the gradient that applies to a fit with these `check_args`.
+.opal_last_steps_limit <- function(check_args) {
+  limit <- (if (is.list(check_args)) check_args[["gradient_tolerance"]]) %||%
+    formals(opal_check)$gradient_tolerance
+  if (!is.numeric(limit) || length(limit) != 1L || !is.finite(limit) || limit <= 0) {
+    stop("Diagnostic thresholds must be positive finite scalars.", call. = FALSE)
+  }
+  limit
+}
+
+# Whether nlminb() stopped at its limit of iterations or evaluations.
+.opal_at_limit <- function(opt) {
+  !identical(as.integer(opt$convergence), 0L) && any(grepl("limit reached", opt$message, fixed = TRUE))
+}
+
+# The Newton steps that the user asks for. On the new engine the record has the gradient that the
+# check judges, as above, for the line in print().
+.opal_optimise_asked_steps <- function(x, object, opt, newton_steps, verbose) {
+  own <- .opal_is_v7(x) && !length(object$env$random) && newton_steps > 0
+  before <- if (own) .opal_largest_gradient(x, object, opt$par)
+  out <- .opal_optimise_polish(object, opt, x$bounds, newton_steps, verbose)
+  if (own) {
+    out$newton <- c(out$newton, list(
+      automatic = FALSE, max_gradient_kkt_before = before,
+      max_gradient_kkt_after = .opal_largest_gradient(x, object, out$opt$par)))
+  }
+  out
+}
+
+# The largest gradient at `par` without the parameters held at a bound.
+.opal_largest_gradient <- function(x, object, par) {
+  .opal_kkt_gradient(par, object$gr(par), x$bounds$lower, x$bounds$upper)$max_gradient_kkt
 }
 
 # Evaluates `code`, one of the several fits of the function `fn`, without the message on the Newton
 # steps, and counts it in `said`; .opal_inform_steps() gives one for all.
 .opal_count_steps <- function(code, said) {
   withCallingHandlers(code, opal_fit_newton_steps = function(m) {
-    said$newton <- (said$newton %||% 0L) + 1L
+    said$newton <- c(said$newton, m$steps)
     invokeRestart("muffleMessage")
   })
 }
 
-.opal_inform_steps <- function(fn, said, n) {
+# `n`: how many fits there were, where that is known.
+.opal_inform_steps <- function(fn, said, n = NULL) {
   if (is.null(said$newton)) return(invisible())
   .opal_inform("fit_newton_steps", sprintf(paste(
-    "%s(): in %d of %d fits the optimiser stopped with a gradient above the limit, and opal took",
-    "Newton steps. Each fit has the record. newton_steps = 0 switches this off."),
-    fn, said$newton, n))
+    "%s(): in %d of %s fits the optimiser stopped with a gradient above the limit. %s",
+    "Each fit has the record. newton_steps = 0 switches this off."),
+    fn, length(said$newton), if (is.null(n)) "its" else format(n), if (all(said$newton > 0L)) {
+      "opal took Newton steps there."
+    } else if (any(said$newton > 0L)) {
+      sprintf("opal took Newton steps in %d of them; in %d no step was possible.",
+              sum(said$newton > 0L), sum(said$newton == 0L))
+    } else {
+      "opal tried Newton steps there, but none was possible."
+    }))
 }
 
 .opal_newton_stop_reason <- function(stopped) {
@@ -645,6 +697,7 @@ opal_attach_fit <- function(x, opt, check = TRUE, check_args = list(),
   x$control <- control
   optimisation <- list(n_passes = n_passes, passes = passes)
   if (isTRUE(start$supplied)) optimisation$start <- start[c("label", "par")]
+  if (isTRUE(start$refit)) optimisation$continued_from <- unname(start$par)
   if (!is.null(newton)) optimisation$newton <- newton
   if (!is.null(phases)) optimisation$phases <- phases
   # The gradient at the final point (after any Newton steps), one gr() call.
@@ -1035,6 +1088,15 @@ opal_attach_fit <- function(x, opt, check = TRUE, check_args = list(),
   list(target = x$identity$target, posterior = x$mcmc$payload_id)
 }
 
+# The error of a failed check with `stop_on_failure`. It has the object `x`, whose fit or draws can have
+# taken hours and would be lost. rlang keeps the last error of a session, which stop() does not. The
+# message says so of draws: that of a fit is also shown in the tables of grids and starts.
+.opal_abort_check_failed <- function(message, x, scope) {
+  rlang::abort(paste0(message, if (scope == "mcmc") paste(
+    " The object with the draws is in this error: x <- rlang::last_error()$object")),
+               class = c("opal_check_failed", "opal_condition"), object = x, call = NULL)
+}
+
 # opal_check()'s rules for its thresholds, shared with opal_bias_adjust().
 .opal_check_thresholds <- function(gradient_tolerance, max_rhat, min_ess,
                                    stop_on_failure) {
@@ -1071,7 +1133,10 @@ opal_attach_fit <- function(x, opt, check = TRUE, check_args = list(),
 #'   recommended for results that advice is based on (Vehtari et al. 2021;
 #'   Monnahan 2024). A smaller one, such as 100, is fine while you explore a
 #'   model, not for its final run.
-#' @param stop_on_failure Stop rather than warn when a check fails.
+#' @param stop_on_failure Stop rather than warn when a check fails. The error, of
+#'   class `opal_check_failed`, has the object with its results, such as new
+#'   draws: `rlang::last_error()$object`, or in a script
+#'   `tryCatch(..., opal_check_failed = function(e) e$object)`.
 #' @param penalty_tolerance,catch_tolerance Biological thresholds as in [opal_diagnose()].
 #' @return The object with an attached validation record.
 #' @details
@@ -1370,7 +1435,9 @@ opal_check <- function(x, scope = c("fit", "mcmc"), gradient_tolerance = 1e-3,
             call. = FALSE)
   }
   if (!record$passes) {
-    message <- paste0("The ", scope, " check failed; results are retained.",
+    message <- paste0("The ", scope, " check failed",
+                      if (stop_on_failure) ", and `stop_on_failure` is TRUE." else
+                        "; results are retained.",
                       if (scope == "mcmc") .opal_mcmc_failed_text(x, record),
                       if (!is.null(record$error)) paste0(" ", record$error),
                       if (!is.null(record$metrics$hessian_error)) {
@@ -1384,7 +1451,7 @@ opal_check <- function(x, scope = c("fit", "mcmc"), gradient_tolerance = 1e-3,
                         paste0("\nThe BLAS check itself failed, so a faulty BLAS ",
                                "library could not be ruled out.")
                       })
-    if (stop_on_failure) stop(message, call. = FALSE)
+    if (stop_on_failure) .opal_abort_check_failed(message, x, scope)
     warning(message, call. = FALSE)
   }
   x

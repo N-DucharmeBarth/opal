@@ -154,7 +154,17 @@ the check (\code{check_args = list(gradient_tolerance = )}, else 0.001), without
 parameters held at a bound. A message (class \code{opal_fit_newton_steps}) says so,
 and \code{\link[=summary.opal_obj]{summary.opal_obj()}} shows it; the record then has \code{automatic = TRUE}. It
 does not depend on \code{check}. \code{newton_steps = 0} switches it off. On the engine of
-opal 0.2.0 the default takes none.
+opal 0.2.0 the default takes none. There are none either when \code{nlminb()} stopped at
+its limit of iterations or evaluations: that fit is not finished, so go on with
+\code{opal_fit(fit)}. The record is that of the last call: a fit that is fitted again and
+needs no more steps has none.
+
+\strong{Time of the steps.} Each step needs the Hessian: well under a second for a small
+model, 4 seconds for Indian Ocean yellowfin (310 parameters) and about 25 for the
+bundled bigeye model (294). For a long profile, a grid or many starts of such a
+model, \code{fit_args = list(newton_steps = 0)} (\code{newton_steps = 0} in
+\code{\link[=opal_multistart]{opal_multistart()}}) saves that time. The message gives the time of the steps when
+it was above 5 seconds.
 
 \code{verbose} reports progress through \code{\link[=message]{message()}}, so \code{\link[=suppressMessages]{suppressMessages()}}
 silences it. At \code{1}, one line per \code{nlminb()} pass (objective, convergence
@@ -278,8 +288,8 @@ Other assessment workflow:
 \code{\link[=opal_check]{opal_check()}},
 \code{\link[=opal_compare]{opal_compare()}},
 \code{\link[=opal_derived]{opal_derived()}},
-\code{\link[=opal_estimates]{opal_estimates()}},
 \code{\link[=opal_example_inputs]{opal_example_inputs()}},
+\code{\link[=opal_fit_summary]{opal_fit_summary()}},
 \code{\link[=opal_from_fit]{opal_from_fit()}},
 \code{\link{opal_io}},
 \code{\link[=opal_jitter]{opal_jitter()}},
@@ -294,6 +304,8 @@ Other assessment workflow:
 \code{\link[=opal_project]{opal_project()}},
 \code{\link[=opal_report]{opal_report()}},
 \code{\link[=opal_tune_sigma_r]{opal_tune_sigma_r()}},
-\code{\link[=opal_update]{opal_update()}}
+\code{\link[=opal_update]{opal_update()}},
+\code{\link[=print.opal_estimates]{print.opal_estimates()}},
+\code{\link{stock_tables}}
 }
 \concept{assessment workflow}

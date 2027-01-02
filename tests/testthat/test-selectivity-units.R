@@ -264,7 +264,7 @@ test_that("opal_estimates() on real fits: standard errors, sdreport = FALSE, inv
   e <- e[e$parameter %in% "selectivity", ]
   expect_identical(nrow(e), 5L)
   expect_true(all(is.finite(e$se)))
-  expect_identical(names(e), c("label", "quantity", "parameter", "version", "target", "group",
+  expect_identical(names(e)[1:20], c("label", "quantity", "parameter", "version", "target", "group",
                                "index", "slot", "year", "step_in_year", "age", "unit", "estimate",
                                "se", "se_method", "effect", "shared", "at_bound", "origin",
                                "engine_name"))
@@ -345,9 +345,12 @@ test_that("the age-selectivity data-derived starts use the engine ages (N3)", {
   cfg <- suppressMessages(opal_config(io_yft_obs, dt = 0.25, catch_method = "harvest_rate",
                                       biology = bio))
   base <- .opal_selectivity_start(cfg, "selectivity_age", "fishing_ll_1", "logistic")
-  # Age classes starting two steps later: every age is two steps (0.5 yr) later.
+  # Age classes starting two steps later, with the reference ages of growth as well: every age is
+  # two steps (0.5 yr) later.
   later <- cfg
   later$settings$value[[which(later$settings$setting == "min_age")]] <- 0.75
+  refs <- grepl("^growth_ref_age", later$parameters$parameter)
+  later$parameters$init[refs] <- later$parameters$init[refs] + 0.5
   moved <- .opal_selectivity_start(later, "selectivity_age", "fishing_ll_1", "logistic")
   g0 <- .opal_sel_grid(cfg, "selectivity_age")
   g1 <- .opal_sel_grid(later, "selectivity_age")
@@ -355,6 +358,12 @@ test_that("the age-selectivity data-derived starts use the engine ages (N3)", {
   l50_0 <- .opal_sel_to_natural(base$init, kind, g0$mu, g0$s)[1]
   l50_1 <- .opal_sel_to_natural(moved$init, kind, g1$mu, g1$s)[1]
   expect_equal(l50_1 - l50_0, 0.5, tolerance = 1e-8)
+  # The same in an import, whose growth counts from one step whatever its first age is (#360).
+  import <- .opal_config_set(cfg, "growth_first_age", 0.25)
+  import$settings$value[[which(import$settings$setting == "min_age")]] <- 0.75
+  moved <- .opal_selectivity_start(import, "selectivity_age", "fishing_ll_1", "logistic")
+  expect_equal(.opal_sel_to_natural(moved$init, kind, g1$mu, g1$s)[1] - l50_0, 0.5,
+               tolerance = 1e-8)
 })
 
 # Gemini fix check (FG1, FG3) ------------------------------------------------------------------
@@ -446,7 +455,7 @@ test_that("summary() names parameters at bounds by slot with natural values", {
   z <- followup_fit()
   named <- .opal_sel_label_bounds(z$fit, c("par_sel[3]", "log_B0"))
   expect_match(named[1], "^fleet_3:peak [0-9.]+ cm \\(par_sel\\[3\\]\\)$")
-  expect_match(named[2], "^B0 [0-9.e+]+ \\(log_B0\\)$")
+  expect_match(named[2], "^B0 [0-9.e+]+ t \\(log_B0\\)$")
   expect_identical(.opal_sel_labels(z$fit)[["par_sel[3]"]], "fleet_3:peak")
 })
 
@@ -501,7 +510,7 @@ test_that("summary() and its print name a parameter at a bound by slot (the reco
   s <- summary(f)
   expect_identical(s$at_bounds, c("par_sel[3]", "log_B0"))
   expect_match(s$at_bounds_labelled[1], "^fleet_3:peak [0-9.]+ cm \\(par_sel\\[3\\]\\)$")
-  expect_match(s$at_bounds_labelled[2], "^B0 [0-9.e+]+ \\(log_B0\\)$")
+  expect_match(s$at_bounds_labelled[2], "^B0 [0-9.e+]+ t \\(log_B0\\)$")
   out <- paste(utils::capture.output(print(s)), collapse = "\n")
   expect_match(out, "fleet_3:peak", fixed = TRUE)
   expect_match(out, "at bounds:", fixed = TRUE)

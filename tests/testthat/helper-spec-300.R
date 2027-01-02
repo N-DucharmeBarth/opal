@@ -83,8 +83,9 @@ s300_index <- function(V, value, sd_log, creep = 0, creep_step = seq_along(V) - 
                                    creep_step = creep_step, omega = omega, tau = tau, q = q,
                                    lambda = lambda)), centred)
   inputs <- s300_index_inputs(t)
-  list(pred = .opal_index_expected(V, t$parameters, inputs)$mean,
-       terms = .opal_index_terms(log(value), V, t$parameters, inputs))
+  one <- rep(1, length(V))
+  list(pred = .opal_index_expected(V, t$parameters, inputs, one)$mean,
+       terms = .opal_index_terms(log(value), V, t$parameters, inputs, one))
 }
 s300_index_inputs <- function(t) {
   list(index_records = t$records, versions = t$versions, version_values = t$version_values,
@@ -171,8 +172,15 @@ s300_initial <- function(dev, sigma_r, b = rep(1, length(dev)), lambda = 1) {
   s300_deviations("init_rdev_a", dev, sigma_r, b, lambda)
 }
 s300_deviations <- function(name, z, sigma_r, b, lambda) {
-  .opal_deviation_term(z, name, sigma_r, list(settlement = data.frame(bias_adjustment = b)),
-                       lambda)
+  .opal_deviation_term(z, name, sigma_r, s300_deviation_inputs(name, b), lambda)
+}
+# The tables of deviations `name` with the bias adjustments `b`, each estimated by itself except
+# those that `fixed` numbers (#361).
+s300_deviation_inputs <- function(name, b, fixed = integer()) {
+  position <- setdiff(seq_along(b), fixed)
+  list(settlement = data.frame(bias_adjustment = b),
+       deviation_terms = data.frame(parameter = rep(name, length(position)), position = position,
+                                    count = rep(1, length(position))))
 }
 
 # Priors by element on the estimation scale, as the `priors` table: `distribution`,
@@ -203,7 +211,10 @@ s300_objective <- function(m) {
   lambda <- utils::modifyList(list(recruitment = 1, initial_recruitment = 1, prior = 1,
                                    penalty = 1), as.list(m$lambda))
   inputs <- list(index_records = data.frame(), composition_records = data.frame(),
-                 index_obs = numeric(), comp_obs = numeric())
+                 index_obs = numeric(), comp_obs = numeric(),
+                 deviation_terms = rbind(
+                   s300_deviation_inputs("rdev_est", 0 * m$z)$deviation_terms,
+                   s300_deviation_inputs("init_rdev_a", 0 * m$init_dev)$deviation_terms))
   walk <- list(penalty = sum(m$penalty), vulnerable = numeric())
   parameters <- list(rdev_est = m$z, init_rdev_a = m$init_dev, x = m$prior$x,
                      log_sigma_r = log(m$sigma_r %||% 1))
@@ -213,6 +224,7 @@ s300_objective <- function(m) {
       t[c("records", "versions", "version_values")]
     inputs$index_obs <- log(unlist(lapply(m$index, `[[`, "value")))
     walk$vulnerable <- t$vulnerable
+    walk$vulnerable_unfished <- rep(1, length(t$vulnerable))
     parameters <- c(parameters, t$parameters)
   }
   if (length(m$compositions)) {
@@ -268,7 +280,7 @@ s300_simulate_set <- function(samples, legacy = FALSE, times = 1L) {
 # copies of them, drawn one copy after the other: a call of simulate() for each draw is slow.
 s300_draw_deviations <- function(R, n_z, sigma_r, b = rep(1, n_z), lambda = 1) {
   m <- min(R, 5)
-  inputs <- list(settlement = data.frame(bias_adjustment = rep(b, m)))
+  inputs <- s300_deviation_inputs("rdev_y", rep(b, m))
   obj <- RTMB::MakeADFun(function(p) {
     rdev_y <- p$rdev_y
     term <- .opal_deviation_term(rdev_y, "rdev_y", exp(p$log_sigma_r), inputs, lambda)
@@ -288,7 +300,7 @@ s300_draw_index <- function(R, pred, sd_log, tau = 0, lambda = 1) {
   obj <- RTMB::MakeADFun(function(p) {
     index_obs <- 0 * V
     index_obs <- RTMB::OBS(index_obs)
-    sum(.opal_index_terms(index_obs, V, t$parameters, inputs)) + p$a^2
+    sum(.opal_index_terms(index_obs, V, t$parameters, inputs, rep(1, length(V)))) + p$a^2
   }, list(a = 0), silent = TRUE)
   x <- vapply(seq_len(ceiling(R / m)), function(i) obj$simulate()$index_obs, numeric(length(V)))
   matrix(x, ncol = length(pred), byrow = TRUE)[seq_len(R), , drop = FALSE]
@@ -339,13 +351,17 @@ s300_index_osa <- function(logvalue, sd, mu, fleet, year, fleets = NULL, years =
   inputs$index_records$row <- seq_along(logvalue)
   # The random effect moves the log of the vulnerable quantity.
   testthat::local_mocked_bindings(
-    .opal_engine = function(parameters, inputs) list(vulnerable = t$vulnerable * exp(parameters$u)),
+    .opal_engine = function(parameters, inputs) {
+      list(vulnerable = t$vulnerable * exp(parameters$u),
+           vulnerable_unfished = rep(1, length(t$vulnerable)))
+    },
     .opal_engine_check = function(...) NULL,
     .opal_engine_youngest_spawning = function(...) NULL, .package = "opal")
   objective <- function(p, inputs) {
     index_obs <- inputs$index_obs
     index_obs <- RTMB::OBS(index_obs)
-    terms <- .opal_index_terms(index_obs, .opal_engine(p, inputs)$vulnerable, p, inputs)
+    walk <- .opal_engine(p, inputs)
+    terms <- .opal_index_terms(index_obs, walk$vulnerable, p, inputs, walk$vulnerable_unfished)
     sum(terms) - RTMB::dnorm(p$u, 0, re_sd, log = TRUE)
   }
   .opal_index_residuals(inputs, c(t$parameters, list(u = 0)),
@@ -392,8 +408,8 @@ s300_written <- function(samples, comp_obs) {
 # configuration has `conf`. One row per draw.
 s300_draw_fixed <- function(R, start, conf, fixed, sigma_r) {
   map <- factor(replace(seq_along(start), fixed, NA))
-  inputs <- list(settlement = data.frame(bias_adjustment = rep(1, length(start))),
-                 map = list(rdev_y = map), parameters = list(rdev_y = conf))
+  inputs <- c(s300_deviation_inputs("rdev_y", rep(1, length(start)), fixed),
+              list(map = list(rdev_y = map), parameters = list(rdev_y = conf)))
   obj <- RTMB::MakeADFun(function(p) {
     rdev_y <- p$rdev_y
     term <- .opal_deviation_term(rdev_y, "rdev_y", sigma_r, inputs, 1)
@@ -404,7 +420,8 @@ s300_draw_fixed <- function(R, start, conf, fixed, sigma_r) {
 # Log predictions and SDs of several indices (argument lists of s300_index()).
 s300_indices <- function(index, centred = FALSE) {
   t <- s300_index_tables(index, centred)
-  .opal_index_expected(t$vulnerable, t$parameters, s300_index_inputs(t))
+  .opal_index_expected(t$vulnerable, t$parameters, s300_index_inputs(t),
+                       rep(1, length(t$vulnerable)))
 }
 # opal's index residuals of a model without random effects, its walk replaced by `V`.
 s300_index_exact_residuals <- function(value, V, sd_log, q = 1, tau = 0, lambda = 1) {
@@ -412,7 +429,9 @@ s300_index_exact_residuals <- function(value, V, sd_log, q = 1, tau = 0, lambda 
                                    lambda = lambda)))
   inputs <- c(s300_index_inputs(t), list(index_obs = log(value)))
   inputs$index_records$row <- seq_along(value)
-  testthat::local_mocked_bindings(.opal_engine = function(...) list(vulnerable = V),
+  testthat::local_mocked_bindings(.opal_engine = function(...) {
+    list(vulnerable = V, vulnerable_unfished = rep(1, length(V)))
+  },
                                   .package = "opal")
   .opal_index_residuals(inputs, t$parameters,
                         data.frame(fleet = "cpue", year = 2000 + seq_along(value)))$residual
@@ -425,17 +444,19 @@ s300_walk_penalty <- function(total, initial, lambda = 1) {
   .opal_sum_terms(list(penalty = total, initial_penalty = initial), numeric(), numeric(),
                   list(), inputs, list())$penalty
 }
-# simulate() on random deviations that also have a normal prior.
-s300_draw_with_prior <- function() {
-  inputs <- list(settlement = data.frame(bias_adjustment = c(1, 1)))
-  priors <- s300_priors(c(0, 0), "normal", 0, 1)
-  priors$parameter <- "rdev_y"
+# `n` draws of simulate() of two random deviations, SD 0.6, that also have a prior with SD 1.
+s300_draw_with_prior <- function(distribution = "normal", n = 1L) {
+  inputs <- s300_deviation_inputs("rdev_y", c(1, 1))
+  inputs$priors <- s300_priors(c(0, 0), distribution, 0, 1)
+  inputs$priors$parameter <- "rdev_y"
+  inputs$options$lambda_prior <- 1
   obj <- RTMB::MakeADFun(function(p) {
     rdev_y <- p$rdev_y
     term <- .opal_deviation_term(rdev_y, "rdev_y", 0.6, inputs, 1)
-    term + .opal_prior_term(p, priors, 1) + p$a^2   # the parameter list, as the engine does
+    # the parameter list, as the engine does
+    term + .opal_prior_term(p, inputs$priors, 1) + p$a^2
   }, list(rdev_y = c(0, 0), a = 0), random = "rdev_y", silent = TRUE)
-  obj$simulate()
+  vapply(seq_len(n), function(i) obj$simulate()$rdev_y, numeric(2))
 }
 # Composition residuals as the engine takes them from parameters, its walk replaced:
 # `samples` as for s300_engine(), `obs` whole counts, `theta` in the parameter list that
@@ -479,7 +500,7 @@ s300_shared_q <- function(rows, q, centred = TRUE) {
                  options = list(catchability_unit = if (centred) "centred" else "uncentred"))
   parameters <- list(cpue_creep = rows$creep[first], log_cpue_omega = log(rows$omega[first]),
                      log_cpue_q = log(unname(q)))
-  .opal_index_expected(rows$V, parameters, inputs)$mean
+  .opal_index_expected(rows$V, parameters, inputs, rep(1, nrow(rows)))$mean
 }
 # The expected numbers in the bins of one sample, as numbers and on a tape on which the key
 # (growth) is a variable: a list with both. `numbers` at age; `key` [length, age]; `rebin`.
@@ -664,13 +685,16 @@ s300_index_bent <- function(logvalue, sd, vulnerable) {
   inputs <- c(s300_index_inputs(t), list(index_obs = logvalue, random = "u"))
   inputs$index_records$row <- seq_len(n)
   testthat::local_mocked_bindings(
-    .opal_engine = function(parameters, inputs) list(vulnerable = vulnerable(parameters$u)),
+    .opal_engine = function(parameters, inputs) {
+      list(vulnerable = vulnerable(parameters$u), vulnerable_unfished = rep(1, n))
+    },
     .opal_engine_check = function(...) NULL,
     .opal_engine_youngest_spawning = function(...) NULL, .package = "opal")
   objective <- function(p, inputs) {
     index_obs <- inputs$index_obs
     index_obs <- RTMB::OBS(index_obs)
-    terms <- .opal_index_terms(index_obs, .opal_engine(p, inputs)$vulnerable, p, inputs)
+    walk <- .opal_engine(p, inputs)
+    terms <- .opal_index_terms(index_obs, walk$vulnerable, p, inputs, walk$vulnerable_unfished)
     sum(terms) - RTMB::dnorm(p$u, 0, 1, log = TRUE)
   }
   .opal_index_residuals(inputs, c(t$parameters, list(u = 0)),
@@ -709,7 +733,7 @@ s300_index_stock <- function(sd) {
         at$rdev_est[1L] <- v
         walk <- .opal_engine(at, inputs)
         stopifnot(walk$penalty == 0)
-        drop(.opal_index_expected(walk$vulnerable, at, inputs)$mean)
+        drop(.opal_index_expected(walk$vulnerable, at, inputs, walk$vulnerable_unfished)$mean)
       }, 1)
     },
     residual = function(y) {

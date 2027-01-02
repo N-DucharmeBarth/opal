@@ -50,6 +50,14 @@ these: the check of such draws covers their convergence only, so it never
 passes, and the others stop.
 }
 \details{
+Sampled recruitment and initial-age deviations need the full bias adjustment, not
+that of a penalised fit (see \code{\link[=methot_taylor_ramp]{methot_taylor_ramp()}}). An object set up with
+\code{engine = "event_walk"} is sampled with it, whatever its configuration has; a
+message (\code{opal_mcmc_bias_adjustment}) says when the fit had another one. Its draws
+keep the adjustment that they were sampled with. Deviations with a weight (lambda)
+of 0 have no density and are refused (\code{opal_mcmc_deviation_weight}), unless they
+have a normal prior of their own, whose standard deviation the adjustment follows.
+
 Defaults are four chains, four cores, 1,000 warm-up iterations, and 500
 retained iterations per chain. Set \code{seed} and choose effort appropriate to
 the assessment. After sampling, inspect \code{x$validation$mcmc} and
@@ -113,9 +121,9 @@ Other assessment workflow:
 \code{\link[=opal_check]{opal_check()}},
 \code{\link[=opal_compare]{opal_compare()}},
 \code{\link[=opal_derived]{opal_derived()}},
-\code{\link[=opal_estimates]{opal_estimates()}},
 \code{\link[=opal_example_inputs]{opal_example_inputs()}},
 \code{\link[=opal_fit]{opal_fit()}},
+\code{\link[=opal_fit_summary]{opal_fit_summary()}},
 \code{\link[=opal_from_fit]{opal_from_fit()}},
 \code{\link{opal_io}},
 \code{\link[=opal_jitter]{opal_jitter()}},
@@ -129,6 +137,8 @@ Other assessment workflow:
 \code{\link[=opal_project]{opal_project()}},
 \code{\link[=opal_report]{opal_report()}},
 \code{\link[=opal_tune_sigma_r]{opal_tune_sigma_r()}},
-\code{\link[=opal_update]{opal_update()}}
+\code{\link[=opal_update]{opal_update()}},
+\code{\link[=print.opal_estimates]{print.opal_estimates()}},
+\code{\link{stock_tables}}
 }
 \concept{assessment workflow}

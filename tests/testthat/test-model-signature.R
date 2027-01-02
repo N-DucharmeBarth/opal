@@ -31,17 +31,31 @@ test_that("the checksums of both line ends count, on either system", {
   for (current in equivalent$current) for (saved in unlist(equivalent)) {
     expect_true(opal:::.opal_signature_matches(saved, current))
   }
-  # An object of 0.2.3 on Windows holds the other checksum. Its value cannot be
-  # calculated from this version's text, so it is stated again here.
+  # An object of 0.2.3 on Windows holds the other checksum, and one of 0.2.4 again two others.
+  # Their values cannot be calculated from this version's text, so they are stated again here.
   x <- opal_build(small_opal_object(FALSE))
-  y <- unclass(x)
-  y$model$signature <- "aa398708a97d185c3bed357074a7b8bc"
-  y$identity <- opal:::.opal_obj_identity(y)
-  y <- structure(y, class = class(x))
-  file <- withr::local_tempfile(fileext = ".rds")
-  saveRDS(list(format = "opal_obj", version = 1L, object = y,
-               checksum = opal:::.opal_obj_hash(y)), file)
-  expect_no_warning(opal_read(file))
+  for (signature in c("aa398708a97d185c3bed357074a7b8bc", "edd474ef83b700dd17ebdd15d6a3bcfc",
+                      "4b96f17387d3a12be2fff771344c4d7f")) {
+    y <- unclass(x)
+    y$model$signature <- signature
+    y$identity <- opal:::.opal_obj_identity(y)
+    y <- structure(y, class = class(x))
+    file <- withr::local_tempfile(fileext = ".rds")
+    saveRDS(list(format = "opal_obj", version = 1L, object = y,
+                 checksum = opal:::.opal_obj_hash(y)), file)
+    expect_no_warning(opal_read(file))
+  }
+})
+
+test_that("the model before #311 differs in the name of one function that it calls", {
+  skip_on_covr()
+  text <- enc2utf8(opal:::.opal_function_text(opal_model))
+  before <- gsub(".opal_v6_selectivity(", "get_selectivity(", text, fixed = TRUE)
+  file <- withr::local_tempfile()
+  con <- file(file, "wb")
+  writeChar(paste0(before, "\n"), con, eos = NULL, useBytes = TRUE)
+  close(con)
+  expect_identical(unname(tools::md5sum(file)), opal:::.opal_equivalent_signatures$earlier[["lf_360"]])
 })
 
 test_that("any other checksum still warns", {

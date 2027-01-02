@@ -14,7 +14,8 @@ opal_config(
   year_start_month = 1L,
   first_year = NULL,
   last_year = NULL,
-  length_bins = NULL
+  length_bins = NULL,
+  min_age = NULL
 )
 
 \method{print}{opal_config}(x, ...)
@@ -55,6 +56,9 @@ start in January.}
 
 \item{length_bins}{The model's length bins, \code{c(start = , width = , count = )} in the model's length units (\code{"cm"}); \code{NULL} derives them from the
 length compositions.}
+
+\item{min_age}{Age in years of the first age class, the one that recruits
+enter: 0, or one step (\code{dt}, the default, \code{NULL}). See First age class.}
 
 \item{x}{An \code{opal_config} object.}
 
@@ -143,6 +147,28 @@ partition-specific versions are rows of \code{cfg$version_map}. Each row of
 these tables and of \code{cfg$timing} says who wrote it in \code{origin}
 (\code{"default"}, \code{"preset"}, \code{"data"} or \code{"user"}).
 
+\strong{First age class.} Age class \code{k} has the age \code{min_age + (k - 1) * dt} years.
+With \code{min_age = 0} the recruits are fish of age 0, as in Stock Synthesis. All
+ages of a model follow it: the reference ages of growth, \code{growth_t50},
+\code{growth_age_offset} and the K multipliers, vectors at age, selectivity at age,
+and the ages that tables and plots show. A model with \code{min_age = 0} equals one
+with \code{min_age = dt} whose ages are all one step higher, except for two formulas of
+Stock Synthesis that read the age of the oldest class itself:
+\code{growth_plus_group = "ss3_approximation"} and, slightly, double normal
+selectivity at age.
+Below the first reference age the growth curve goes on, so a fish of age 0 can
+differ from that of Stock Synthesis, which grows it in a straight line from the
+first length bin, and \code{biology()} stops when its mean length is not above 0.
+\code{min_age = 0} needs the new engine (\code{opal_setup(cfg, engine = "event_walk")}):
+that of opal 0.2.0 counts the ages of growth from one step. A model imported by
+\code{\link[=opal_from_legacy]{opal_from_legacy()}} keeps its growth, counted from one step.
+
+\strong{CV of length.} With growth variability \code{"cv"}, fish younger than the first
+reference age have its CV and those of the second and older that of the second,
+as in Stock Synthesis. The legacy preset continues the straight line between
+the two, as opal 0.2.0 does, and \code{\link[=opal_setup]{opal_setup()}} warns where that gives an SD not
+above 0.
+
 \strong{Length bins.} The model's length bins are uniform, set by the settings
 \code{length_bin_start}, \code{length_bin_width} and \code{length_bin_count} (in
 \code{length_units}). By default they come from the length compositions (with
@@ -167,10 +193,51 @@ natural mortality at length are those of the middle of the bin, also for the
 fish counted in it from beyond. The two hardly differ when the bins cover the
 fish. Change it with \code{setting(cfg, "length_grid_tails", "accumulate")};
 the starting value of B0 that \code{opal_config()} has already written stays as it
-is, while a default fecundity at age, which is fixed, follows the setting,
-unless growth or the length-weight relationship was changed since.
+is.
 When the new engine becomes the default one, the default preset will change to
 \code{"accumulate"}; the legacy preset keeps \code{"renormalise"}.
+
+\strong{The unit of catchability.} The setting \code{catchability_unit} says what the
+\code{catchability} rows of \code{cfg$parameters} are, with their bounds and priors.
+\code{"centred"}, the value of both presets, is relative to the mean of the
+predictions of the index, as in opal 0.2.0. \code{"uncentred"} is the usual
+catchability: the prediction is that value times the vulnerable stock, in
+biomass (\code{mass_units} x \code{count_units}) for an index in weight, else in
+numbers (\code{count_units}). So with the default units a value of 0.002 for an
+index in numbers is 0.002 index units for every 1000 vulnerable fish. With
+\code{index_creep} it is the catchability at the first row of the index, which the
+creep then raises row by row. With \code{index_hyperstability} other than 1 the
+catchability changes with the stock, and the value is that of the unfished
+stock: the index per tonne (or per 1000 fish) when the stock is unfished. So
+estimated hyperstability, stock and predictions are those of \code{"centred"}, but
+for the prior; a value that is fixed or shared by several indices ties
+them at the unfished stock (with the selectivity and weight of the first
+observation of each index that is used). It needs the new engine
+(\code{opal_setup(cfg, engine = "event_walk")}). With one estimated value for
+each index, both give the same penalised fit but for the prior on it and for bounds
+that are reached. They are different models
+\itemize{
+\item with random effects (\code{random} in \code{cfg$parameters}, as random recruitment
+deviations), because the mean of the predictions depends on the effects that
+are integrated out, so B0 and the other estimates differ. In simulations of a small model
+\code{"centred"} had the smaller errors of B0. MCMC without a prior on
+catchability gives the same posterior in both. Catchability can be
+integrated out too, with \code{TRUE} in the column \code{random} of all its rows; without
+a prior on it both units then give the same fit. Its bounds are not used
+then, every index needs observations, and the objective cannot be compared with
+that of a fit that estimates it outside the integral. A later version of opal will
+do this by default for \code{"uncentred"} in models with random effects, with a
+setting to switch it off;
+\item when a value is fixed, or used by several indices: only
+\code{"uncentred"} then says something about the size of the stock.
+}
+
+So change it when
+catchability is known, when indices share it or when a prior on it is meant.
+\code{cfg <- setting(cfg, "catchability_unit", "uncentred")} converts the
+rows; an edit of \code{cfg$settings} does not. When the new engine becomes the
+default one, the default preset will change to \code{"uncentred"}; the legacy
+preset, and every configuration already written, keeps \code{"centred"}.
 
 \strong{Defaults from the data.} Each fleet's selectivity starts from its
 compositions (the mode and the lengths where the pooled composition is
