@@ -337,16 +337,53 @@ benchmark_case_rounds <- function(case, rounds) {
 # What a round of the timing A/B holds in memory, in MB, from before its case is built to the
 # end: another small amount in each round, the same for BASE and HEAD. When R lets its heap grow
 # or collects depends on the last quarter of a megabyte in use before, so the peak RSS of the
-# same code has levels about 10% apart (io_yft_fn: 182 or 207 MiB with 0.5 or 0.25 MB held), and
-# each library stays on its own level in every round. Over several amounts the median of the
-# rounds is that of the levels, not one of them. Five amounts, for the five rounds of a pull
-# request; at most 1% of the peak of the smoke cases that build IO YFT.
+# same code has levels (io_yft_fn: 186 to 238 MiB over 128 amounts), and with nothing held each
+# library stays on its own level in every round. Over several amounts the median of the rounds
+# is that of the levels, not one of them. Five amounts, for the five rounds of a pull request,
+# none above 1% of the peak of that case. What this finds and misses: .github/CONTRIBUTING.md.
 benchmark_held_amounts <- function() c(0, 0.25, 0.5, 1, 2)
 
 # That of one round; 0 for round 0, the count comparison, which does not gate memory.
 benchmark_round_hold <- function(round) {
   amounts <- benchmark_held_amounts()
   if (round < 1L) 0 else amounts[(round - 1L) %% length(amounts) + 1L]
+}
+
+# The second step: a case whose peak RSS is over the limit after its rounds is measured once more
+# at each of these ten amounts, between those above, and the median of all its rounds decides.
+# There is no third step. Five levels are few: dev ad188e19 had low ones at all five amounts, and
+# equivalent code failed against it in 1 of 20 comparisons.
+benchmark_second_holds <- function() seq(0.1, 1.9, by = 0.2)
+
+# The cases that this is for: those gated on peak RSS alone (benchmark_memory_rule()).
+benchmark_has_second_step <- function(case) !benchmark_is_r_side(case)
+
+# The median peak RSS of a case over `rounds` (the rows of rounds.csv), and whether HEAD is over
+# the limit by the rule of every other metric of the A/B.
+benchmark_peak_medians <- function(rounds, case) {
+  x <- rounds[rounds$case == case & rounds$metric == "peak_rss_bytes" & rounds$round > 0L, ]
+  vapply(c(base = "base", head = "head"), function(version) {
+    stats::median(x$value[x$version == version])
+  }, numeric(1))
+}
+
+benchmark_peak_over <- function(medians, tolerance = benchmark_tolerance()) {
+  row <- function(value) {
+    data.frame(case = "case", metric = "peak_rss_bytes", value = value, units = "bytes")
+  }
+  !compare_to_baseline(row(medians[["head"]]), row(medians[["base"]]), tolerance,
+                       same_runner = TRUE)$pass
+}
+
+# One line for the log and the summary: the medians after both steps.
+benchmark_second_step_text <- function(case, n, first, all, tolerance) {
+  text <- function(x) {
+    sprintf("%.1f against %.1f MiB (%+.1f%%)", x[["head"]] / 1024^2, x[["base"]] / 1024^2,
+            100 * (x[["head"]] / x[["base"]] - 1))
+  }
+  sprintf("%s: peak RSS of HEAD against BASE, median of %d rounds %s, of all %d rounds %s: %s",
+          case, n, text(first), n + length(benchmark_second_holds()), text(all),
+          if (benchmark_peak_over(all, tolerance)) "over the limit" else "within the limit")
 }
 
 # Held as a package holds its code and data: many small vectors, of 1 KB with their place in

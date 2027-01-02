@@ -27,11 +27,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: gate-now-1, base: ad188e19, head: 127db977, mode: now, from: 0, to: 0}
-          - {name: gate-now-2, base: ad188e19, head: 127db977, mode: now, from: 0, to: 0}
-          - {name: gate-new, base: ad188e19, head: 127db977, mode: new, from: 0, to: 0}
-          - {name: levels-0, base: ad188e19, head: 127db977, mode: levels, from: 0, to: 0.9375}
-          - {name: levels-1, base: ad188e19, head: 127db977, mode: levels, from: 1, to: 1.9375}
+          - {name: p452-1, base: 'ad188e19', head: '127db977', rise: none, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: p452-2, base: 'ad188e19', head: '127db977', rise: none, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: p442, base: '09672bb7', head: 'fa4c2822', rise: none, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: next-1, base: '35bd2082ea9dc492e1ea0a37ea8ba0ed9c4eb49c', head: '41211c3b', rise: none, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: next-2, base: '35bd2082ea9dc492e1ea0a37ea8ba0ed9c4eb49c', head: '41211c3b', rise: none, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: rise-r-1, base: 'ad188e19', head: 'ad188e19', rise: r, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: rise-r-2, base: 'ad188e19', head: 'ad188e19', rise: r, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: rise-native-1, base: 'ad188e19', head: 'ad188e19', rise: native, cases: 'io_yft_fn,io_yft_gr'}
+          - {name: rise-native-2, base: 'ad188e19', head: 'ad188e19', rise: native, cases: 'io_yft_fn,io_yft_gr'}
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
@@ -47,29 +51,13 @@ jobs:
           R CMD INSTALL --library="$OPAL_BENCHMARK_BASE_LIBRARY" ../base-src
           R CMD INSTALL --library="$OPAL_BENCHMARK_HEAD_LIBRARY" ../head-src
       - name: A/B
-        if: matrix.mode != 'levels'
         env:
-          OPAL_BENCHMARK_CASES: io_yft_fn,io_yft_gr
+          TMP_RISE: ${{ matrix.rise }}
+          OPAL_BENCHMARK_CASES: ${{ matrix.cases }}
         run: |
-          lscpu | grep 'Model name'
-          if [ ${{ matrix.mode }} = now ]; then cd ../head-src; export OPAL_BENCHMARK_ROOT=$PWD; fi
           status=0; Rscript dev/run-benchmark-ab.R || status=$?
           echo "AB-STATUS ${{ matrix.name }} $status"
-          grep -E 'peak_' "$OPAL_BENCHMARK_OUT/rounds.csv" | sed 's/^/ROUND,/'
-          sed 's/^/RESULT,/' "$OPAL_BENCHMARK_OUT/results.csv"
-      - name: Live heap
-        if: matrix.mode == 'new'
-        run: |
-          for e in 0 0.25 0.5 1 2; do for l in "$OPAL_BENCHMARK_BASE_LIBRARY" "$OPAL_BENCHMARK_HEAD_LIBRARY"; do for n in 0 100000; do
-            Rscript tmp-rss/heap-step.R . "$l" io_yft_gr $e $n none 2>/dev/null | sed 's/^/HEAP,/'; done; done; done
-      - name: Levels
-        if: matrix.mode == 'levels'
-        run: |
           lscpu | grep 'Model name'
-          Rscript -e '
-            source("tests/testthat/helper-benchmark.R"); idle <- list()
-            for (mb in seq(${{ matrix.from }}, ${{ matrix.to }}, by = 0.0625)) for (v in c("BASE", "HEAD")) {
-              x <- run_benchmarks("io_yft_gr", Sys.getenv(paste0("OPAL_BENCHMARK_", v, "_LIBRARY")), 20L, idle[[v]], FALSE, mb)
-              idle[[v]] <- attr(x, "benchmark_idle")
-              cat(sprintf("LEVEL,%s,%g,%.1f\n", v, mb, x$value[x$metric == "peak_rss_bytes"] / 1024^2))
-            }'
+          grep -E 'version|peak_' benchmark-out/rounds.csv | sed 's/^/ROUND,/'
+          sed 's/^/RESULT,/' benchmark-out/results.csv
+          grep -A9 'second step' benchmark-out/summary.md || true
