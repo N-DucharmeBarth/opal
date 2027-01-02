@@ -177,7 +177,7 @@ answer is: not at all. That can happen with simulated data like these; real samp
 always have some extra scatter, because fish caught together are alike. While an estimate
 sits at a bound, opal gives no standard errors.
 
-The first message is about recruitment. A fit that estimates a deviation for every year
+The second message lists what starts from opal's own values. The first is about recruitment. A fit that estimates a deviation for every year
 tends to put B0, the unfished spawning biomass, too high unless the deviations are
 adjusted for it. We do that [below](#the-bias-adjustment-of-recruitment), when the model is
 settled.
@@ -197,11 +197,10 @@ cfg_dome <- form(cfg_logistic, "selectivity_length", "research",
                  form = "double_normal")
 ```
 
-The first change is for both fleets with lengths, because one model has one distribution
-for all length samples. Where only some fleets stop at the bound, you can instead fix their
-parameter there, as the warning says. The second matters because a curve without data would
-be estimated from its prior alone. Whether the third is needed is a question to the data,
-so we fit both:
+The first change gives the lengths the distribution that fits what the warning says: without
+extra scatter, a sample of fish is multinomial. The second matters because a curve without
+data would be estimated from its prior alone. Whether the third is needed is a question to the
+data, so we fit both:
 
 ```{r}
 #| label: fits
@@ -269,18 +268,32 @@ opal_fit_summary(fit)
 
 ```{r}
 #| include: false
-page <- opal_fit_summary(fit)
-index_table <- get_index_fit(fit)
-size_table <- get_mean_size_fit(fit, by = "fleet")
+size_fit <- get_mean_size_fit(fit, by = "fleet")
 stopifnot(isTRUE(fit$validation$fit$passes))
+samples <- setNames(size_fit$samples, size_fit$fleet)
+variance <- setNames(size_fit$variance, size_fit$fleet)
+# The range that chance gives a variance of n standard normal values, 19 times in 20.
+by_chance <- function(n) sprintf("%.2f and %.2f", qchisq(0.025, n - 1) / (n - 1),
+                                 qchisq(0.975, n - 1) / (n - 1))
+inside <- function(v, n) v > qchisq(0.025, n - 1) / (n - 1) & v < qchisq(0.975, n - 1) / (n - 1)
+index_fit <- get_index_fit(fit)
+index_fit$z <- with(index_fit, log(observed / expected) / sd_log_total)
+index_variance <- with(index_fit, tapply(z, index, var))
+stopifnot(inside(variance, samples), inside(index_variance, table(index_fit$index)))
 ```
 
 Read it from the top. "Passed" means that the optimiser converged, the gradient is near
 zero, the Hessian is positive definite (so this is a minimum, at least a local one), and the
 population makes biological sense, for example that the catch was there to be taken. It does
 not mean that the model describes the data. For that the page has a number for each data
-set, which is near 1 when the data scatter as much as the likelihood expects. Then look at the
-plots.
+set, which is near 1 when the data scatter as much as the likelihood expects.
+
+How near depends on the number of observations. By chance alone a variance from
+`r samples[["commercial"]]` samples lies between `r by_chance(samples[["commercial"]])`
+nineteen times in twenty, one from `r samples[["research"]]` between
+`r by_chance(samples[["research"]])`. So `r sprintf("%.2f", variance[["research"]])` for the
+survey says little, and `r sprintf("%.2f", variance[["commercial"]])` for the commercial lengths
+is at the low end, as when the recruitment deviations follow them closely. Then look at the plots.
 
 ## The fit to the data
 
@@ -291,8 +304,21 @@ plots.
 plot_cpue(fit)
 ```
 
-**Look for** runs of points on one side of the line. Single points outside are normal: about
-one in twenty.
+```{r}
+#| include: false
+cpue <- index_fit[index_fit$index == "cpue", ]
+outside <- sum(abs(cpue$z) > qnorm(0.975))
+longest_run <- function(z) max(rle(z > 0)$lengths)
+run <- longest_run(cpue$z)
+set.seed(1949)
+long_run <- quantile(replicate(10000, longest_run(rnorm(nrow(cpue)))), 0.95, names = FALSE)
+stopifnot(run <= long_run, outside <= qbinom(0.95, nrow(cpue), 0.05))
+```
+
+**Look for** long runs of points on one side of the line. Chance gives runs too: in
+`r nrow(cpue)` independent points the longest is at most `r long_run` nineteen times in
+twenty. Here it is `r run`. Single points outside are normal, about one in twenty; here
+`r outside` of `r nrow(cpue)`.
 
 ```{r}
 #| label: fig-composition
@@ -311,13 +337,21 @@ suspect. A sum hides what changes over the years, which the next plot shows.
 plot_mean_size(fit)
 ```
 
+```{r}
+#| include: false
+mean_fit <- subset(get_mean_size_fit(fit), fleet == "commercial")
+missed <- sum(abs(mean_fit$residual) > qnorm(0.975))
+stopifnot(missed < 0.05 * nrow(mean_fit))
+```
+
 **Look for** a trend that the line does not follow, and for intervals that miss it much more
-often than one in twenty: then the samples count for too much.
+often than one in twenty: then the samples count for too much. Here `r missed` of the
+`r nrow(mean_fit)` commercial ones miss it, so if anything they count for too little.
 
 ## Residuals
 
-One-step-ahead residuals are standard normal and independent if the model is right, for
-indices and lengths alike.
+One-step-ahead residuals are close to standard normal and independent if the model is right,
+for indices and lengths alike.
 
 ```{r}
 #| label: residuals
@@ -339,16 +373,26 @@ osa <- opal_derived(fit, "osa")
 covers <- with(osa$summary, lower < 1 & upper > 1)
 stopifnot(covers)
 left <- osa$residuals[osa$residuals$include, ]
+lengths_in <- left[left$type == "length", ]
+none <- sum(osa$residuals$type == "length") - nrow(lengths_in)
+above <- sum(lengths_in$residual > 3)
 worst <- left[which.max(abs(left$residual)), ]
 stopifnot(worst$type == "length", worst$residual > 5, worst$bin_upper <= 20)
 ```
 
 **Look for** a standard deviation (`sdnr`) whose interval leaves out 1, and for points that
-leave the line. All four intervals hold 1. One point stands out, at
-`r sprintf("%.1f", worst$residual)`: the `r worst$fleet` sample of `r worst$year` has
-`r worst$fish` fish of `r worst$bin_lower` to `r worst$bin_upper` cm, where the model expects
-none. For a real stock, look up such a sample first: it can be a wrong entry, or small fish
-that the selectivity leaves out.
+leave the line. All four intervals hold 1; for the indices it is the number of the one page,
+now with its interval. `r none` bins of the lengths have no residual, such as the last one of
+each sample, which follows from the others.
+
+The upper tail of the commercial lengths bends away from the line, which the standard deviation
+does not show: `r above` of the `r format(nrow(lengths_in), big.mark = ",")` residuals of lengths
+are above 3, where a normal distribution has
+`r sprintf("%.0f", nrow(lengths_in) * pnorm(-3))`. These are bins where the model expects almost
+no fish and the sample has one or a few. The largest is `r sprintf("%.1f", worst$residual)`, for
+`r worst$fish` fish of `r worst$bin_lower` to `r worst$bin_upper` cm in the `r worst$fleet`
+sample of `r worst$year`. For a real stock, look up such a sample first: it can be a wrong
+entry, or small fish that the selectivity leaves out.
 
 ## Recruitment
 
@@ -361,13 +405,24 @@ plot_recruitment_trend(fit)
 
 ```{r}
 #| include: false
-trend <- get_recruitment_trend(fit)$trend
+recruitment <- get_recruitment_trend(fit)
+trend <- recruitment$trend
+unfished <- range(recruitment$unfished$value)
 stopifnot(trend$p > 0.1)
 ```
 
 A model can hide a misfit in recruitment: if catchability grows, for instance, the
 deviations can rise to explain the index, and the fit still looks good. **Look for** a trend.
-There is none here (p = `r sprintf("%.2f", trend$p)`).
+The test finds none over these `r trend$n` years (p = `r sprintf("%.2f", trend$p)`), which does not prove
+that there is none: the points are estimates, many with wide intervals, and a line over the
+whole series misses a change in a part of it. So look at the points as well as at p.
+
+The lower panel has the stock as it would be without fishing. The deviations alone move it
+between `r sprintf("%.1f", unfished[1])` and `r sprintf("%.1f", unfished[2])` of B0. The more they
+do there, the more of the stock's history is recruitment and not catch.
+
+One more check needs the MCMC posterior and comes [below](#what-did-the-data-add-to-the-priors):
+what the data added to the priors.
 
 # What determines B0?
 
@@ -504,7 +559,8 @@ sampled
 Report the three numbers with your results (Monnahan 2024, see the help of
 `opal_check()`).
 
-## When the check fails
+<details>
+<summary>When the check fails: what to try</summary>
 
 This is a run that was far too short, with two chains, each of 200 draws after a warm-up of 200:
 
@@ -527,6 +583,8 @@ The summary names the parameter or quantity that was sampled worst. Start there.
 Do not loosen the limits for a final run. While you explore,
 `check_args = list(min_ess = 100)` is fine.
 
+</details>
+
 ## What did the data add to the priors?
 
 ```{r}
@@ -538,9 +596,11 @@ plot_prior_posterior(sampled)
 
 **Look for** panels where bars and line look alike: there the data said little, and the
 result is the prior. Here that is the `plateau_fraction` of the survey, the width of the top of
-its selectivity curve.
+its selectivity curve. Such a parameter is a candidate for a fixed value.
 
-## Do the fit and the posterior agree?
+# Stock status
+
+Depletion is spawning biomass as a fraction of B0. `opal_posterior()` summarises the draws:
 
 ```{r}
 #| label: posterior
@@ -553,24 +613,15 @@ posterior <- opal_derived(sampled, "posterior")
 #| label: b0-compare
 #| include: false
 b0_post <- subset(posterior$parameters, label == "B0")
-stopifnot(abs(b0_post$q0.500 - b0_fit$estimate) < b0_fit$se / 2)
+stopifnot(abs(b0_post$q0.500 - c(b0_fit$estimate, b0_first$estimate)) < b0_fit$se / 2)
 ```
 
-B0 is `r sprintf("%.0f", b0_fit$estimate)` t in the penalised maximum likelihood fit, with a
-standard error of `r sprintf("%.0f", b0_fit$se)`. The posterior median is
-`r sprintf("%.0f", b0_post$q0.500)` t, with a standard deviation of
-`r sprintf("%.0f", b0_post$sd)`. Large differences would be a reason to trust the normal
-approximation of the fit less.
-
-# Stock status
-
-Depletion is spawning biomass as a fraction of B0.
 
 ```{r}
 #| label: fig-status
 #| code-fold: true
 #| code-summary: "The code of the figure"
-#| fig-cap: "Spawning biomass and depletion at the start of each year, and at the end of the last. Blue: posterior median and 95% interval. Red: penalised maximum likelihood fit, dashed with two standard errors either way. The two agree."
+#| fig-cap: "Spawning biomass and depletion at the start of each year, and at the end of the last. Blue: posterior median and 95% interval. Red: penalised maximum likelihood fit, dashed with two standard errors either way."
 #| fig-height: 4.2
 panels <- c(spawning_biomass = "Spawning biomass (t)",
             static_depletion = "Depletion")
@@ -594,6 +645,13 @@ ggplot(status(posterior$reports), aes(year)) +
   scale_fill_manual(values = c("MCMC posterior" = "#0181C3"), guide = "none") +
   expand_limits(y = 0) + labs(x = NULL, y = NULL)
 ```
+
+Here the two agree. B0 is `r sprintf("%.0f", b0_first$estimate)` t (standard error
+`r sprintf("%.0f", b0_first$se)`) in the penalised fit of the model that was sampled, and
+`r sprintf("%.0f", b0_fit$estimate)` t (`r sprintf("%.0f", b0_fit$se)`) after the bias
+adjustment. The posterior median is `r sprintf("%.0f", b0_post$q0.500)` t (standard deviation
+`r sprintf("%.0f", b0_post$sd)`). Large differences, in the value or in
+the spread, would be a reason to trust the normal approximation of the fit less.
 
 ```{r}
 #| label: status-table
@@ -626,6 +684,16 @@ what they leave out.
 #| label: msy
 opal_derived(opal_msy(fit), "msy")
 ```
+
+```{r}
+#| include: false
+msy <- sapply(grid$models, function(x) opal_derived(opal_msy(x), "msy")$draws$msy)
+stopifnot(length(msy) == 3, msy[1] < msy[3])
+```
+
+MSY follows from steepness, which these data do not tell: it is `r sprintf("%.0f", msy[1])` t
+with a steepness of `r steepness[1]` and `r sprintf("%.0f", msy[3])` t with `r steepness[3]`. Do not
+read it as a result of these data.
 
 # What does not work yet
 
@@ -661,9 +729,9 @@ keep your scripts, and fit your models again with each new version.
 * **Move an older model.** See
   [Moving a model of opal 0.2.0 to the new engine](moving-to-new-engine.html).
 * **Recruitment deviations as random effects** work on the new engine too:
-  `parameter_values(cfg, "recruitment_deviation", random = TRUE)`. The fit is then a maximum
-  likelihood fit with the deviations integrated out (Laplace approximation), not a penalised
-  one.
+  `parameter_values(cfg, "recruitment_deviation", random = TRUE)`. The deviations are then
+  integrated out (Laplace approximation) and not penalised; the priors of the other parameters
+  stay.
 
 Please tell us what you find, above all where a step was awkward or a message unclear,
 in the [issues of opal](https://github.com/N-DucharmeBarth-NOAA/opal/issues).

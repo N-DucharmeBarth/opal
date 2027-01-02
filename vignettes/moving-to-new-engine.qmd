@@ -149,20 +149,31 @@ the lengths and the weight of the catch. The engine of 0.2.0 gives all fish of a
 average selectivity. Expect a difference when you build a model again whose fleets select by
 length; its size depends on the stock.
 
+`opal_compare()` names two more rules in which the engines differ: which age classes spawn, and
+how the penalty for too much catch reads the harvest rates. They do not move B0 here.
+
 The new rule is what a selectivity by length says: within an age the longer fish are caught
 more, as long as the curve rises. Pull request
-[#425](https://github.com/N-DucharmeBarth-NOAA/opal/pull/425) compares it with Stock Synthesis
-(SS3) at the estimates of SS3 for two Atlantic stocks, and
-[opal benchmarked against SS3](opal-ss3-benchmark.html) compares the new engine with the SS3
-model of the 'opakapaka data.
+[#425](https://github.com/N-DucharmeBarth-NOAA/opal/pull/425) tests this rule against Stock
+Synthesis (SS3) for two Atlantic stocks. [opal benchmarked against SS3](opal-ss3-benchmark.html)
+compares the whole model for the 'opakapaka data.
 
 # How to move
 
 1. Import the model with `opal_from_legacy()` and fit it on both engines. The results should be
    the same.
-2. Build the model again under the new rules. `imported$data` already has your data as
-   `opal_data()` tables, so start from `opal_config(imported$data, biology = ...)`, as in
-   [A first assessment on the new engine](new-engine.html).
+2. Build the model again under the new rules:
+   * `imported$data` already has your data as `opal_data()` tables, so start from
+     `opal_config(imported$data, biology = ...)`, as in
+     [A first assessment on the new engine](new-engine.html).
+   * Take natural mortality, growth, maturity, the length-weight relationship and steepness from
+     your old data and parameter lists into `biology()`.
+   * Say again what your map said: what is fixed (`parameter_values()`), what is shared
+     (`vary()`), and which form a selectivity has (`form()`).
+   * opal 0.2.0 counts the ages of growth from 1. To keep that, leave `min_age` out. If your
+     first age class is age 0, use `min_age = 0`, which only the new engine runs, and give the
+     growth at the true ages.
+   * `summary(cfg)` shows what you have; compare it with `summary(imported)`.
 3. Compare it with the imported one, and look for the reason of every difference before you
    go on. `opal_compare()` names the rules in which two fits differ.
 
