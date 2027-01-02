@@ -155,12 +155,13 @@ ratio <- function(x) x / ss3$spawning
 mean_ratio <- function(x) mean(ratio(x))
 # Made by dev/ss3-benchmark/make-results.R: the numbers of SS3, a test model with its choices, and
 # fits with changed timing and data. What opal does is calculated here. If it gives other numbers,
-# or if opal is newer than the title, the stored results, the text and the title are made again.
+# the page stops: the stored results, the text and the title are made again. An opal that is only
+# newer than the title is named at the top of the page.
 same <- function(x, stored) max(abs(x / stored - 1)) < 2e-3
 stopifnot(same(matched$spawning, stored$calculation[, "opal"]),
           same(fit_spawning, stored$spawning$today_75[, "0.1"]),
-          same(exact_spawning, stored$spawning$today_75[, "1e-04"]),
-          packageVersion("opal") <= stored$title_version)
+          same(exact_spawning, stored$spawning$today_75[, "1e-04"]))
+newer <- packageVersion("opal") > stored$title_version
 
 percent <- function(x, digits = 1) sprintf(paste0("%.", digits, "f%%"), 100 * abs(x - 1))
 truth <- with(opaka_truth$om$sprseries, SSB[match(years, Yr)])
@@ -179,6 +180,8 @@ range_ratio <- sprintf("%.2f", stats::approx(held$B0, held$spawning, range_B0)$y
 range_B0 <- format(range_B0, big.mark = ",")
 harvest <- rowSums(opaka_data$catch_obs_ysf[, 1, 1:2]) / ss3$spawning
 ```
+
+`r if (newer) sprintf("*Rendered with opal %s; its numbers agree with those of v%s.*", packageVersion("opal"), stored$title_version)`
 
 Does opal give the same answer as Stock Synthesis (SS3)? This page compares the
 two on one simulated stock, the 'opakapaka data that come with opal. It keeps two
@@ -422,9 +425,9 @@ For a larger case, with quarterly steps and many fleets, see the
 
 ## How this page was made
 
-It was rendered with opal `r packageVersion("opal")`. The version in the title is the one
-that the results are for; with a later opal, or if the numbers change, this page is not built
-until the results and the title are made again. The SS3 runs are from the
+It was rendered with opal `r packageVersion("opal")`. The version in the title is the one that
+the results were made for. The page is built with a later opal only as long as its numbers
+agree with them; then the version is named at the top. The SS3 runs are from the
 [Opaka_simulation](https://github.com/noaa-pifsc/Opaka_simulation) project, changed to have no
 growth platoons; their spawning biomass is in `opaka_truth`. The indices are those that the SS3
 model was given, without observation error, and not those of `opaka_data`. The test model, the
